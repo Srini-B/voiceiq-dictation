@@ -421,7 +421,18 @@ enum DictationBoundaries {
                 let contactForms = ["texts": "text", "tells": "tell", "pings": "ping", "reminds": "remind",
                                     "forwards": "forward", "messages": "message", "asks": "ask", "notifies": "notify",
                                     "invites": "invite", "adds": "add"]
-                let content = words(normalized, preserveTense: true)
+                // Check adjacency before stripping stops: the “it” in
+                // “Send it. Emails are late” does not govern “Emails”.
+                let agreed = normalized.replacing(#/\b(he|she|it|they|we|you|i)\h+([a-z]+s)\b/#) { match in
+                    let verb = String(match.2)
+                    guard !withdrawn.contains(verb), let base = contactForms[verb] ?? actionForms[verb] else { return String(match.0) }
+                    return String(match.1) + " " + base
+                }
+                // A message boundary is meaningful in either direction:
+                // “Text Jo: pay” is not “Text Jo. Pay”. Ignore clock colons.
+                let sections = agreed.replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
+                    .split(separator: ":", omittingEmptySubsequences: false)
+                let content = Array(sections.map { words(String($0), preserveTense: true) }.joined(separator: [":"]))
                 let mentions = content.indices.flatMap { i -> [String] in
                     let token = content[i]
                     if token.first?.isNumber == true {
@@ -432,9 +443,6 @@ enum DictationBoundaries {
                     if token.hasSuffix("'s") { return [String(token.dropLast(2)), "is"] }
                     if token == "are" { return ["is"] }
                     if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
-                    if i > 0, ["he", "she", "it", "they", "we", "you", "i"].contains(content[i - 1]), token.hasSuffix("s") {
-                        return [contactForms[token] ?? actionForms[token] ?? token]
-                    }
                     return [token]
                 }
                 // A following day must stay on the same side of the stop,
@@ -530,7 +538,11 @@ enum DictationBoundaries {
             let writtenWords = actual[0]
             // Lowercasing for comparison must not turn “send Bill” into
             // “send the bill”. Keep possible names out of article repairs.
-            let capitalized = Set(corrected.matches(of: #/\b\p{Lu}\p{L}*/#).map { $0.0.lowercased() })
+            let capitalized = Set(corrected.replacingOccurrences(of: "’", with: "'")
+                .matches(of: #/\b\p{Lu}\p{L}*(?:'\p{L}+)*/#).flatMap { match -> [String] in
+                    let name = match.0.lowercased()
+                    return name.hasSuffix("'s") ? [name, String(name.dropLast(2))] : [name]
+                })
             for (i, word) in writtenWords.enumerated() {
                 if remaining.first == word { remaining = remaining.dropFirst(); continue }
                 guard i > 0, let next = remaining.first, i + 1 < writtenWords.count,
