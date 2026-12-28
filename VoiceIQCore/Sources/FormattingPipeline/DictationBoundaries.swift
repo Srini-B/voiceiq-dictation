@@ -135,7 +135,8 @@ enum DictationBoundaries {
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         // Follow Tidy's order: resolve correction cues before removing false starts.
-        let fluent = Hesitations.removing(from: correcting(input))
+        let marked = Tidy.renderingMarks(correcting(input), language: "en")
+        let fluent = Hesitations.removing(from: marked)
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
@@ -194,7 +195,10 @@ enum DictationBoundaries {
                     let auxiliary = index > 0 ? tokens[index - 1] : ""
                     let agreement = ["does": "do", "is": "are", "am": "are", "was": "were", "has": "have"]
                     let family = agreement[auxiliary] ?? auxiliary
-                    if ["not", "never"].contains(token), ["can", "will", "would", "could", "should", "must", "might", "may", "need", "shall", "do", "did", "are", "were", "have", "had"].contains(family) {
+                    // Keep unresolved contractions intact: ’d can mean had or would.
+                    if (token == "never" && auxiliary.hasSuffix("'s")) || (["not", "never"].contains(token) && auxiliary.hasSuffix("'d")) {
+                        result.append(auxiliary)
+                    } else if ["not", "never"].contains(token), ["can", "will", "would", "could", "should", "must", "might", "may", "need", "shall", "do", "did", "are", "were", "have", "had"].contains(family) {
                         result.append(shared.contains(auxiliary) ? prior : previous)
                         // “The file not ready” permits a present linking verb.
                         // Never discard the passive marker in “is never paid”.
