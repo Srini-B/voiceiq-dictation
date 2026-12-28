@@ -135,6 +135,11 @@ enum DictationBoundaries {
                       "millimeter": "mm", "millimetre": "mm", "centimeter": "cm", "centimetre": "cm",
                       "kilometer": "km", "kilometre": "km"]
         let amountUnits = Set(["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]).union(metric.values)
+        // Keep the letter with its value when comparing “B twelve” to
+        // “B12”. A missing letter or a different vitamin isn't equivalent.
+        let identifiers = Set([heard, written].flatMap { text in
+            text.matches(of: #/\b([A-Za-z]+)(?=\d+\b)|\b[B-HJ-Z]\b/#).map { $0.0.lowercased() }
+        }).subtracting(["usd", "eur", "gbp", "inr", "jpy"])
         var ambiguousScale = false
         func words(_ text: String, preserveTense: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
@@ -172,6 +177,9 @@ enum DictationBoundaries {
                     }.joined()
                     guard (3...15).contains(digits.count), groups.count != 2 || digits.count >= 7 else { return String(match.0) }
                     return String(match.1) + (digits.first == "0" ? " phone" : " ") + digits
+                }
+                .replacing(#/\b([a-z]+)(?=\d+\b)/#) { match in
+                    identifiers.contains(String(match.1)) ? String(match.1) + " " : String(match.0)
                 }
                 .replacing(#/(\d)(\p{L}+)\b/#) { match in
                     amountUnits.contains(String(match.2)) ? String(match.1) + " " + match.2 : String(match.0)
@@ -797,7 +805,8 @@ enum DictationBoundaries {
                 if let unit = ordinal(at: i + 1), unit < 10, let tens = Int(value),
                    (20...90).contains(tens), tens % 10 == 0 { return nil }
                 let period = next == "am" || next == "pm" ? next : ""
-                return sign + decimal(value, shift: places[next] ?? 0) + period
+                let label = i > 0 && identifiers.contains(tokens[i - 1]) ? tokens[i - 1] : ""
+                return label + sign + decimal(value, shift: places[next] ?? 0) + period
             }
         }
         if numbers(source) != numbers(answer) { return false }
