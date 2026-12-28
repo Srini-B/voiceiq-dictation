@@ -277,7 +277,7 @@ public struct CallAudio: Sendable {
         let noise = mic.broadbandFloor
         // A digital mute can put the bottom decile below the actual room
         // noise. Keep pitched words even when they are close to that noise.
-        let nearThreshold = max(micThreshold, noise + 3)
+        let nearThreshold = max(micThreshold, noise + 3, -70)
         self.micSpeech = mic.levels.indices.map { i in
             if mic.levels[i] > nearThreshold { return true }
             // A weak pitch under a remote word may itself be echo. Without

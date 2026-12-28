@@ -74,11 +74,15 @@ final class MeetingTracksTests: XCTestCase {
                             _ label: String = "", line: UInt = #line) {
         let mic = call.mic, system = call.system
         for i in windows {
-            let near = mic.levels[i] > mic.floor + 10 || mic.quietSpeech[i]
-            let dominates = system.levels[i] - system.speechLevel >= mic.levels[i] - mic.speechLevel
-            let loud = system.levels[i] > max(system.floor + 10, system.speechLevel - 15, -70)
-            let far = (loud && (mic.levels[i] <= mic.floor + 10 || dominates))
-                || (system.quietSpeech[i] && (!near || mic.quietSpeech[i] || dominates))
+            let micLevel = mic.levels.indices.contains(i) ? mic.levels[i] : -120
+            let systemLevel = system.levels.indices.contains(i) ? system.levels[i] : -120
+            let quietMic = mic.quietSpeech.indices.contains(i) && mic.quietSpeech[i]
+            let quietSystem = system.quietSpeech.indices.contains(i) && system.quietSpeech[i]
+            let near = micLevel > mic.floor + 10 || quietMic
+            let dominates = systemLevel - system.speechLevel >= micLevel - mic.speechLevel
+            let loud = systemLevel > max(system.floor + 10, system.speechLevel - 15, -70)
+            let far = (loud && (micLevel <= mic.floor + 10 || dominates))
+                || (quietSystem && (!near || quietMic || dominates))
             let time = (Double(i) + 0.5) / 10
             let result = call.sources(time...time)
             let wantSystem = remote == true, wantMic = remote == false
@@ -261,6 +265,10 @@ final class MeetingTracksTests: XCTestCase {
         _ = try recording("mic.caf", levels: Array(repeating: -120, count: 100), addedNoise: -36, mute: 80..<91)
         let turn = TranscriptSegment(speaker: "s1", text: "Hi", chunkIndex: 0, start: 0, end: 4)
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], lone.url)
+        let hiss = try recording("mic.caf", levels: Array(repeating: -74, count: 40)
+            + Array(repeating: -85, count: 60), noise: 0..<100)
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], lone.url)
+        XCTAssertEqual(CallAudio(mic: hiss, system: lone, micIsEchoFree: true).sources(0...3.9).mic, 0)
         for owner in [-22.0, -18.0, -16.0, -14.0] {
             for noise in [nil, -50.0, -45, -42] {
                 try check(system: (-28, -12), mic: (-34, -18), owner: owner, noise: noise)
@@ -438,6 +446,12 @@ final class MeetingTracksTests: XCTestCase {
         let noisy = CallAudio(mic: echo, system: noisySystem, detectedCall: true)
         XCTAssertTrue(noisy.isOnline)
         checkMixed(noisy, 0..<35, remote: true)
+        checkMixed(noisy, 105..<120, remote: nil)
+        let longer = try recording("longer.caf", levels: Array(repeating: -18, count: 105)
+            + Array(repeating: -34, count: 15))
+        let overhang = CallAudio(mic: noisySystem, system: longer, detectedCall: true)
+        checkMixed(overhang, 105..<120, remote: true)
+        XCTAssertEqual(overhang.sources(10.5...11.9).system, 15)
 
         // The opposite: room tone below the mic must not hide owner speech.
         let room = try recording("room.caf", levels: Array(repeating: -28, count: 40)
