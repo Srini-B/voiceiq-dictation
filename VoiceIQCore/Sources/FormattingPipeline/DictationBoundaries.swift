@@ -31,12 +31,22 @@ enum DictationBoundaries {
         }
     }
 
-    /// Corrections are separate from punctuation. Only withdraw an instruction
-    /// when an explicit reversal repeats the same action and object. A change
-    /// to a different action may be a second instruction, so retain both.
+    /// A repeated contact instruction can replace its recipient. Start at a
+    /// clause boundary so “Do not call Priya” never loses its negation, and
+    /// stop at the replacement so a condition after the name survives.
+    private static func correctingRecipient(_ text: String) -> String {
+        text.replacing(
+            #/(?i)(^|[.!?,;]\s+|\n\s*)(call|email|text|message|ask|notify|invite|add) (\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (\p{L}+(?:[-'’]\p{L}+)*)(?=$|[.!?,;\s])/#
+        ) { match in
+            guard match.2.lowercased() == match.4.lowercased() else { return String(match.0) }
+            return String(match.1) + String(match.2) + " " + String(match.5)
+        }
+    }
+
+    /// A change to a different action may be a second instruction, so retain both.
     static func correcting(_ text: String) -> String {
         guard !literal(text) else { return text }
-        let reversed = text.replacing(
+        let reversed = correctingRecipient(text).replacing(
             #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait)[.,]? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
         ) { match in
             guard match.2.isEmpty != match.4.isEmpty, match.3.lowercased() == match.5.lowercased() else {
@@ -169,7 +179,11 @@ enum DictationBoundaries {
         // second break after “not” or moves another condition across a stop.
         let negative = #/(?i)\b(?:no|not|never|cannot|\w+n['’]t)\b([.!?](?:\s|$)|\n|$)?/#
         for (old, new) in zip(corrected.matches(of: negative), output.matches(of: negative)) {
-            if old.1 == nil && new.1 != nil { return false }
+            if old.1 == nil && new.1 != nil {
+                // “No, thanks” already separates the reply. “No changes” doesn't.
+                guard old.range.lowerBound == corrected.startIndex, new.range.lowerBound == output.startIndex,
+                      corrected.lowercased().hasPrefix("no, "), output.lowercased().hasPrefix("no. ") else { return false }
+            }
         }
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
         func hasRequest(_ tail: Substring) -> Bool {
@@ -190,6 +204,15 @@ enum DictationBoundaries {
         let source = words(corrected)
         let answer = words(output)
         if source == answer { return true }
+        // Protect the replacement without freezing unrelated grammar or times.
+        if !literal(input), input != correctingRecipient(input) {
+            func contacts(_ tokens: [String]) -> [[String]] {
+                zip(tokens, tokens.dropFirst()).compactMap { action, target in
+                    ["call", "email", "text", "message", "ask", "notify", "invite", "add"].contains(action) ? [action, target] : nil
+                }
+            }
+            guard contacts(source) == contacts(answer) else { return false }
+        }
         if source.count == answer.count && source.sorted() == answer.sorted() {
             // Question inversion moves an auxiliary, not the people involved.
             let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]
@@ -241,25 +264,23 @@ enum DictationBoundaries {
             }
             return result
         }
-        let originalScope = scope(source)
-        guard originalScope == scope(answer) else { return false }
-        if !originalScope.isEmpty || questions.contains("?") || resolved != fluent {
-            // Compare like amounts, not a time rewritten as digits elsewhere.
-            let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent"]
-            func amounts(_ tokens: [String]) -> [[String]] {
-                tokens.indices.dropFirst().compactMap { i in
-                    guard units.contains(tokens[i]) else { return nil }
-                    let scaled = ["million", "billion", "thousand", "crore", "lakh"].contains(tokens[i - 1])
-                    let start = i - (scaled ? 2 : 1)
-                    guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
-                    var value = tokens[start]
-                    if !scaled, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
-                       let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
-                    return [value, scaled ? tokens[i - 1] : "", tokens[i]]
-                }
+        guard scope(source) == scope(answer) else { return false }
+        // Explicit amounts matter in affirmative statements too. Ignore
+        // unrelated digits, such as a time rewritten elsewhere in the text.
+        let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent"]
+        func amounts(_ tokens: [String]) -> [[String]] {
+            tokens.indices.dropFirst().compactMap { i in
+                guard units.contains(tokens[i]) else { return nil }
+                let scaled = ["million", "billion", "thousand", "crore", "lakh"].contains(tokens[i - 1])
+                let start = i - (scaled ? 2 : 1)
+                guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
+                var value = tokens[start]
+                if !scaled, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
+                   let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
+                return [value, scaled ? tokens[i - 1] : "", tokens[i]]
             }
-            if amounts(source) != amounts(answer) { return false }
         }
+        if amounts(source) != amounts(answer) { return false }
         if corrected != input {
             let days = SpokenRepairs.weekdays
             if source.filter(days.contains) != answer.filter(days.contains) { return false }

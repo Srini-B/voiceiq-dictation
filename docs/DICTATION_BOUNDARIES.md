@@ -6,6 +6,8 @@ For example, “Do not deploy the build until the tests pass send me the results
 
 With writing rules, VoiceiQ checks the writer’s text before optional voice edits. It compares negations, conditions, questions and explicit weekday corrections, allowing spelling variants and equivalent amounts such as “one point five million dollars” and “$1.5 million”. If the check fails, VoiceiQ uses the existing on-device fallback and notice. A clear “Friday no make that Monday” is a correction, separate from punctuation. **As spoken** skips these fallback edits. Fix typed text is unchanged.
 
+“Call Priya, no wait, call Arun” becomes “Call Arun”. The correction starts at a clause boundary and requires a repeated contact instruction. An adjacent condition or negative instruction stays in place. The writer can separate “No, thanks” into “No. Thanks”, but cannot split “No changes” in the same way. The amount check also covers affirmative statements: “Pay fifty dollars” can become “Pay $50”, but not “Pay $15” or “Pay €50”.
+
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
 For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.

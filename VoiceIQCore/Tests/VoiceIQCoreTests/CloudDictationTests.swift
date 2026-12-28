@@ -48,6 +48,16 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechRejectsChangedMeaningWithoutField() async throws {
         for (raw, unsafe, expected) in [
+            ("Pay fifty dollars.", "Pay $15.", "Pay fifty dollars."),
+            ("Pay fifty dollars.", "Pay €50.", "Pay fifty dollars."),
+            ("Pay fifty dollars.", "Pay 50.", "Pay fifty dollars."),
+            ("The increase is five percent.", "The increase is 50%.", "The increase is five percent."),
+            ("No changes.", "No. Changes.", "No changes."),
+            ("Call Priya, no wait, call Arun.", "Call Priya.", "Call Arun."),
+            ("Call Priya, no wait, call Arun.", "Call Jo.", "Call Arun."),
+            ("Do not ship. Call Priya, no wait, call Arun.", "Ship. Call Arun.", "Do not ship. Call Arun."),
+            ("Call Priya, no wait, call Arun if it fails.", "Call Arun if it passes.", "Call Arun if it fails."),
+            ("Call Priya, no wait, call Arun. Do not pay fifty dollars.", "Call Arun. Pay $50.", "Call Arun. Do not pay fifty dollars."),
             ("Do not publish until I approve.", "Publish until I approve.", "Do not publish until I approve."),
             ("Do not publish until I approve.", "Do not. Publish until I approve.", "Do not publish until I approve."),
             ("Send it if I agree.", "Send it. If I agree.", "Send it if I agree."),
@@ -148,6 +158,9 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
+                               ("Pay fifty dollars.", "Pay $50."),
+                               ("No, thanks.", "No. Thanks."),
+                               ("Call Priya, no wait, call Arun. Pay fifty dollars.", "Call Arun. Pay $50."),
                                ("Can you send five hundred dollars?", "Can you send $500?"),
                                ("Do not pay two million dollars.", "Do not pay $2 million."),
                                ("Do not pay six hundred Indian rupees.", "Do not pay ₹600."),
@@ -213,6 +226,12 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechAcceptsExplicitCorrectionsAndQuestions() async throws {
         for (raw, expected) in [
+            ("Call Priya, no wait, call Arun.", "Call Arun."),
+            ("Call Priya no wait call Arun.", "Call Arun."),
+            ("Call Priya. No, wait. Call Arun.", "Call Arun."),
+            ("Do not ship. Call Priya, no wait, call Arun if it fails.", "Do not ship. Call Arun if it fails."),
+            ("If it fails, call Priya, no wait, call Arun.", "If it fails, call Arun."),
+            ("Call Priya, no wait, call Arun. Do not ship.", "Call Arun. Do not ship."),
             ("Check whether. The invoice is ready. Tell me if. It is late.",
              "Check whether the invoice is ready. Tell me if it is late."),
             ("Call Friday no make that Monday do not email.", "Call Monday. Do not email."),
