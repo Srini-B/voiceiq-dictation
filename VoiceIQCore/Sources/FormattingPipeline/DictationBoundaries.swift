@@ -36,6 +36,13 @@ enum DictationBoundaries {
         "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
         "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "half", "quarter", "past", "to"])
 
+    private static let nameEnds: Set<String> = [
+        "if", "unless", "when", "because", "since", "so", "as", "while", "once",
+        "then", "instead", "please", "about", "regarding", "for", "with", "without", "via", "using", "from",
+        "that", "whether", "what", "where", "why", "how", "which", "who", "but", "thanks", "thank",
+        "the", "a", "an", "these", "those", "my", "your", "his", "her", "our", "their"
+    ]
+
     /// A repeated contact instruction can replace its recipient. Start at a
     /// clause boundary so “Do not call Priya” never loses its negation, and
     /// stop at the replacement so a condition after the name survives.
@@ -60,12 +67,11 @@ enum DictationBoundaries {
                       !Hesitations.removing(from: String(name.0)).isEmpty else { break }
                 // “Call after lunch” changes when to call, not whom to call.
                 let first = name.0.lowercased()
-                if timing.contains(first) || ValidationGate.openingNumber([first]) != nil { break }
+                if timing.contains(first) || nameEnds.contains(first) || ValidationGate.openingNumber([first]) != nil { break }
                 // “Email her manager” needs the preceding name too.
-                if ["her", "hers", "him", "his", "them", "their", "theirs", "it", "its", "both", "all",
-                    "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not",
-                    "noon", "midnight", "early", "late", "again", "back", "soon", "when", "once", "if", "unless",
-                    "right", "during", "asap", "as", "immediately", "directly", "straight", "first", "sometime"].contains(first) { break }
+                if ["hers", "him", "them", "theirs", "it", "its", "both", "all", "same", "also", "just", "only", "not",
+                    "noon", "midnight", "early", "late", "again", "back", "soon", "over", "through", "into", "and", "or",
+                    "right", "during", "asap", "immediately", "directly", "straight", "first", "sometime"].contains(first) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -400,12 +406,6 @@ enum DictationBoundaries {
                     .replacing(#/\bmidnight\b/#, with: "12 am")
                     .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
-                let ends: Set<String> = [
-                    "if", "unless", "when", "because", "since", "so", "as", "while", "once",
-                    "then", "instead", "please", "about", "regarding", "for",
-                    "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
-                    "the", "a", "an", "these", "those", "my", "your", "his", "her", "our", "their"
-                ]
                 // Keep the other instructions too. A verb list alone misses
                 // “Archive the report” and “Email Maya” becoming “Email Jo”.
                 let contactForms = ["texts": "text", "texted": "text", "texting": "text",
@@ -436,7 +436,11 @@ enum DictationBoundaries {
                 let calendar = SpokenRepairs.weekdays.union(["morning", "afternoon", "evening", "night", "day", "week", "weekend",
                     "month", "quarter", "year", "january", "february", "march", "april", "may", "june", "july", "august",
                     "september", "october", "november", "december"])
-                let dayBreaks = tokens.indices.filter { i in
+                let scheduleBreaks = tokens.indices.filter { i in
+                    // “Email Maya at noon. Send it” and “Email Maya. At
+                    // noon send it” have identical words but different times.
+                    if ["at", "by", "around", "before", "after", "until", "from"].contains(tokens[i]), i + 1 < tokens.count,
+                       ValidationGate.openingNumber([tokens[i + 1]]) != nil { return true }
                     guard calendar.contains(tokens[i]) else { return false }
                     if tokens[i] == "quarter", let unit = tokens[(i + 1)...].prefix(3).first(where: { $0 != "of" && $0 != "a" }),
                        amountUnits.contains(unit) || places[unit] != nil { return false }
@@ -449,7 +453,7 @@ enum DictationBoundaries {
                     }
                     return start > 0 && [".", "!", "?", ";", "\n"].contains(tokens[start - 1]) ? "new" : "same"
                 }
-                var result = [mentions, dayBreaks]
+                var result = [mentions, scheduleBreaks]
                 let lastWord = tokens.lastIndex { $0.first?.isLetter == true || $0.first?.isNumber == true }
                 for i in tokens.indices.dropLast() where recipients[tokens[i]]?.contains(tokens[i + 1]) == true {
                     var name = Array(tokens[i...i + 1])
@@ -477,7 +481,7 @@ enum DictationBoundaries {
                             end += 3
                             continue
                         }
-                        if ends.contains(word) || timing.contains(word) || recipients[word] != nil { break }
+                        if nameEnds.contains(word) || timing.contains(word) || recipients[word] != nil { break }
                         if word.split(separator: "-").allSatisfy({ ValidationGate.openingNumber([String($0)]) != nil }) { break }
                         name.append(word)
                         end += 1
