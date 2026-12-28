@@ -502,6 +502,14 @@ final class MeetingTracksTests: XCTestCase {
             workers.append((transcriber, current))
         }
         for (_, current) in workers { try FileManager.default.removeItem(at: current) }
+        func expectKeyGate(_ worker: MeetingTranscriber, line: UInt = #line) async {
+            do {
+                _ = try await worker.transcribe(folder: root)
+                XCTFail("Retry still requires provider approval", line: line)
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .approvalRequired, line: line)
+            }
+        }
         // Leave AssemblyAI's opt-in live when Gemini first misses its cache.
         for (transcriber, _) in workers {
             do {
@@ -513,18 +521,13 @@ final class MeetingTracksTests: XCTestCase {
             }
             var confirmed = transcriber
             confirmed.allowReplacingOldWindows = true
-            // A new worker after a transient failure resumes only this
-            // provider's migration. The next provider still stops above.
-            for attempt in [confirmed, transcriber] {
-                do {
-                    _ = try await attempt.transcribe(folder: root)
-                    XCTFail("Retry still requires provider approval")
-                } catch {
-                    XCTAssertEqual(error as? TranscriptionError, .approvalRequired)
-                }
-            }
+            await expectKeyGate(confirmed)
+            await expectKeyGate(transcriber)
         }
         for (transcriber, current) in workers {
+            // Neither opting in nor finishing on the other provider may
+            // clear this provider's permission to resume a missing window.
+            await expectKeyGate(transcriber)
             // Simulate a completed response and a later cache loss. The
             // previous opt-in must no longer authorize another upload.
             try JSONEncoder().encode([word("finished", "s1", 6)]).write(to: current)
