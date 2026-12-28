@@ -34,19 +34,31 @@ enum DictationBoundaries {
     /// A repeated contact instruction can replace its recipient. Start at a
     /// clause boundary so “Do not call Priya” never loses its negation, and
     /// stop at the replacement so a condition after the name survives.
-    private static func correctingRecipient(_ text: String) -> String {
-        text.replacing(
-            #/(?i)(^|[.!?,;]\s+|\n\s*)(call|email|text|message|ask|notify|invite|add) (\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (\p{L}+(?:[-'’]\p{L}+)*)(?=$|[.!?,;\s])/#
-        ) { match in
-            guard match.2.lowercased() == match.4.lowercased() else { return String(match.0) }
-            return String(match.1) + String(match.2) + " " + String(match.5)
+    private static func correctingRecipient(_ text: String, withdrawn: (String, String) -> Void) -> String {
+        var result = ""
+        var cursor = text.startIndex
+        for start in text.matches(of: #/(?i)(?:^|[.!?,;]\s+|\n\s*)(call|email|text|message|ask|notify|invite|add) /#) {
+            guard start.range.lowerBound >= cursor else { continue }
+            let action = start.1.lowercased()
+            var next = start.range.upperBound
+            // Leave the new name in the input: it may itself be withdrawn.
+            while let step = text[next...].prefixMatch(of: #/(?i)(\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (?=\p{L}+(?:[-'’]\p{L}+)*(?:$|[.!?,;\s]))/#),
+                  step.2.lowercased() == action {
+                withdrawn(action, step.1.lowercased())
+                next = step.range.upperBound
+            }
+            if next != start.range.upperBound {
+                result += text[cursor..<start.range.upperBound]
+                cursor = next
+            }
         }
+        return result + text[cursor...]
     }
 
     /// A change to a different action may be a second instruction, so retain both.
-    static func correcting(_ text: String) -> String {
+    static func correcting(_ text: String, withdrawn: (String, String) -> Void = { _, _ in }) -> String {
         guard !literal(text) else { return text }
-        let reversed = correctingRecipient(text).replacing(
+        let reversed = correctingRecipient(text, withdrawn: withdrawn).replacing(
             #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait)[.,]? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
         ) { match in
             guard match.2.isEmpty != match.4.isEmpty, match.3.lowercased() == match.5.lowercased() else {
@@ -164,7 +176,12 @@ enum DictationBoundaries {
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         // Follow Tidy's order: resolve correction cues before removing false starts.
-        let marked = Tidy.renderingMarks(correcting(input), language: "en")
+        var actions = Set<String>(), withdrawn = Set<String>()
+        let correction = correcting(input) { action, name in
+            actions.insert(action)
+            withdrawn.insert(name)
+        }
+        let marked = Tidy.renderingMarks(correction, language: "en")
         let fluent = Hesitations.removing(from: marked)
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
@@ -203,16 +220,27 @@ enum DictationBoundaries {
 
         let source = words(corrected)
         let answer = words(output)
-        if source == answer { return true }
-        // Protect the replacement without freezing unrelated grammar or times.
-        if !literal(input), input != correctingRecipient(input) {
-            func contacts(_ tokens: [String]) -> [[String]] {
-                zip(tokens, tokens.dropFirst()).compactMap { action, target in
-                    ["call", "email", "text", "message", "ask", "notify", "invite", "add"].contains(action) ? [action, target] : nil
+        // Preserve name punctuation before words() folds hyphens and verbs.
+        // Only inspect corrected actions, not nouns such as “the calls”.
+        if !actions.isEmpty {
+            func contacts(_ text: String) -> [[String]] {
+                let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                    .matches(of: #/\p{L}+(?:[-']\p{L}+)*|[.!?,;\n]/#).map { String($0.0) }
+                let ends: Set<String> = ["if", "unless", "until", "when", "at", "before", "after", "on", "tomorrow", "today", "tonight", "to"]
+                var result = [tokens.filter(withdrawn.contains)]
+                for i in tokens.indices where actions.contains(tokens[i]) {
+                    var end = i + 1
+                    while end < tokens.count, tokens[end].first?.isLetter == true,
+                          end == i + 1 || (!ends.contains(tokens[end]) && !actions.contains(tokens[end])) {
+                        end += 1
+                    }
+                    result.append(Array(tokens[i..<end]))
                 }
+                return result
             }
-            guard contacts(source) == contacts(answer) else { return false }
+            guard contacts(corrected) == contacts(output) else { return false }
         }
+        if source == answer { return true }
         if source.count == answer.count && source.sorted() == answer.sorted() {
             // Question inversion moves an auxiliary, not the people involved.
             let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]

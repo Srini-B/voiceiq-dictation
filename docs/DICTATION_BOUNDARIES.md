@@ -8,6 +8,8 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 “Call Priya, no wait, call Arun” becomes “Call Arun”. The correction starts at a clause boundary and requires a repeated contact instruction. An adjacent condition or negative instruction stays in place. The writer can separate “No, thanks” into “No. Thanks”, but cannot split “No changes” in the same way. The amount check also covers affirmative statements: “Pay fifty dollars” can become “Pay $50”, but not “Pay $15” or “Pay €50”.
 
+Each “no wait” can withdraw one single-word name, including a hyphenated name. “Call Priya no wait call Arun no wait call Maya Kumar” keeps “Call Maya Kumar”. The check compares the recipient words before a condition, time cue or punctuation and guards against adding withdrawn names back. It can keep the original grammar when the boundary of a name is unclear.
+
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
 For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.
