@@ -92,7 +92,8 @@ public struct InsertionCoordinator: TextInserting {
 
         // The field the text is about to go into, taken before any tier
         // waits: Return goes only to this field.
-        let returnTarget = ReturnAfterPaste.isWanted(for: context) ? ReturnAfterPaste.focusedElement() : nil
+        let returnTarget = !isDraft && ReturnAfterPaste.isWanted(for: context)
+            ? AXInserter.focusedElement(context: context, isDraft: false) : nil
 
         // The user can move the cursor while recording. After Stop, never
         // replace a new selection or follow focus to a different field.
@@ -102,7 +103,10 @@ public struct InsertionCoordinator: TextInserting {
             guard let target = context.focusedField?.stoppedIn else {
                 // Manual Paste last has no recording. A dictation whose
                 // Stop target couldn't be identified must not follow focus.
-                return context.recordingEndedAt == nil
+                guard context.recordingEndedAt == nil else { return false }
+                guard let returnTarget else { return true }
+                guard let current = AXInserter.focusedElement(context: context, isDraft: false) else { return false }
+                return CFEqual(returnTarget, current)
             }
             guard let current = AXInserter.focusedElement(context: context, isDraft: isDraft) else { return false }
             let now = PasteCheck.reading(of: current)

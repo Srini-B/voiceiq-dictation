@@ -91,6 +91,12 @@ separates three cases:
   keeping app-only lookup off for drafts. Cost: 166,603 input, 44,550
   output (42,109 thinking), 703,344 cache reads. Weekly remaining 92% to
   91%, five-hour remaining 69% to 65%.
+- Fourth Neon pass on `c172749e`: 96/100. The lookup finding closed.
+  One Low: an opted-in Return still used only system focus. Pin and
+  recheck the same control for Return, only for a confirmed final, never
+  for a draft. Cost: 64,463 input, 24,799 output (23,398 thinking),
+  152,714 cache reads. Weekly remaining 91% to 90%, five-hour remaining
+  62% to 60%.
 
 The release owner handles rollout. Roll back the PR as a unit if needed:
 the bridge additions are optional and no stored History migration is required.
