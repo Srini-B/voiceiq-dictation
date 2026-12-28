@@ -1044,7 +1044,8 @@ public enum ValidationGate {
     /// the number ("nine one one", "twenty first", "15 hundred thousand",
     /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
     /// ordinal that can't join it ends it ("one second").
-    static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
+    static func openingNumber(_ words: [String], extendedScales: Bool = false) -> (value: Int, count: Int)? {
+        let scales = extendedScales ? Self.dictationScales : Self.scales
         let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {
@@ -1101,6 +1102,7 @@ public enum ValidationGate {
     }
 
     private static let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
+    private static let dictationScales = scales.merging(["lakh": 100_000, "crore": 10_000_000, "trillion": 1_000_000_000_000]) { first, _ in first }
 
     private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "billion", "point"])
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })

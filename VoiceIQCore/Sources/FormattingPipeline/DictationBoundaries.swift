@@ -170,7 +170,7 @@ enum DictationBoundaries {
             let signed = measured
                 // Only a complete dial string, never a quantity followed by
                 // a noun (“text one five-dollar coupon”), can join digits.
-                .replacing(#/\b(dial|(?:call|text|reach|contact)(?: me| us)?(?: at| on)?|(?:phone |mobile |cell )?number is) (\+?(?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)(?:[ –-](?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)){0,14})(?=$|[.!?](?:\s|$)|,? (?:please|now|today|tomorrow)\b)/#) { match in
+                .replacing(#/\b(dial|(?:call|text|reach|contact)(?: me| us)?(?: at| on)?|(?:phone |mobile |cell )?number is) (\+?(?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)(?:[ –-](?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)){0,14})(?=$|[.!?](?:\s|$)|,? (?:please|now|today|tomorrow|in|if|when|for|after|before|to|and|from)\b)/#) { match in
                     let groups = match.2.split { " ()+–-".contains($0) }
                     let digits = groups.map { group in
                         group.first?.isNumber == true ? String(group) : ValidationGate.openingNumber([String(group)]).map { String($0.value) } ?? ""
@@ -185,7 +185,13 @@ enum DictationBoundaries {
                     amountUnits.contains(String(match.2)) ? String(match.1) + " " + match.2 : String(match.0)
                 }
                 .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
-                .replacing(#/(\d(?:%| (?:mg|g|kg|mcg|ml|l|mm|cm|km))?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
+                .replacing(#/(\d(?:%| ([a-z]+))?)\h*[-–]\h*(?=[$€£₹¥]?\d)/#) { match in
+                    if let suffix = match.2 {
+                        let unit = String(suffix)
+                        guard amountUnits.contains(unit) || metric[unit.hasSuffix("s") ? String(unit.dropLast()) : unit] != nil else { return String(match.0) }
+                    }
+                    return String(match.1) + " to "
+                }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
             let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:hundred|million|billion|trillion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
@@ -223,7 +229,8 @@ enum DictationBoundaries {
                 // “Half a liter” isn't “half one liter”; “an L” is a letter.
                 .replacing(#/\ban? ([a-z]+)\b/#) { match in
                     let unit = String(match.1)
-                    guard metric[unit] != nil || ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule"].contains(unit) else { return String(match.0) }
+                    guard metric[unit] != nil || (unit.count > 1 && metric.values.contains(unit)) ||
+                          ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule"].contains(unit) else { return String(match.0) }
                     return "one " + unit
                 }
                 .replacing(#/\b[a-z]+\b/#) { match in
@@ -309,12 +316,17 @@ enum DictationBoundaries {
             var result: [String] = []
             var index = 0
             while index < tokens.count {
+                if index > 0, identifiers.contains(tokens[index - 1]), tokens[index].allSatisfy(\.isNumber) {
+                    result.append(tokens[index])
+                    index += 1
+                    continue
+                }
                 // A bounded lookahead keeps long dictations linear.
                 let window = tokens[index...].prefix(24).prefix { $0 != "point" }
                 let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
                 let fractionOnly = tokens[index] == "point" && index + 1 < tokens.count
                     && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
-                if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window)) {
+                if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window), extendedScales: true) {
                     var value = String(number.value)
                     index += number.count
                     if index + 1 < tokens.count, tokens[index] == "point" {
@@ -410,14 +422,11 @@ enum DictationBoundaries {
         let years = Set([input, output].flatMap { text in text.matches(of: #/\b(?:19|20)\d\d\b/#).map { String($0.0) } })
         // Convert only a matching clock. “I am” and “the PM” aren't
         // clocks, and a second appointment can use a different format.
-        func explicitClocks(_ text: String) -> Set<Int> {
-            let clocks = text.lowercased().replacing(#/\bnoon\b/#, with: "12 pm").replacing(#/\bmidnight\b/#, with: "12 am")
-            return Set(clocks.matches(of: #/\b(0?[1-9]|1[0-2])(?::([0-5]\d))? ?([ap])\.? ?m\b/#).compactMap { match in
-                guard let hour = Int(match.1) else { return nil }
-                return (hour % 12 + (match.3 == "p" ? 12 : 0)) * 60 + (Int(match.2 ?? "00") ?? 0)
-            })
+        let clockReading = #/\b(?:[01]?\d|2[0-3]):[0-5]\d(?: [ap]m)?\b|\b(?:0?[1-9]|1[0-2]) [ap]m\b/#
+        func readings(_ text: String) -> [String] {
+            spokenClocks(text).matches(of: clockReading).map { String($0.0) }
         }
-        let conversions = explicitClocks(input).symmetricDifference(explicitClocks(output))
+        let clocks = Array(zip(readings(corrected), readings(output)))
         func numericContent(_ content: [String]) -> [String] {
             content.indices.compactMap { i in
                 let token = content[i]
@@ -536,32 +545,56 @@ enum DictationBoundaries {
 
         // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
         // abbreviation before a continuation loses its final dot.
-        func datesAndTimes(_ text: String) -> String {
-            text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
+        func spokenClocks(_ text: String) -> String {
+            return text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
                 .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
                 .lowercased().replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
                 // A clock names the minutes first in “ten past five”. A
                 // bare “five to ten” can be a range, so require a time cue.
-                .replacing(#/\b(?:a )?(half|quarter|twenty[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z0-9]+) (past|to) ([a-z0-9]+)\b/#) { match in
+                .replacing(#/\b(?:a )?(half|quarter|twenty[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z0-9]+) (past|to) ([a-z0-9]+)\b( [ap]m\b)?/#) { match in
                     let clockTail = match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:$|[,.!?;\n]| (?:am|pm|today|tomorrow|tonight|please|on|this|in the)\b)/#) != nil
-                    guard match.2 == "past" || match.1 == "quarter" || clockTail && match.0.base[..<match.range.lowerBound].suffix(12).contains(#/\b(?:at|by|around) $/#),
+                    guard match.2 == "past" || match.1 == "quarter" || clockTail && match.0.base[..<match.range.lowerBound].suffix(32).contains(#/\b(?:meet|arrive|leave|call|start|finish|return|ready|back|there) (?:at|by|around) $/#),
                           let hour = ValidationGate.openingNumber([String(match.3)])?.value, (1...12).contains(hour) else { return String(match.0) }
                     let parts = match.1.split { $0 == " " || $0 == "-" }.map(String.init)
                     let minutes = match.1 == "half" ? 30 : match.1 == "quarter" ? 15 : ValidationGate.openingNumber(parts)?.value ?? 0
                     guard (1...30).contains(minutes) else { return String(match.0) }
                     let past = match.2 == "past"
-                    return "\(past ? hour : hour == 1 ? 12 : hour - 1):\(past ? minutes : 60 - minutes)"
+                    var period = String(match.4 ?? "")
+                    if !past, hour == 12, !period.isEmpty { period = period == " am" ? " pm" : " am" }
+                    let minute = past ? minutes : 60 - minutes
+                    return "\(past ? hour : hour == 1 ? 12 : hour - 1):\(minute < 10 ? "0" : "")\(minute)\(period)"
                 }
                 .replacing(#/\bnoon\b/#, with: "12 pm")
                 .replacing(#/\bmidnight\b/#, with: "12 am")
+                .replacing(#/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?))? ([ap]m)\b/#) { match in
+                    guard let hour = ValidationGate.openingNumber([String(match.1)]) else { return String(match.0) }
+                    guard let minutes = match.2 else { return "\(hour.value) \(match.3)" }
+                    let parts = minutes.split { $0 == " " || $0 == "-" }.map(String.init)
+                    guard let minute = ValidationGate.openingNumber(parts), minute.count == parts.count, (10...59).contains(minute.value) else { return String(match.0) }
+                    return "\(hour.value):\(minute.value) \(match.3)"
+                }
+        }
+        func datesAndTimes(_ text: String) -> String {
+            var occurrence = 0
+            return spokenClocks(text)
                 // Don't supply a period for a bare hour. Only compare a
                 // complete 24-hour clock against an explicit AM/PM reading.
-                .replacing(#/\b([01]\d|2[0-3]):([0-5]\d)\b(?! [ap]m\b)/#) { match in
-                    guard let hour = Int(match.1), let minute = Int(match.2),
-                          conversions.contains(hour * 60 + minute) else { return String(match.0) }
-                    return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.2) " + (hour < 12 ? "am" : "pm")
+                .replacing(clockReading) { match in
+                    defer { occurrence += 1 }
+                    let prefix = match.0.base[..<match.range.lowerBound].suffix(64)
+                    guard occurrence < clocks.count, clocks[occurrence].0.last != "m" || clocks[occurrence].1.last != "m" else { return String(match.0) }
+                    if clocks[occurrence].0.last != "m", clocks[occurrence].1.last != "m" {
+                        // Both clocks explicitly show minutes, so a padding
+                        // change is safe even when the minutes are zero.
+                        return match.0.count == 5 && match.0.first == "0" ? String(match.0.dropFirst()) : String(match.0)
+                    }
+                    guard match.0.count == 5, match.0.contains(":"), let hour = Int(match.0.prefix(2)),
+                          !prefix.contains(#/\b(?:timer|duration|countdown|elapsed|stopwatch|timestamp|runtime)\b[^.!?\n]*$/#),
+                          prefix.isEmpty || prefix.contains(#/\b(?:at|by|around|before|after|until|from|to|and|or|is|was|for) $/#) else { return String(match.0) }
+                    return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.0.suffix(2)) " + (hour < 12 ? "am" : "pm")
                 }
+                .replacing(#/\b0([1-9])(?=(?::\d\d)? [ap]m\b)/#) { String($0.1) }
                 .replacing(#/\b([1-9]|1[0-2]):00\b/#) { String($0.1) }
                 .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
