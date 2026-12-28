@@ -187,7 +187,7 @@ enum DictationBoundaries {
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
-                .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)(?: of)?(?: a)?(?= (?:hundred|million|billion|trillion|thousand|crore|lakh|dollars?|euros?|rupees?|pounds?|yen|lb|percent)\b|[.,!?;]|$)/#) { match in
+                .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)\b(?! (?:past|to)\b)(?: of\b)?(?: an?\b)?/#) { match in
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
