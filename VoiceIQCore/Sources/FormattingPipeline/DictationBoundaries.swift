@@ -211,6 +211,8 @@ enum DictationBoundaries {
                 }
                 return value * factor
             }
+            var rangeScales = places
+            rangeScales["hundred"] = 2
             var rangeEnd = normalized.startIndex
             let ranged = normalized.replacing(#/ (to|and) /#) { match in
                 guard match.range.lowerBound >= rangeEnd else { return String(match.0) }
@@ -220,7 +222,7 @@ enum DictationBoundaries {
                 guard endpoint(last[...]) != nil else { return String(match.0) }
                 let prefix = normalized[..<match.range.lowerBound].suffix(120)
                 let line = prefix.lastIndex(where: \.isNewline).map { prefix[prefix.index(after: $0)...] } ?? prefix
-                let left = line.split { $0.isWhitespace || "-([{".contains($0) }.map(String.init)
+                let left = line.split { !$0.isLetter && !$0.isNumber }.map(String.init)
                 let first: ArraySlice<String>
                 if match.1 == "and" {
                     guard let between = left.lastIndex(of: "between") else { return String(match.0) }
@@ -233,8 +235,10 @@ enum DictationBoundaries {
                 // A second “and” inside “one thousand and fifty” belongs
                 // to the upper endpoint. It cannot start another range.
                 rangeEnd = end.range.upperBound
-                if let scale = last.last, scale == "hundred" || places[scale] != nil,
-                   !last.dropLast().contains(where: { $0 == "hundred" || places[$0] != nil }),
+                // “Two hundred thousand” can share its thousand; the
+                // hundred in “two thousand five hundred” is only a remainder.
+                if let scale = last.last, let rank = rangeScales[scale],
+                   !last.dropLast().contains(where: { (rangeScales[$0] ?? 0) >= rank }),
                    let coefficient = endpoint(last.dropLast()), lower < coefficient {
                     ambiguousScale = true
                     return String(match.0)
