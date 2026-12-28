@@ -171,6 +171,7 @@ final class StatusItemController: NSObject {
         micMenu.delegate = self
         micItem.submenu = micMenu
         menu.addItem(micItem)
+        syncLoginItemState()
         menu.addItem(loginItem)
 
         let settings = item("Settings…", symbol: "gearshape", action: #selector(openSettings))
@@ -248,7 +249,12 @@ final class StatusItemController: NSObject {
         onOpenSettings()
     }
 
+    private func syncLoginItemState() {
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+
     @objc private func toggleLaunchAtLogin() {
+        defer { syncLoginItemState() }
         let service = SMAppService.mainApp
         // Respect the choice the user saw even if System Settings changed meanwhile.
         let enable = loginItem.state == .off
@@ -261,9 +267,14 @@ final class StatusItemController: NSObject {
             } else {
                 try service.unregister()
             }
+        } catch where enable && service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
         } catch {
             Log.ui.error("launch-at-login toggle failed: \(error)")
+            let previous = NSApp.isActive ? nil : NSWorkspace.shared.frontmostApplication
+            NSApp.activate(ignoringOtherApps: true)
             NSAlert(error: error).runModal()
+            previous?.activate()
         }
     }
 
@@ -301,7 +312,7 @@ final class StatusItemController: NSObject {
 extension StatusItemController: NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         if menu === statusItem.menu {
-            loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            syncLoginItemState()
             showNextMeeting()
             showRecentDictations()
         }
