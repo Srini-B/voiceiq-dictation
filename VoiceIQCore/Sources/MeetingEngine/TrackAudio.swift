@@ -22,6 +22,7 @@ public struct TrackAudio: Sendable {
     /// The level of loud speech: the 90th percentile of windows above room tone.
     public let speechLevel: Double
     let quietSpeech: [Bool]
+    let shippedQuietSpeech: [Bool]
     fileprivate let quietForAttribution: [Bool]
     fileprivate let voiceStrength: [Double]
     let hasQuietSpeech: Bool
@@ -44,7 +45,7 @@ public struct TrackAudio: Sendable {
         let zeros = [Float](repeating: 0, count: size)
         var input = zeros, real = zeros, imaginary = zeros
         var bins = [Float](repeating: 0, count: size / 2 - 1)
-        var pitch: [(strength: Double, hum: Int)] = []
+        var pitch: [(strength: Double, hum: Int, shipped: Double)] = []
         let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(Self.window * 40))!
         var carry: [Int16] = []
         while file.framePosition < file.length {
@@ -71,7 +72,7 @@ public struct TrackAudio: Sendable {
                     bins.sort()
                     noisePowers.append(Double(bins[bins.count / 2]) / scale)
                 }
-                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0))
+                pitch.append(detectQuietSpeech && level > -42 ? Self.pitchEvidence(samples) : (0, 0, 0))
                 start += Self.window
             }
             carry.removeFirst(start)
@@ -89,6 +90,11 @@ public struct TrackAudio: Sendable {
         // A strong tonal fan reached 0.81 near the floor. Require clearer
         // repetition there, but allow noisier vowels rising 3 dB above it.
         let contrast = !sorted.isEmpty && sorted[sorted.count * 9 / 10] - floor >= 6
+        // v0.29.0 stored only window numbers. Reconstruct its cuts before
+        // deciding whether a saved request covers the same audio.
+        shippedQuietSpeech = levels.indices.map { i in
+            contrast && levels[i] <= floor + 10 && pitch[i].shipped > (levels[i] > floor + 3 ? 0.65 : 0.85)
+        }
         // After a long pause, a pitched word can clear the room floor but
         // still be too quiet for the call detector's speech-relative gate.
         let attributionLimit = max(floor + 10, speechLevel - 15)
@@ -119,16 +125,17 @@ public struct TrackAudio: Sendable {
     /// Look for a repeating waveform in the middle of a 100 ms window.
     /// At 4 kHz, 10...50 samples span voice pitches of 400...80 Hz. Require
     /// a dip before the peak so slow rumble isn't mistaken for a repetition.
-    private static func pitchEvidence(_ samples: ArraySlice<Int16>) -> (strength: Double, hum: Int) {
+    private static func pitchEvidence(_ samples: ArraySlice<Int16>) -> (strength: Double, hum: Int, shipped: Double) {
         var signal = stride(from: samples.startIndex, to: samples.endIndex, by: 4).map { i in
             Double(samples[i]) + Double(samples[i + 1]) + Double(samples[i + 2]) + Double(samples[i + 3])
         }
+        let shipped = pitchStrength(signal)
         let mean = signal.reduce(0, +) / Double(signal.count)
         for i in signal.indices { signal[i] -= mean }
         // Use all 100 ms for Goertzel power to separate 116 Hz from 120 Hz.
         // Mains hum fits exactly ten or twelve cycles, independent of phase.
         let energy = signal.reduce(0.0) { $0 + $1 * $1 }
-        guard energy > 0 else { return (0, 0) }
+        guard energy > 0 else { return (0, 0, shipped) }
         func fraction(at hz: Int) -> Double {
             let coefficient = 2 * cos(2 * .pi * Double(hz) / 4_000)
             var p = 0.0, q = 0.0
@@ -144,6 +151,10 @@ public struct TrackAudio: Sendable {
         // Keep pitch evidence local to the same middle 50 ms as before.
         let middleMean = signal[100..<300].reduce(0, +) / 200
         for i in 100..<300 { signal[i] -= middleMean }
+        return (pitchStrength(signal), hum, shipped)
+    }
+
+    private static func pitchStrength(_ signal: [Double]) -> Double {
         var dipped = false
         var peak = 0.0
         for lag in 5...50 {
@@ -159,7 +170,7 @@ public struct TrackAudio: Sendable {
                 if peak > 0.85 { break }
             }
         }
-        return (peak, hum)
+        return peak
     }
 
     func hasSound(at index: Int, margin: Double = 10) -> Bool {
@@ -170,8 +181,13 @@ public struct TrackAudio: Sendable {
     /// none is longer than `maxLength`. Seconds from the start of the track.
     public func activeRegions(margin: Double = 10, pad: Double = 0.4, bridge: Double = 1.0,
                               maxLength: Double = 60) -> [ClosedRange<Double>] {
+        activeRegions(quiet: quietSpeech, margin: margin, pad: pad, bridge: bridge, maxLength: maxLength)
+    }
+
+    func activeRegions(quiet: [Bool], margin: Double = 10, pad: Double = 0.4, bridge: Double = 1.0,
+                       maxLength: Double = 60) -> [ClosedRange<Double>] {
         var regions: [ClosedRange<Double>] = []
-        for index in levels.indices where hasSound(at: index, margin: margin) {
+        for index in levels.indices where levels[index] > max(floor + margin, -70) || quiet[index] {
             let start = max(0, Double(index) / 10 - pad), end = min(duration, Double(index + 1) / 10 + pad)
             if let last = regions.last, start <= last.upperBound + bridge {
                 regions[regions.count - 1] = last.lowerBound...max(last.upperBound, end)
@@ -308,7 +324,13 @@ public struct CallAudio: Sendable {
 
     /// Speech on either track, padded and merged across short pauses.
     public func activeRegions(maxLength: Double = 60) -> [ClosedRange<Double>] {
-        let merged = (mic.activeRegions(maxLength: .infinity) + system.activeRegions(maxLength: .infinity))
+        activeRegions(shipped: false, maxLength: maxLength)
+    }
+
+    func activeRegions(shipped: Bool, maxLength: Double = 60) -> [ClosedRange<Double>] {
+        let near = mic.activeRegions(quiet: shipped ? mic.shippedQuietSpeech : mic.quietSpeech, maxLength: .infinity)
+        let far = system.activeRegions(quiet: shipped ? system.shippedQuietSpeech : system.quietSpeech, maxLength: .infinity)
+        let merged = (near + far)
             .sorted { $0.lowerBound < $1.lowerBound }
             .reduce(into: [ClosedRange<Double>]()) { out, region in
                 if let last = out.last, region.lowerBound <= last.upperBound + 1 {

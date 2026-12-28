@@ -51,29 +51,70 @@ public struct MeetingTranscriber: Sendable {
     /// answer reads as paragraphs, each with its own time.
     static let paragraphSeconds: Double = 20
 
+    private struct Window {
+        let regions: [ClosedRange<Double>]
+        let file: URL
+        let saved: [TimedWord]?
+    }
+
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
-        // Mixed calls cache owner labels that become anchors in later
-        // windows, even without quiet cuts. Rooms and split tracks don't.
-        let cacheVersion: String
-        if audio.isOnline && !audio.micIsEchoFree {
-            cacheVersion = "v12"
-        } else if audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech {
-            cacheVersion = "v11"
-        } else {
-            cacheVersion = client.provider == .gemini ? "v9" : "v8"
+        let split = audio.isOnline && audio.micIsEchoFree
+        let mixed = audio.isOnline && !split
+        let fm = FileManager.default
+        func cache(_ version: String) -> URL {
+            folder.appendingPathComponent("transcribe-\(version)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         }
-        let cache = folder.appendingPathComponent(
-            "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
-        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        // The shipped version was shared by both tracks. Compare actual
+        // padded cuts, not just the presence of a quiet frame. Mixed calls
+        // also changed speaker anchors, so always use v12 there.
+        let quiet = audio.mic.shippedQuietSpeech.contains(true) || audio.system.shippedQuietSpeech.contains(true)
+        let shipped = cache(quiet ? "v10" : (client.provider == .gemini ? "v9" : "v8"))
+        let current = cache(mixed ? "v12" : "v11")
+        func plan(_ track: TrackAudio?, prefix: String) -> [Window] {
+            let cuts = windows(track?.activeRegions() ?? audio.activeRegions())
+            let old = mixed ? [] : windows(track.map { $0.activeRegions(quiet: $0.shippedQuietSpeech) }
+                ?? audio.activeRegions(shipped: true))
+            return cuts.enumerated().map { index, regions in
+                let directory = old.indices.contains(index) && old[index] == regions ? shipped : current
+                let file = directory.appendingPathComponent("\(prefix)\(index).json")
+                let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([TimedWord].self, from: $0) }
+                return Window(regions: regions, file: file, saved: saved)
+            }
+        }
+        let first = plan(split ? audio.mic : nil, prefix: split ? "mic-" : "")
+        let far = split ? plan(audio.system, prefix: "far-") : []
+        // Check both tracks before the first request. A partial cache in
+        // the current plan needs no warning for its unfinished windows.
+        let approval = current.appendingPathComponent("replacement-approved")
+        let all = first + far
+        if all.contains(where: { $0.saved == nil }), !fm.fileExists(atPath: approval.path) {
+            let reused = Set(all.filter { $0.saved != nil }.map { $0.file.path })
+            for name in try fm.contentsOfDirectory(atPath: folder.path)
+            where ["v8", "v9", "v10", "v11", "v12"].contains(where: { name.hasPrefix("transcribe-\($0)-") }) {
+                let directory = folder.appendingPathComponent(name)
+                let replacing = try fm.contentsOfDirectory(atPath: directory.path).contains { file in
+                    guard file.hasSuffix(".json"), !reused.contains(directory.appendingPathComponent(file).path) else { return false }
+                    let stem = file.dropLast(5)
+                    return Int(stem) != nil || ((stem.hasPrefix("mic-") || stem.hasPrefix("far-")) && Int(stem.dropFirst(4)) != nil)
+                }
+                if replacing {
+                    guard allowReplacingOldWindows else { throw MeetingFailure.incompatibleWindows }
+                    try fm.createDirectory(at: current, withIntermediateDirectories: true)
+                    try Data().write(to: approval, options: .atomic)
+                    break
+                }
+            }
+        }
         var budget = Self.rateLimitBudget
         let remote = ScreenSpeakerNames.expectedRemote(folder: folder)
         var words: [TimedWord]
-        if audio.isOnline && audio.micIsEchoFree {
-            words = try await transcribeTracks(audio: audio, cache: cache, remote: remote, budget: &budget)
+        if split {
+            words = try await transcribeTracks(audio: audio, micWindows: first, farWindows: far, remote: remote, budget: &budget)
         } else {
-            words = try await transcribeMixed(audio: audio, cache: cache, remote: remote, budget: &budget)
+            words = try await transcribeMixed(audio: audio, windows: first, remote: remote, budget: &budget)
         }
+        if fm.fileExists(atPath: approval.path) { try fm.removeItem(at: approval) }
         if audio.isOnline { words = try await splitFarSide(words, audio: audio, folder: folder) }
         return SpeakerLinker.overlappingTurns(words, paragraph: Self.paragraphSeconds).map { turn in
             TranscriptSegment(speaker: turn.speaker, text: turn.text, chunkIndex: 0, start: turn.start, end: turn.end)
@@ -83,10 +124,9 @@ public struct MeetingTranscriber: Sendable {
     /// The mic alone is the note owner and the far side alone is everyone
     /// else, each sent in its own windows. Double-talk survives: each voice is
     /// heard on its own track and merged back by time, as FluidVoice does.
-    private func transcribeTracks(audio: CallAudio, cache: URL, remote: Int?,
+    private func transcribeTracks(audio: CallAudio, micWindows: [Window], farWindows: [Window], remote: Int?,
                                   budget: inout TimeInterval) async throws -> [TimedWord] {
-        let micWindows = windows(audio.mic.activeRegions())
-        let owner = try await cachedWindows(micWindows, cache: cache, prefix: "mic-") { index, regions, _ in
+        let owner = try await cachedWindows(micWindows) { index, regions, _ in
             try await requestWords(regions, known: [], speakerLabels: false, label: "mic \(index + 1)/\(micWindows.count)", budget: &budget) { (part: [ClosedRange<Double>], _: [TimedWord]) throws -> AssembledAudio in
                 var request = AssembledAudio()
                 try request.appendBody(part, source: audio.mic.samples)
@@ -98,8 +138,7 @@ public struct MeetingTranscriber: Sendable {
                 }
             }
         }
-        let farWindows = windows(audio.system.activeRegions())
-        let far = try await cachedWindows(farWindows, cache: cache, prefix: "far-") { index, regions, known in
+        let far = try await cachedWindows(farWindows) { index, regions, known in
             try await transcribe(window: regions, track: .far, audio: audio, known: known, remote: remote, budget: &budget,
                                  label: "far side \(index + 1)/\(farWindows.count)")
         }
@@ -173,35 +212,13 @@ public struct MeetingTranscriber: Sendable {
     /// Both tracks as one timeline, for a mic that still carries the far
     /// side's echo or a recording with no far side: the owner is whoever is
     /// heard from the mic alone.
-    private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
+    private func transcribeMixed(audio: CallAudio, windows: [Window], remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
-        let windows = self.windows(audio.activeRegions())
-        // Scoped by meeting, provider, window size and cache generation.
-        // A transient failure replaces the warning in the meeting status.
-        let approval = cache.appendingPathComponent("replacement-approved")
-        let fm = FileManager.default
-        var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
-            // A queued retry or speaker repair must not silently resend
-            // completed audio just because the label format changed.
-            if audio.isOnline && !fm.fileExists(atPath: approval.path) {
-                let folder = cache.deletingLastPathComponent()
-                for name in try fm.contentsOfDirectory(atPath: folder.path)
-                where ["v8", "v9", "v10", "v11"].contains(where: { name.hasPrefix("transcribe-\($0)-") }) {
-                    let old = folder.appendingPathComponent(name)
-                    if try fm.contentsOfDirectory(atPath: old.path).contains(where: {
-                        $0.hasSuffix(".json") && Int($0.dropLast(5)) != nil
-                    }) {
-                        guard allowReplacingOldWindows else { throw MeetingFailure.incompatibleWindows }
-                        try Data().write(to: approval, options: .atomic)
-                        break
-                    }
-                }
-            }
-            return try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
-                                        label: "window \(index + 1)/\(windows.count)")
+        var words = try await cachedWindows(windows) { index, regions, known in
+            try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
+                                 label: "window \(index + 1)/\(windows.count)")
         }
         if audio.isOnline {
-            if fm.fileExists(atPath: approval.path) { try fm.removeItem(at: approval) }
             words = Self.markOwner(words, audio: audio)
             words = Self.byTrack(words, audio: audio)
         }
@@ -210,16 +227,14 @@ public struct MeetingTranscriber: Sendable {
 
     /// Each window's words, read from the cache beside the audio or made by
     /// `body` and cached, in order. `body` gets the words of the windows before.
-    private func cachedWindows(_ windows: [[ClosedRange<Double>]], cache: URL, prefix: String,
+    private func cachedWindows(_ windows: [Window],
                                _ body: (Int, [ClosedRange<Double>], [TimedWord]) async throws -> [TimedWord]) async throws -> [TimedWord] {
         var words: [TimedWord] = []
-        for (index, regions) in windows.enumerated() {
-            let file = cache.appendingPathComponent("\(prefix)\(index).json")
-            if let data = try? Data(contentsOf: file), let cached = try? JSONDecoder().decode([TimedWord].self, from: data) {
-                words += cached; continue
-            }
-            let placed = try await body(index, regions, words)
-            try JSONEncoder().encode(placed).write(to: file, options: .atomic)
+        for (index, window) in windows.enumerated() {
+            if let cached = window.saved { words += cached; continue }
+            try FileManager.default.createDirectory(at: window.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let placed = try await body(index, window.regions, words)
+            try JSONEncoder().encode(placed).write(to: window.file, options: .atomic)
             words += placed
         }
         return words

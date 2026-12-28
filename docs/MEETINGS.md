@@ -44,13 +44,15 @@ a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
 are cached beside the audio for retries. Mixed calls use v12 for both
 providers, even without quiet speech. Earlier windows can contain owner
 labels that would select the wrong reference clips for later requests.
-Rooms and separate tracks keep v11 for quiet cuts, otherwise v8 for
-AssemblyAI or v9 for Gemini. If a mixed call needs to replace windows
-from v8–v11, automatic recovery stops before the first new request.
+For rooms and separate tracks, VoiceiQ compares each request’s cuts with
+0.29.0. Identical cuts reuse v10 if either track had quiet speech, otherwise
+v8 for AssemblyAI or v9 for Gemini. Only changed windows use v11.
+If a retry would replace saved windows, automatic recovery and Split speakers
+again stop before the first new request, even if only the far side changed.
 Press **Retry** after the cost warning to resend audio to the approved
-provider. The provider may charge again. The v12 cache holds a local
+provider. The provider may charge again. The v11 or v12 cache holds a local
 `replacement-approved` marker for that meeting and provider until all
-windows finish, so a network interruption can resume the same request.
+tracks finish, so a network interruption can resume the same request.
 The marker never replaces provider approval. The warning itself leaves
 the saved transcript intact.
 

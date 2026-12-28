@@ -479,6 +479,92 @@ final class MeetingTracksTests: XCTestCase {
         checkMixed(mixed, 0..<40, remote: false)
     }
 
+    @MainActor func testShippedRoomAndSplitWindowsRequireApprovalOnlyForChangedCuts() async throws {
+        for split in [false, true] {
+            for (hz, bias) in [(220.0, 0.0), (120.0, 0.0), (220.0, 1_000.0)] {
+                let changedCuts = hz == 120 || bias != 0
+                let store = MeetingStore(root: root.appendingPathComponent(UUID().uuidString))
+                var meta = MeetingMeta(id: MeetingID(), startedAt: Date())
+                if split { meta.source = .app(bundleID: "example.call", name: "Call") }
+                let folder = try store.create(meta: meta)
+                let other = try track(split ? "mic.caf" : "system.caf", duration: 12, loud: split ? [0...2] : [])
+                try FileManager.default.copyItem(at: other.url, to: folder.appendingPathComponent(other.url.lastPathComponent))
+                if split { try FileManager.default.copyItem(at: other.url, to: folder.appendingPathComponent("mic-aec.caf")) }
+                // 0.29.0 kept the voice and hum, but missed the DC-biased voice.
+                try FarSideSpeakers.writeMix(duration: 12, samples: { range in
+                    let first = Int(range.lowerBound * 16_000), last = Int(range.upperBound * 16_000)
+                    return (first..<last).map { i -> Int16 in
+                        let frequency = i < 64_000 ? hz : 300.0
+                        let amplitude = i < 64_000 ? 1_164.0 : 9_000.0
+                        let offset = i < 64_000 ? bias : 0
+                        return Int16(offset + amplitude * sin(2 * .pi * frequency * Double(i) / 16_000))
+                    }
+                }, to: folder.appendingPathComponent(split ? "system.caf" : "mic.caf"))
+                let audio = try MeetingTranscriber.callAudio(folder: folder)
+                XCTAssertEqual(audio.isOnline && audio.micIsEchoFree, split)
+                let clients: [any CloudSpeechClient] = [CloudClients.keyless.assemblyAI, CloudClients.keyless.gemini]
+                for client in clients {
+                    let suffix = "\(client.provider.rawValue)-\(Int(client.meetingWindowSpeech))"
+                    let version = bias == 0 ? "v10" : (client.provider == .gemini ? "v9" : "v8")
+                    let old = folder.appendingPathComponent("transcribe-\(version)-\(suffix)")
+                    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+                    for prefix in split ? ["mic-", "far-"] : [""] {
+                        let owner = prefix == "mic-"
+                        let saved = word(owner ? "owner" : "saved", owner ? MeetingSpeaker.you : "s1", owner ? 1 : 6)
+                        try JSONEncoder().encode([saved]).write(to: old.appendingPathComponent("\(prefix)0.json"))
+                    }
+                    var worker = MeetingTranscriber(client: client)
+                    do {
+                        let result = try await worker.transcribe(folder: folder)
+                        XCTAssertFalse(changedCuts)
+                        XCTAssertEqual(result.map(\.text), split ? ["owner", "saved"] : ["saved"])
+                    } catch {
+                        XCTAssertTrue(changedCuts)
+                        XCTAssertEqual(error as? MeetingFailure, .incompatibleWindows)
+                        guard error as? MeetingFailure == .incompatibleWindows else { continue }
+                    }
+                    guard changedCuts else { continue }
+                    worker.allowReplacingOldWindows = true
+                    do {
+                        _ = try await worker.transcribe(folder: folder)
+                        XCTFail("Provider approval still required")
+                    } catch { XCTAssertEqual(error as? TranscriptionError, .approvalRequired) }
+                    worker.allowReplacingOldWindows = false
+                    let changed = folder.appendingPathComponent("transcribe-v11-\(suffix)")
+                    let file = changed.appendingPathComponent(split ? "far-0.json" : "0.json")
+                    try JSONEncoder().encode([word("new", "s1", 6)]).write(to: file)
+                    let result = try await worker.transcribe(folder: folder)
+                    XCTAssertEqual(result.map(\.text), split ? ["owner", "new"] : ["new"])
+                    try FileManager.default.removeItem(at: file)
+                    do {
+                        _ = try await worker.transcribe(folder: folder)
+                        XCTFail("Completed replacement approval was reused")
+                    } catch { XCTAssertEqual(error as? MeetingFailure, .incompatibleWindows) }
+                }
+                let engine = MeetingEngine(clients: .keyless, store: store, hasKey: { true })
+                let warning = MeetingFailure.replacementWarning(CloudClients.keyless.active.provider)
+                for queued in [true, false] {
+                    meta.status = queued ? .failed("Offline") : .done
+                    meta.waitsForService = queued ? .transcript : nil
+                    meta.speakersUnsplit = true
+                    try store.save(meta: meta)
+                    let outcome = expectation(description: queued ? "Recovery" : "Split speakers again")
+                    engine.onNotice = { text in XCTAssertEqual(text, warning); outcome.fulfill() }
+                    engine.onNotesReady = { outcome.fulfill() }
+                    if queued { engine.transcribeWaiting() } else { engine.retry(id: meta.id) }
+                    let result = await XCTWaiter.fulfillment(of: [outcome], timeout: 15)
+                    XCTAssertEqual(result, .completed)
+                    let saved = try XCTUnwrap(store.list().first)
+                    XCTAssertEqual(saved.status, changedCuts ? .failed(warning) : .done)
+                    XCTAssertNil(saved.waitsForService)
+                    if !changedCuts {
+                        XCTAssertEqual(try store.loadTranscript(id: meta.id).map(\.text), split ? ["owner", "saved"] : ["saved"])
+                    }
+                }
+            }
+        }
+    }
+
     func testMixedRetriesIgnoreEarlierSpeakerLabelsButRoomRetriesReuseWords() async throws {
         _ = try track("system.caf", duration: 12, loud: [4...11])
         _ = try track("mic.caf", duration: 12, loud: [4...11])
