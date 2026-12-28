@@ -24,6 +24,21 @@ final class DictationTarget {
 
     var host: String? { fields.host }
 
+    /// The capture belongs to just this recording. Store its address with
+    /// its text, not in a closure reading whichever recording is newest.
+    final class Address {
+        let field: FieldIdentity?
+        let stoppedAt: Date?
+        init(field: FieldIdentity?, stoppedAt: Date?) {
+            self.field = field
+            self.stoppedAt = stoppedAt
+        }
+    }
+
+    func capture(_ text: SurroundingText?) {
+        fields.text.set(Address(field: destination, stoppedAt: fields.stoppedAt), surroundingText: text)
+    }
+
     /// The text goes where Stop was tapped. Stopped from outside a keyboard
     /// (Dynamic Island, Action button, a call), it goes back to where it
     /// started.
@@ -33,17 +48,13 @@ final class DictationTarget {
 /// Hands results to the keyboard. The keyboard does the actual typing.
 @MainActor
 final class KeyboardInserter: TextInserting {
-    /// Publishes the written text; the second value names the draft it
-    /// replaces, when a keyboard typed one.
-    var onDeliver: ((String, UUID?) -> Void)?
+    var onDeliver: ((Delivery) -> Void)?
     /// Publishes a draft for the keyboard (`SessionSnapshot.draft`), or
     /// withdraws it with nil.
     var onDraft: ((Delivery?) -> Void)?
     /// Says a typed draft's written text is still to come, or no longer is
     /// (`SessionSnapshot.writingDrafts`).
     var onWriting: ((UUID, Bool) -> Void)?
-    /// Where the dictation in progress goes (`DictationTarget.destination`).
-    var destination: (() -> FieldIdentity?)?
 
     /// A draft offered to a keyboard: its dictation's History row and the
     /// transcript it held, for when the keyboard reports it kept as heard
@@ -68,8 +79,25 @@ final class KeyboardInserter: TextInserting {
     }
 
     func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
-        onDeliver?(text, nil)
+        await publish(text, context: context, replacing: nil)
         return .inserted
+    }
+
+    fileprivate func publish(_ text: String, context: DictationContext, replacing draftID: UUID?) async {
+        let store = SharedStore.shared
+        // Only one delivery fits in the snapshot. Wait for its receipt,
+        // including for plain results and while the host checks a swap.
+        // A genuinely absent keyboard must not block the next field forever.
+        store.reloadFromDisk()
+        while let waiting = store.snapshot.delivery, waiting.isPending(handledID: store.insertedDeliveryID),
+              Date().timeIntervalSince(waiting.createdAt) < 2.5, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(40))
+            store.reloadFromDisk()
+        }
+        guard !Task.isCancelled else { return }
+        let address = context.focusedField?.element as? DictationTarget.Address
+        onDeliver?(Delivery(text: text, destination: address?.field,
+                            stoppedAt: address?.stoppedAt ?? context.recordingEndedAt, replacesDraft: draftID))
     }
 
     /// On. The swap is one insert over the marked draft (`KeyboardDraft`),
@@ -84,8 +112,9 @@ final class KeyboardInserter: TextInserting {
     /// so at once (`SharedStore.declinedDraftID`) and the written text is
     /// typed once, as a plain result.
     func draft(context: DictationContext) async -> TextDraft? {
-        guard Self.offersDrafts, let destination = destination?(), destination.documentID != nil else { return nil }
-        return KeyboardTextDraft(inserter: self, sessionID: context.sessionID)
+        guard Self.offersDrafts, let address = context.focusedField?.element as? DictationTarget.Address,
+              address.field?.documentID != nil else { return nil }
+        return KeyboardTextDraft(inserter: self, context: context)
     }
 }
 
@@ -102,35 +131,30 @@ private final class KeyboardTextDraft: TextDraft {
     /// The draft this dictation offered, which its written text names.
     private var draftID: UUID?
     private var ended = false
-    /// The dictation's History row (`DictationContext.sessionID`).
-    private let sessionID: UUID?
+    private let context: DictationContext
 
-    init(inserter: KeyboardInserter, sessionID: UUID?) {
+    init(inserter: KeyboardInserter, context: DictationContext) {
         self.inserter = inserter
-        self.sessionID = sessionID
+        self.context = context
     }
 
     func show(_ text: String) async -> DraftShown {
-        guard !ended, offered == nil, draftID == nil, let destination = inserter.destination?() else {
+        guard !ended, offered == nil, draftID == nil,
+              let destination = (context.focusedField?.element as? DictationTarget.Address)?.field else {
             return .notInserted
         }
         let draft = Delivery(text: text, destination: destination)
         offered = draft
         // Before the offer: a keyboard may keep the draft at once.
-        if let sessionID { inserter.noteOffered(draft.id, .init(sessionID: sessionID, heard: text)) }
+        if let sessionID = context.sessionID { inserter.noteOffered(draft.id, .init(sessionID: sessionID, heard: text)) }
         inserter.onDraft?(draft)
         let deadline = draft.createdAt.addingTimeInterval(Delivery.draftWait)
         while !ended, Date() < deadline, store.typedDraftID != draft.id, store.declinedDraftID != draft.id {
             try? await Task.sleep(for: .milliseconds(20))
             store.reloadFromDisk()
         }
-        if store.declinedDraftID == draft.id {
-            // The keyboard won't type it here: the written text goes in once,
-            // by the dictation's own insert.
-            SessionDiagnostics.note("draft declined by the keyboard after \(Int(Date().timeIntervalSince(draft.createdAt) * 1000)) ms")
-            withdraw()
-            return .notInserted
-        }
+        // A declined draft still has a preview. Keep its ID through the
+        // final delivery so the keyboard can retire just that preview.
         // Before the offer goes, so a keyboard that typed it never sees the
         // draft as neither offered nor being written.
         if !ended { inserter.onWriting?(draft.id, true) }
@@ -152,29 +176,15 @@ private final class KeyboardTextDraft: TextDraft {
     func replace(with text: String) async -> Bool {
         // The keyboard can't take a draft back out; it stays as heard.
         guard let draftID, !text.isEmpty else { return false }
-        // The snapshot holds one result. One naming another draft that no
-        // keyboard has handled yet would be lost under this one, and that
-        // draft would stay as heard: a keyboard takes it first.
-        let deadline = Date().addingTimeInterval(Delivery.draftWait)
-        store.reloadFromDisk()
-        // Only for one just sent: an older one only offered in another
-        // field stays pending for an hour.
-        while Date() < deadline, let waiting = store.snapshot.delivery, waiting.replacesDraft != nil,
-              waiting.replacesDraft != draftID, waiting.isPending(handledID: store.insertedDeliveryID),
-              Date().timeIntervalSince(waiting.createdAt) < Delivery.draftWait {
-            try? await Task.sleep(for: .milliseconds(50))
-            store.reloadFromDisk()
-        }
-        // The keyboard does the swap, leaves the draft as heard, or types
-        // the text as a plain result where no draft went in.
-        inserter.onDeliver?(text, draftID)
+        await inserter.publish(text, context: context, replacing: draftID)
         return true
     }
 
-    /// The keyboard types a draft on its own once offered; nothing to stop here.
-    func stopShowing() {}
+    /// Retract the offer immediately, before another keyboard poll takes it.
+    func stopShowing() { end() }
 
     func end() {
+        guard !ended else { return }
         ended = true
         withdraw()
         if let draftID { inserter.onWriting?(draftID, false) }

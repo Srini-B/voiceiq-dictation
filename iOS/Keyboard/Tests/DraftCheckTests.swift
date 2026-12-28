@@ -27,6 +27,39 @@ final class DraftCheckTests: XCTestCase {
         return field
     }
 
+    func testAPreviewOnlyFinalIsVerifiedWithoutEverReplayingIt() {
+        for refuses in [false, true] {
+            let field = nativeField("Earlier.")
+            field.refusesInserts = refuses
+            field.insertText(" Later.")
+            field.endTurn()
+            let check = DraftCheck(before: "Earlier.", after: "", typed: " Later.", draft: "", ending: .plain)
+            XCTAssertEqual(run(check, in: field), refuses ? .refused : .clean)
+            XCTAssertEqual(field.string, refuses ? "Earlier." : "Earlier. Later.")
+        }
+    }
+
+    func testAPlainInsertWhoseContextDisappearsRestoresTheCursorOnTimeout() {
+        let hidden = DraftCheck.Reading(before: "", after: "", marked: nil)
+        var check = DraftCheck(before: "", after: "", typed: "Ship it.", draft: "", ending: .plain)
+        XCTAssertEqual(check.start(), .write(.move(-1)))
+        _ = check.wrote(prior: hidden)
+        XCTAssertEqual(check.owedMove, 1)
+        XCTAssertEqual(check.elapsed(hidden), .write(.move(1)))
+        _ = check.wrote(prior: hidden)
+        XCTAssertEqual(check.owedMove, 0)
+        guard case .done(.stopped) = check.elapsed(hidden) else { return XCTFail("Unverified write") }
+    }
+
+    func testARefusedPlainInsertAtTheStartDoesNotMoveIntoExistingText() {
+        let unchanged = DraftCheck.Reading(before: "", after: " there")
+        var check = DraftCheck(before: "", after: " there", typed: "Hi", draft: "", ending: .plain)
+        XCTAssertEqual(check.start(), .write(.move(-1)))
+        _ = check.wrote(prior: unchanged)
+        XCTAssertEqual(check.owedMove, 0)
+        guard case .done(.stopped) = check.elapsed(unchanged) else { return XCTFail("No move or retry is due") }
+    }
+
     /// Types `heard` as a draft, swaps in `written`, and runs the check.
     /// `meanwhile` runs before the check's write number `at`.
     private func dictate(_ heard: String, written: String, into field: HostField,

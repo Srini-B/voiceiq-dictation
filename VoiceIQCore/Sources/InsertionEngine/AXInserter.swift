@@ -8,16 +8,18 @@ import VoiceIQBridge
 ///
 /// Verification is mandatory: Electron apps report AX set success without
 /// inserting (Electron #36337/#37465). We verify by comparing the element's value
-/// before and after — substitution-proof (smart quotes) and lie-proof: if the
-/// value didn't change, the insert didn't happen and the ladder falls through.
+/// before and after. Once a write may have reached the host, never send it twice.
 @MainActor
 public enum AXInserter {
     public enum Result {
         case landed
+        case unconfirmed
         /// AX couldn't do it here — the paste tier is still appropriate.
         case notPossible
         /// Another app owns focus, or a draft would go to another field.
         case focusElsewhere
+        /// The original field is still focused, but its selection changed.
+        case targetChanged
         /// Focus is on a control that never takes text (a button, a menu, a
         /// slider), so a ⌘V would do nothing and the words would look pasted.
         case notATextField
@@ -43,6 +45,14 @@ public enum AXInserter {
     /// nil or a non-text element; that counts as "can't tell", so the insert
     /// compares nothing (Parrot's rule, humanitas-labs/parrot, MIT).
     public nonisolated static func focusedTextField(pid: pid_t) -> AXUIElement? {
+        guard let element = appFocus(pid: pid), !PasswordField.contains(element) else { return nil }
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
+              settable.boolValue else { return nil }
+        return element
+    }
+
+    nonisolated static func appFocus(pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         var focusedRef: CFTypeRef?
@@ -50,10 +60,6 @@ public enum AXInserter {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard !PasswordField.contains(element) else { return nil }
-        var settable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
-              settable.boolValue else { return nil }
         return element
     }
 
@@ -81,18 +87,40 @@ public enum AXInserter {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The focused element, when it belongs to `targetPID`. Read right
-    /// before inserting.
-    static func focusedElement(targetPID: pid_t?) -> AXUIElement? {
+    /// A one-shot insert can use the frontmost app's own focused control
+    /// when the system has no answer. Never override a conflicting answer,
+    /// or use this fallback to select a draft for replacement.
+    static func focusedElement(targetPID: pid_t?, allowAppLookup: Bool = false) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        let result = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef)
+        let element: AXUIElement
+        if result == .success, let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        } else {
+            var isFocused: CFTypeRef?, role: CFTypeRef?
+            guard allowAppLookup, focusedRef == nil, let targetPID,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID,
+                  let control = appFocus(pid: targetPID),
+                  AXUIElementCopyAttributeValue(control, kAXFocusedAttribute as CFString, &isFocused) == .success,
+                  isFocused as? Bool == true,
+                  AXUIElementCopyAttributeValue(control, kAXRoleAttribute as CFString, &role) == .success,
+                  let role = role as? String, role != "AXWindow", role != "AXApplication",
+                  !rolesWithoutText.contains(role) else { return nil }
+            element = control
+        }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid,
               !PasswordField.contains(element) else { return nil }
+        return element
+    }
+
+    /// Fit, guard and verify a write against the same control. The PID is
+    /// already checked by the lookup; at Stop we also pinned the element.
+    static func focusedElement(context: DictationContext, isDraft: Bool) -> AXUIElement? {
+        guard let element = focusedElement(targetPID: context.targetPID, allowAppLookup: !isDraft),
+              acceptsFocus(element, pid: context.targetPID, context: context, isDraft: isDraft) else { return nil }
         return element
     }
 
@@ -172,6 +200,11 @@ public enum AXInserter {
     }
 
     static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
+        if let stopped = context.focusedField?.stoppedIn {
+            return CFEqual(stopped.element, element) && pid == context.targetPID
+        }
+        // A recorded result must not adopt a field that appeared after Stop.
+        guard context.recordingEndedAt == nil else { return false }
         if let target = context.targetPID, let pid {
             guard pid == target else { return false }
             if !isDraft { return true }
@@ -180,7 +213,7 @@ public enum AXInserter {
         return true
     }
 
-    static func insert(_ text: String, context: DictationContext, isDraft: Bool) async -> Result {
+    static func insert(_ text: String, context: DictationContext, isDraft: Bool, stillWanted: () -> Bool) async -> Result {
         if let bundleID = context.targetAppBundleID, AppQuirks.forcePaste.contains(bundleID) {
             return .notPossible
         }
@@ -225,36 +258,42 @@ public enum AXInserter {
             }
         }
 
+        // Web editors can accept AXSelectedText without committing it. Use a
+        // single guarded paste from the start, never an AX write plus a paste.
+        if FieldDraft.isChromiumOrElectron(bundleID: context.targetAppBundleID,
+                                           bundleURL: NSRunningApplication(processIdentifier: elementPID)?.bundleURL)
+            || FieldDraft.isInWebArea(element) { return .notPossible }
+
         // Readable value is the precondition for verification; without it we cannot
         // prove the insert landed, so we fall to paste rather than risk a double.
-        guard let before = stringValue(of: element) else { return .notPossible }
+        guard let before = PasteCheck.reading(of: element) else { return .notPossible }
 
         var settable = DarwinBoolean(false)
         AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
         guard settable.boolValue else { return .notPossible }
-        guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
-            return .notPossible
-        }
+        guard stillWanted() else { return .targetChanged }
+        let write = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
+        guard write == .success || write == .cannotComplete else { return .notPossible }
 
-        var after = stringValue(of: element)
-        var landed = after != nil && after != before
+        func confirmed() -> Bool {
+            PasteCheck.verdict(before: before, after: PasteCheck.reading(of: element), text: text) == .landed
+        }
+        var landed = confirmed()
         if !landed {
             // Some apps (web content, async editors) update the AX value a beat
-            // late; re-check before falling to paste — a false negative here
-            // would DOUBLE-insert (AX landed + ⌘V lands again; audit #9). Poll
+            // late. Never fall through to a second write (audit #9). Poll
             // rather than sleep the full budget: most apps answer on the first
             // step, and only the slow ones pay the rest.
             for _ in 0..<3 {
                 try? await Task.sleep(nanoseconds: 40_000_000)
-                after = stringValue(of: element)
-                landed = after != nil && after != before
+                landed = confirmed()
                 if landed { break }
             }
         }
         if !landed {
-            Log.insertion.info("AXInserter: set reported success but value unchanged after re-check — falling to paste")
+            Log.insertion.info("AXInserter: write unconfirmed; not sending a second copy")
         }
-        return landed ? .landed : .notPossible
+        return landed ? .landed : .unconfirmed
     }
 
     public static func focusedField(targetPID: pid_t?, bundleID: String?) -> FieldSnapshot? {
@@ -271,14 +310,6 @@ public enum AXInserter {
               !PasswordField.contains(element),
               fieldText(of: element) != nil else { return nil }
         return FieldSnapshot(element: element, pid: pid, bundleID: bundleID)
-    }
-
-    nonisolated static func stringValue(of element: AXUIElement) -> String? {
-        var valueRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success else {
-            return nil
-        }
-        return valueRef as? String
     }
 
     /// The field's text for auto-learn. WhatsApp's message box reports no

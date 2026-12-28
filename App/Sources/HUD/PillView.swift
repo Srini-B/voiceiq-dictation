@@ -35,6 +35,7 @@ struct PillView: View {
             .animation(spatial, value: model.state)
             .animation(spatial, value: expanded)
             .animation(spatial, value: model.slow)
+            .animation(spatial, value: model.writing)
             .onReceive(Self.switchControlChanges) { switchControl = $0 }
             // A replaced pill never reports the pointer leaving, so a new kind
             // of pill starts collapsed; the pointer opens it again.
@@ -129,10 +130,10 @@ struct PillView: View {
             }
 
         case .processing:
-            beacon(ring: VQ.Colors.accent, warning: model.slow) {
+            beacon(ring: VQ.Colors.accent, warning: model.slow || model.writing) {
                 HStack(spacing: 5) {
                     WaveformView(writing: model.writing)
-                    if model.slow || expanded {
+                    if model.slow || expanded || model.writing {
                         Text(processingLabel)
                             .font(VoiceIQUI.TypeScale.label())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)

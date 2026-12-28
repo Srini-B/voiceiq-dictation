@@ -245,9 +245,32 @@ final class CloudDictationTests: XCTestCase {
                 gemini: GeminiClient(apiKey: { if provider == .gemini { checked.fulfill() }; return nil }))
             let input = TranscriptionResult(rawTranscript: "Send it.", cleanedTranscript: "Send it.", modelID: "live")
             let result = try await CloudTranscriptionService(clients: clients).write(input, context: DictationContext())
-            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.notice, "Used transcript: no approved \(provider.displayName) key for writing")
             XCTAssertEqual(result.cleanedTranscript, "Send it.")
             await fulfillment(of: [checked], timeout: 0.5)
+        }
+    }
+
+    func testBothWritersDistinguishFailedRetryFromRejectedRewrite() async throws {
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Priya and Lakshmy.", after: ""))
+        let raw = "Please ask Priya, I mean Laxmi to call Maya today."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        for provider in CloudProvider.allCases {
+            SettingsStore().setCloudProvider(provider)
+            for throwsOnRetry in [false, true] {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: { text in
+                    XCTAssertEqual(text, raw)
+                }) { selected in
+                    XCTAssertEqual(selected, provider)
+                    return { _, _, deadline in
+                        if deadline == 8 && throwsOnRetry { throw TranscriptionError.timeout }
+                        return ("Please ask her to call Maya today.", .sameLine)
+                    }
+                }
+                XCTAssertTrue(result.cleanedTranscript.contains("Laxmi"))
+                XCTAssertEqual(result.notice, throwsOnRetry ? "Used transcript: the writer timed out" : CloudTranscriptionService.changedNotice)
+            }
         }
     }
 

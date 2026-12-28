@@ -80,7 +80,7 @@ public final class RecoveryScanner {
                     meta.rawTranscript = result.rawTranscript
                     meta.cleanedTranscript = result.cleanedTranscript
                     meta.modelID = result.modelID
-                    meta.errorMessage = nil
+                    meta.errorMessage = result.notice
                     meta.status = .recovered // text ready in History; the app copies it only when the user turned that on
                     guard store.save(meta: meta, folder: folder, retry: true) else { continue }
                     onRecovered?(result.cleanedTranscript)

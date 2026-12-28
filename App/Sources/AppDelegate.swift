@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// voiceiq:// URL scheme — Raycast/Shortcuts automation + headless UI checks.
-    /// voiceiq://settings[/general|dictation|privacy|advanced] | history | dictionary
+    /// voiceiq://settings[/dictation|privacy|advanced|about] | history | dictionary
     ///   | onboarding | start-hands-free | stop
     /// NOTE: registered via NSAppleEventManager in didFinishLaunching — the
     /// NSApplicationDelegate application(_:open:) path is NOT delivered under the
