@@ -112,6 +112,7 @@ enum DictationBoundaries {
     static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
         let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
         let amountUnits: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
+        var ambiguousScale = false
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
@@ -127,6 +128,8 @@ enum DictationBoundaries {
                 // Keep linked measurements but not unrelated nouns such as
                 // “weight training fee” or “an item worth fifty pounds”.
                 case "s", "is", "isn", "t", "are", "aren", "was", "wasn", "were", "weren", "of", "a",
+                     "will", "would", "may", "might", "can", "could", "should", "must", "has", "have", "had", "be", "been",
+                     "little", "bit", "slightly", "almost", "barely", "somewhere", "close", "up", "down",
                      "and", "or", "not", "but", "to", "in", "at", "between", "from", "than", "less", "more", "over", "under",
                      "about", "approximately", "roughly", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
                      "hundred", "thousand", "million", "billion", "lakh", "crore": break
@@ -137,7 +140,7 @@ enum DictationBoundaries {
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
             let signed = measured
-                .replacing(#/(\d)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
+                .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
             let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
@@ -169,7 +172,24 @@ enum DictationBoundaries {
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
                 .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
-            let slices = normalized.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+            // Expand the shared unit before cardinals absorb “and” and
+            // before “cents” becomes dollars. Never infer a bare dollar
+            // from an ambiguous scale such as “one to two million”.
+            let ranged = normalized.replacing(#/\b(between |from |(?=\d))([a-z0-9]+(?:[ -][a-z0-9]+){0,9}?) (and|to) ([a-z0-9]+(?:[ -][a-z0-9]+){0,9}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|pence|paise)\b/#) { match in
+                guard match.3 == "to" || match.1 == "between " else { return String(match.0) }
+                let first = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
+                let last = match.4.split { $0 == " " || $0 == "-" }.map(String.init)
+                guard let lower = ValidationGate.openingNumber(first), lower.count == first.count,
+                      let upper = ValidationGate.openingNumber(last), upper.count == last.count else { return String(match.0) }
+                // Keep an unresolved scale distinct from both explicit readings.
+                if let scale = last.last, places[scale] != nil,
+                   let coefficient = ValidationGate.openingNumber(Array(last.dropLast())), lower.value <= coefficient.value {
+                    ambiguousScale = true
+                    return String(match.0)
+                }
+                return "\(match.1)\(match.2) \(match.5) \(match.3) \(match.4) \(match.5)"
+            }
+            let slices = ranged.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
             let tokens = slices.map(String.init)
             var result: [String] = []
             var index = 0
@@ -196,7 +216,7 @@ enum DictationBoundaries {
                     // Infer minor units only directly after a whole amount.
                     // Neither “in euros 50” nor “two euros. Fifty” qualifies.
                     if !value.contains("."), index > 0, index + 1 < tokens.count, places[tokens[index - 1]] == nil,
-                       let match = normalized[slices[index - 1].endIndex...].prefixMatch(of: #/ (dollars?|pounds?|euros?|rupees?) ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) {
+                       let match = ranged[slices[index - 1].endIndex...].prefixMatch(of: #/ (dollars?|pounds?|euros?|rupees?) ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) {
                         let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
                         if let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
                            (10...99).contains(minor.value) {
@@ -239,24 +259,16 @@ enum DictationBoundaries {
                     index += 1
                 }
             }
-            // Compare both endpoints when only the second carries the unit.
-            // “Between 50 and 100 dollars” and “$50 to $100” both protect 50.
-            var compared: [String] = []
-            for i in result.indices {
+            return result.indices.map { i in
                 let token = result[i]
                 if token == "negative", i + 1 < result.count, result[i + 1].first?.isNumber == true {
-                    compared.append("minus")
+                    return "minus"
                 } else if amountUnits.contains(token), token.hasSuffix("s"), i > 0,
                           result[i - 1].first?.isNumber == true || places[result[i - 1]] != nil {
-                    compared.append(String(token.dropLast()))
-                } else { compared.append(token) }
-                guard token.first?.isNumber == true, i + 3 < result.count,
-                      result[i + 1] == "to" || (i > 0 && result[i - 1] == "between" && result[i + 1] == "and"),
-                      result[i + 2].first?.isNumber == true, amountUnits.contains(result[i + 3]) else { continue }
-                let unit = result[i + 3]
-                compared.append(unit.hasSuffix("s") ? String(unit.dropLast()) : unit)
+                    return String(token.dropLast())
+                }
+                return token
             }
-            return compared
         }
         // Ignore layout on both sides before checking clause breaks, not
         // just when comparing the words. Keep the writer's actual layout.
@@ -309,6 +321,7 @@ enum DictationBoundaries {
 
         let source = words(corrected)
         let answer = words(output)
+        if ambiguousScale && source != answer { return false }
         // Preserve name punctuation before words() folds hyphens and verbs.
         // Only the corrected action/name pairs identify recipients. Later
         // uses of “call” as a noun or “add” for money aren't corrections.
@@ -360,9 +373,12 @@ enum DictationBoundaries {
                 }
                 // A following day must stay on the same side of the stop,
                 // even for another instruction after the corrected one.
-                let dayBreaks = tokens.indices.filter { SpokenRepairs.weekdays.contains(tokens[$0]) }.map { i in
+                let calendar = SpokenRepairs.weekdays.union(["morning", "afternoon", "evening", "night", "day", "week", "weekend",
+                    "month", "quarter", "year", "january", "february", "march", "april", "may", "june", "july", "august",
+                    "september", "october", "november", "december"])
+                let dayBreaks = tokens.indices.filter { calendar.contains(tokens[$0]) }.map { i in
                     var start = i
-                    while start > 0 && ["on", "by", "before", "after", "until", "from", "next", "this", "last"].contains(tokens[start - 1]) {
+                    while start > 0 && ["on", "in", "by", "before", "after", "until", "from", "next", "this", "last", "early", "late", "the", "following"].contains(tokens[start - 1]) {
                         start -= 1
                     }
                     return start > 0 && [".", "!", "?", ";", "\n"].contains(tokens[start - 1]) ? "new" : "same"
