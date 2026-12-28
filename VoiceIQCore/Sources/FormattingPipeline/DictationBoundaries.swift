@@ -156,6 +156,15 @@ enum DictationBoundaries {
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
                 .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
+                // Recognize shorthand before tokenization loses sentence
+                // boundaries. “Two dollars. Fifty tickets” is not $2.50.
+                .replacing(#/\b(dollar|pound|euro|rupee)s? ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) { match in
+                    let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
+                    guard let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
+                          (10...99).contains(minor.value) else { return String(match.0) }
+                    let unit = match.1 == "pound" ? "pence" : (match.1 == "rupee" ? "paise" : "cents")
+                    return String(match.0) + " " + unit
+                }
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
             var result: [String] = []
             var index = 0
@@ -274,7 +283,7 @@ enum DictationBoundaries {
                     "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
                 // An extra “Call Jo” must not pass alongside “Call Arun”.
-                let tracked = withdrawn.union(recipients.keys)
+                let tracked = withdrawn.union(["call", "email", "text", "message", "ask", "notify", "invite", "add"])
                 let contactForms = ["texts": "text", "texted": "text", "texting": "text",
                                     "messages": "message", "messaged": "message", "messaging": "message",
                                     "asks": "ask", "asked": "ask", "asking": "ask",
@@ -283,7 +292,7 @@ enum DictationBoundaries {
                                     "adds": "add", "added": "add", "adding": "add"]
                 let mentions = tokens.compactMap { token -> String? in
                     if tracked.contains(token) { return token }
-                    if let verb = actionForms[token] ?? contactForms[token], recipients[verb] != nil { return verb }
+                    if let verb = actionForms[token] ?? contactForms[token], tracked.contains(verb) { return verb }
                     guard token.hasSuffix("'s") else { return nil }
                     let stem = String(token.dropLast(2))
                     return tracked.contains(stem) ? stem : nil
@@ -294,7 +303,9 @@ enum DictationBoundaries {
                     var name = Array(tokens[i...i + 1])
                     var end = i + 2
                     while end < tokens.count {
-                        if tokens[end] == ".", end + 1 < tokens.count {
+                        // A prefix title introduces the name. After a suffix
+                        // like Jr. the period can end the instruction.
+                        if end == i + 2, tokens[end] == ".", end + 1 < tokens.count {
                             let previous = tokens[end - 1]
                             if TidyText.endsAbbreviation(Array(previous + "."), at: previous.count),
                                tokens[end + 1].first?.isLetter == true {
@@ -409,12 +420,8 @@ enum DictationBoundaries {
                 let shift = places[tokens[i - 1]] ?? 0
                 let start = i - (shift > 0 ? 2 : 1)
                 guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
-                var value = tokens[start]
-                if shift == 0, !value.contains("."), ["pound", "pounds"].contains(tokens[i]), i + 1 < tokens.count,
-                   i + 2 == tokens.count || !units.contains(tokens[i + 2]),
-                   let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
                 let unit = tokens[i]
-                return [decimal(value, shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
+                return [decimal(tokens[start], shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
         }
         if amounts(source) != amounts(answer) { return false }
