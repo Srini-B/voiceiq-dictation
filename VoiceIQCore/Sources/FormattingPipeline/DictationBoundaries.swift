@@ -45,8 +45,15 @@ enum DictationBoundaries {
             // Leave the new name in the input: it may itself be withdrawn.
             while let step = text[next...].prefixMatch(of: #/(?i)(\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (?=\p{L}+(?:[-'’]\p{L}+)*(?:$|[.!?,;\s]))/#),
                   step.2.lowercased() == action {
+                var target = step.range.upperBound
+                while let filler = text[target...].prefixMatch(of: #/(\p{L}+)(?:,|…)?[ \t]+/#),
+                      Hesitations.removing(from: String(filler.1)).isEmpty {
+                    target = filler.range.upperBound
+                }
+                guard let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
+                      !Hesitations.removing(from: String(name.0)).isEmpty else { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
-                next = step.range.upperBound
+                next = target
             }
             if !withdrawn.isEmpty {
                 let name = text[next...].prefix { $0.isLetter || "-'’".contains($0) }
@@ -100,7 +107,11 @@ enum DictationBoundaries {
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
-            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
+            // Resolve explicit weight cues before expanding £ to “pounds”.
+            let measured = text.lowercased().replacing(#/\b(?:weighs?|weighed|weighing|weight)\b(?:[ -]+(?!(?:pay|costs?|price|paid|spend|spent|charge|charged)\b)(?:[0-9]+(?:[.,][0-9]+)*|[a-z]+)){1,10}?\s+pounds?\b/#) {
+                $0.0.replacing(#/pounds?$/#, with: "lb")
+            }.replacing(#/\blbs\b/#, with: "lb")
+            let expanded = measured.replacing(#/([$€£₹¥]?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
@@ -242,6 +253,7 @@ enum DictationBoundaries {
                 let tracked = withdrawn.union(recipients.keys)
                 let mentions = tokens.compactMap { token -> String? in
                     if tracked.contains(token) { return token }
+                    if let verb = actionForms[token], recipients[verb] != nil { return verb }
                     guard token.hasSuffix("'s") else { return nil }
                     let stem = String(token.dropLast(2))
                     return tracked.contains(stem) ? stem : nil
@@ -259,7 +271,8 @@ enum DictationBoundaries {
                 }
                 return result
             }
-            guard contacts(corrected) == contacts(output) else { return false }
+            let expected = contacts(corrected)
+            guard expected.count > 1, expected == contacts(output) else { return false }
         }
         if source == answer { return true }
         if source.count == answer.count && source.sorted() == answer.sorted() {
@@ -316,7 +329,7 @@ enum DictationBoundaries {
         guard scope(source) == scope(answer) else { return false }
         // Explicit amounts matter in affirmative statements too. Ignore
         // unrelated digits, such as a time rewritten elsewhere in the text.
-        let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent"]
+        let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
         func amounts(_ tokens: [String]) -> [[String]] {
             tokens.indices.dropFirst().compactMap { i in
                 guard units.contains(tokens[i]) else { return nil }
@@ -326,7 +339,12 @@ enum DictationBoundaries {
                 var value = tokens[start]
                 if !scaled, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
                    let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
-                return [value, scaled ? tokens[i - 1] : "", tokens[i]]
+                if value.contains(".") {
+                    while value.last == "0" { value.removeLast() }
+                    if value.last == "." { value.removeLast() }
+                }
+                let unit = tokens[i]
+                return [value, scaled ? tokens[i - 1] : "", unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
         }
         if amounts(source) != amounts(answer) { return false }
