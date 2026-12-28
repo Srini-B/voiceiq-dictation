@@ -161,7 +161,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return result
         }
         let body = context.withoutStopPhrase(transcript.text, recordingProvider: .gemini)
-        let language = transcript.language ?? SettingsStore().dictationLanguage.code
+        let language = transcript.language ?? SettingsStore().dictationLanguage.code ?? detectedLanguage(body)
         let prose = Tidy.isEnglish(language) ? DictationBoundaries.repair(body) : body
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
                                            to: prose.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -215,10 +215,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
-        var heardLanguage: String? {
-            transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-                ?? (typed ? Self.detectedLanguage(raw) : nil)
-        }
+        let heardLanguage = transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+            ?? Self.detectedLanguage(raw)
         let checkSpeech = !typed && context.outputScript == .native && Tidy.isEnglish(heardLanguage)
         let prose = checkSpeech ? DictationBoundaries.repair(raw) : raw
         func tidied(notice: String?) throws -> TranscriptionResult {
@@ -242,8 +240,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         guard let writer else { return try tidied(notice: nil) }
         let model = settings.writingModel(for: provider)
-        let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
-            && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
+        let neutral = checkSpeech && settings.neutralVoice
         let prompt = dictationPrompt(context: context, transcript: prose)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
@@ -282,7 +279,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                                           terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
-            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
+            let candidate = checkSpeech ? DictationBoundaries.repair(guarded) : guarded
+            let unechoed = ValidationGate.droppingEcho(candidate, before: before, transcript: raw, start: start)
+            if checkSpeech && !unechoed.isEmpty {
+                // Compare the same span on both sides. A restart may already
+                // have been shortened by the writer or by droppingEcho.
+                let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
+                if !DictationBoundaries.accepts(unechoed, heard: expected) {
+                    return try tidied(notice: Self.changedNotice)
+                }
+            }
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             // After the email layout: a spoken "new line" wins over it.
@@ -294,12 +300,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if written.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw TranscriptionError.emptyTranscript }
                 throw TranscriptionError.network("blank_answer")
             }
-            let final = checkSpeech ? DictationBoundaries.repair(text) : text
-            if checkSpeech && !DictationBoundaries.accepts(final, heard: prose) {
-                return try tidied(notice: Self.changedNotice)
-            }
             var result = TranscriptionResult(rawTranscript: transcript.rawTranscript,
-                                             cleanedTranscript: ReplacementEngine.apply(activeRules, to: final, protected: protected),
+                                             cleanedTranscript: ReplacementEngine.apply(activeRules, to: text, protected: protected),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if result.cleanedTranscript != guarded,
                !DictionaryTermGuard.preservesSpellings(protected, in: result.cleanedTranscript, transcript: raw) {

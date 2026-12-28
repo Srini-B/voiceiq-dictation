@@ -59,6 +59,9 @@ final class CloudDictationTests: XCTestCase {
             ("Do not pay fifty dollars.", "Do not pay $15.", "Do not pay fifty dollars."),
             ("Do not pay $50.", "Do not pay €50.", "Do not pay $50."),
             ("What is the date?", "The date is Monday.", "What is the date?"),
+            ("Can you send it", "Can you send it.", "Can you send it?"),
+            ("Can I go? Please reply.", "Can I go. Please reply.", "Can I go? Please reply."),
+            ("Do not approve it.", "Do not reject it.", "Do not approve it."),
             ("Delete the file.", "I deleted the file.", "Delete the file."),
             ("Send it Tuesday no make that Wednesday do not attach it.", "Send it Tuesday. Do not attach it.",
              "Send it Wednesday. Do not attach it.")
@@ -72,9 +75,32 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Thanks. Can you send me", after: ""))
+        let raw = "Can you send me the invoice?"
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        for response in [raw, "the invoice?"] {
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (response, .sameLine) }
+            }
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "the invoice?")
+        }
+    }
+
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
                                ("Can you send five hundred dollars?", "Can you send $500?"),
+                               ("Do not pay two million dollars.", "Do not pay $2 million."),
+                               ("Do not exceed twelve percent.", "Do not exceed 12%."),
+                               ("Do not pay three thousand yen.", "Do not pay ¥3,000."),
+                               ("Can you get one thousand copies?", "Can you get 1,000 copies?"),
+                               ("Do not ship it. Until I say so.", "Do not ship it until I say so."),
+                               ("Check it if it fails call me.", "Check it. If it fails, call me."),
+                               ("Um, wait. If it fails, call me.", "Wait. If it fails, call me."),
+                               ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
+                               ("Send the file. Call Jo.", "1. Send the file.\n2. Call Jo."),
                                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
             let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
@@ -87,6 +113,7 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
         for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
+                    "As if. That would be odd.", "Do not ship until the tests pass let alone today.",
                     "Don't call. Unless it fails send the email.",
                     "Do not ship.\n\nUntil it passes.", "She said “Do not ship. Until it passes.”"] {
             let result = try CloudTranscriptionService.smartResult(
@@ -101,6 +128,7 @@ final class CloudDictationTests: XCTestCase {
              "Check whether the invoice is ready. Tell me if it is late."),
             ("Call Friday no make that Monday do not email.", "Call Monday. Do not email."),
             ("Call Friday, no, make that Monday. Do not email.", "Call Monday. Do not email."),
+            ("Call Friday no make that Monday morning, don't email.", "Call Monday morning. Don't email."),
             ("Can you check if the job is ready", "Can you check if the job is ready?")
         ] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
