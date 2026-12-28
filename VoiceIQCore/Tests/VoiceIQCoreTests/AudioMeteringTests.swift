@@ -327,6 +327,17 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertEqual(kept(nil, received: late), 0)
     }
 
+    func testStopBeforeStartDoesNotBlockTheFollowingRecording() async {
+        let mic = AudioCaptureEngine()
+        _ = await mic.stop()
+        // The next press ends before its deferred start even runs.
+        mic.endInput(at: DispatchTime.now().uptimeNanoseconds)
+        XCTAssertFalse(mic.canStartGraph)
+        let skipped = await mic.stop()
+        XCTAssertEqual(skipped.framesWritten, 0)
+        XCTAssertTrue(mic.canStartGraph)
+    }
+
     /// Include the 285 ms gap when Bluetooth restarts in call mode.
     func testOnlyShortDropoutsArePadded() {
         let ms: UInt64 = 1_000_000

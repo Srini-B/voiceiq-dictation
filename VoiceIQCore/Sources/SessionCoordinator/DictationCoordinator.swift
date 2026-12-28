@@ -1099,9 +1099,9 @@ public final class DictationCoordinator: ObservableObject {
             Log.session.debug("ignored event \(String(describing: event), privacy: .public) in \(String(describing: self.state), privacy: .public)")
             return false
         }
-        // Only an accepted Stop ends capture. Publish *after* setting the
-        // boundary: observers, writer warm-up and the field read can all block.
-        if next == .finalizing || next == .cancelled {
+        // Stop, Cancel and startup failure (including timeout) end input
+        // before any observer, writer warm-up or field lookup can block.
+        if next == .finalizing || next.isTerminal {
             capture?.endInput(at: DispatchTime.now().uptimeNanoseconds)
         }
         state = next

@@ -171,6 +171,9 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         noBufferRebuilds = 0
         let generation = startGeneration
         stateLock.unlock()
+        // A deferred start can arrive after Stop. Only teardown retires the
+        // cutoff, never start(), even when this engine was used before.
+        guard canStartGraph else { return }
         queue.sync {
             levelWindow = RMSWindow()
             writtenWindow = RMSWindow()
@@ -194,7 +197,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         if isPrewarmed, let engine, prewarmedDevice == sessionDevice {
             isPrewarmed = false
             do {
-                try startGraph(engine)
+                guard try startGraph(engine) else { return }
                 observeConfigurationChanges(of: engine)
                 Log.audio.info("AudioCaptureEngine: engine running (warm start)")
                 armFirstBufferWatchdog(generation: generation)
@@ -217,7 +220,12 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
 
     public func stop() async -> AudioCaptureResult {
         let keyUp = withStateLock { () -> UInt64? in
-            guard !stopped else { return nil }
+            guard !stopped else {
+                // A reused recorder can get Stop without any start in between.
+                // Consume that press's cutoff, not the next recording's audio.
+                inputCutoff = nil
+                return nil
+            }
             startGeneration += 1 // disarms the first-buffer watchdog
             // Standalone users such as onboarding call stop() directly.
             if inputCutoff == nil { inputCutoff = DispatchTime.now().uptimeNanoseconds }
@@ -257,6 +265,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                 inputCutoff = nil
             }
             writer?.close()
+        } else {
+            // No start: the previous recording's duration and peaks aren't ours.
+            return AudioCaptureResult(framesWritten: 0, durationSeconds: 0, peakLevel: 0,
+                                      writtenPeakLevel: 0, peakIsTrustworthy: false)
         }
 
         let (frames, gaps, peak, writtenPeak, metered, written) = withStateLock {
@@ -371,21 +383,28 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
 
     // MARK: - Engine plumbing
 
-    private func startGraph(_ engine: AVAudioEngine) throws {
+    var canStartGraph: Bool { withStateLock { inputCutoff == nil } }
+
+    private func startGraph(_ engine: AVAudioEngine) throws -> Bool {
         let transport = AudioDeviceQuery.transportDescription()
         let graph = withStateLock { graphGeneration }
         // Queue before start: even a buffer delivered inside start sees this graph's input.
         queue.async { [weak self] in self?.toneGate.replaceInput(transport: transport) }
+        // Common to warm, cold and rebuilt graphs. Don't hold the lock across
+        // hardware startup: a Stop during that call must still cut off input.
+        guard canStartGraph else { return false }
         try engine.start()
-        guard transport.hasPrefix("bluetooth") else { return }
+        guard transport.hasPrefix("bluetooth") else { return true }
         queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
             guard let self else { return }
             let current = self.withStateLock { graph == self.graphGeneration && !self.stopped && self.inputCutoff == nil }
             if current, self.toneGate.timeout() { self.onToneReady?() }
         }
+        return true
     }
 
     private func buildAndStartEngine(reason: String) throws {
+        guard canStartGraph else { return }
         do {
             try buildEngine(reason: reason, start: true)
         } catch CaptureError.deviceChanging(let detail) {
@@ -394,6 +413,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             // whatever the default is now.
             Log.audio.warning("AudioCaptureEngine: input changed while building (\(detail, privacy: .public)) — retrying once")
             Thread.sleep(forTimeInterval: 0.25)
+            guard canStartGraph else { return }
             try buildEngine(reason: reason + "-retry", start: true)
         }
     }
@@ -458,11 +478,13 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             Log.audio.info("AudioCaptureEngine: graph prepared in \(ms(t0), format: .fixed(precision: 1))ms (\(reason, privacy: .public), not started)")
             return
         }
+        var started = false
         var startError: Error?
         try Self.catchingException("start") {
-            do { try self.startGraph(engine) } catch { startError = error }
+            do { started = try self.startGraph(engine) } catch { startError = error }
         }
         if let startError { throw CaptureError.engineStart(String(describing: startError)) }
+        guard started else { return }
 
         observeConfigurationChanges(of: engine)
         Log.audio.info("AudioCaptureEngine: engine running (\(reason, privacy: .public); hw=\(Int(hwFormat.sampleRate))Hz/\(hwFormat.channelCount)ch, device=\(self.sessionDevice.map(String.init) ?? "default", privacy: .public))")

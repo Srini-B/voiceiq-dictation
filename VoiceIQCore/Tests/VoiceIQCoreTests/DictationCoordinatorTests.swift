@@ -337,6 +337,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(live.cancellations.value, 0)
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertNotNil(capture.cutoff, "A timeout ends input even while the start is still blocked")
         XCTAssertEqual(live.cancellations.value, 1)
         XCTAssertEqual(capture.stopCount, 0)
         gate.signal()
