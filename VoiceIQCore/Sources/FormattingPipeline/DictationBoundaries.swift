@@ -130,7 +130,11 @@ enum DictationBoundaries {
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
-        let amountUnits: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
+        let metric = ["milligram": "mg", "gram": "g", "kilogram": "kg", "microgram": "mcg",
+                      "milliliter": "ml", "millilitre": "ml", "liter": "l", "litre": "l",
+                      "millimeter": "mm", "millimetre": "mm", "centimeter": "cm", "centimetre": "cm",
+                      "kilometer": "km", "kilometre": "km"]
+        let amountUnits = Set(["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]).union(metric.values)
         var ambiguousScale = false
         func words(_ text: String, preserveTense: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
@@ -161,13 +165,16 @@ enum DictationBoundaries {
             let signed = measured
                 // Only a complete dial string, never a quantity followed by
                 // a noun (“text one five-dollar coupon”), can join digits.
-                .replacing(#/\b(dial|call|text) (\+?(?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)(?:[ –-](?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)){1,14})(?=$|[.!?](?:\s|$)|,? (?:please|now|today|tomorrow)\b)/#) { match in
+                .replacing(#/\b(dial|(?:call|text|reach|contact)(?: me| us)?(?: at| on)?|(?:phone |mobile |cell )?number is) (\+?(?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)(?:[ –-](?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)){0,14})(?=$|[.!?](?:\s|$)|,? (?:please|now|today|tomorrow)\b)/#) { match in
                     let groups = match.2.split { " ()+–-".contains($0) }
                     let digits = groups.map { group in
                         group.first?.isNumber == true ? String(group) : ValidationGate.openingNumber([String(group)]).map { String($0.value) } ?? ""
                     }.joined()
-                    guard (3...15).contains(digits.count), groups.count > 2 || digits.count >= 7 else { return String(match.0) }
-                    return String(match.1) + " " + digits
+                    guard (3...15).contains(digits.count), groups.count != 2 || digits.count >= 7 else { return String(match.0) }
+                    return String(match.1) + (digits.first == "0" ? " phone" : " ") + digits
+                }
+                .replacing(#/(\d)(\p{L}+)\b/#) { match in
+                    amountUnits.contains(String(match.2)) ? String(match.1) + " " + match.2 : String(match.0)
                 }
                 .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
                 .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
@@ -287,10 +294,6 @@ enum DictationBoundaries {
                 // A bounded lookahead keeps long dictations linear.
                 let window = tokens[index...].prefix(24).prefix { $0 != "point" }
                 let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
-                if let verb = result.last, ["dial", "call", "text"].contains(verb), tokens[index].hasPrefix("0"),
-                   tokens[index].count >= 3, tokens[index].allSatisfy(\.isNumber) {
-                    result.append(tokens[index]); index += 1; continue
-                }
                 let fractionOnly = tokens[index] == "point" && index + 1 < tokens.count
                     && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
                 if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window)) {
@@ -361,6 +364,8 @@ enum DictationBoundaries {
             }
             return result.indices.map { i in
                 let token = result[i]
+                if i > 0, result[i - 1].first?.isNumber == true || places[result[i - 1]] != nil,
+                   let abbreviation = metric[token.hasSuffix("s") ? String(token.dropLast()) : token] { return abbreviation }
                 if token == "negative", i + 1 < result.count, result[i + 1].first?.isNumber == true {
                     return "minus"
                 } else if amountUnits.contains(token), token.hasSuffix("s"), i > 0,
@@ -765,6 +770,7 @@ enum DictationBoundaries {
             }
             return tokens.indices.compactMap { i in
                 let token = tokens[i]
+                if token.contains(#/^phone\d+$/#) { return token }
                 if let ordinal = ordinal(at: i) {
                     if ordinal < 10, i > 0, let tens = ValidationGate.openingNumber([tokens[i - 1]])?.value,
                        (20...90).contains(tens), tens % 10 == 0 { return "ordinal\(tens + ordinal)" }
