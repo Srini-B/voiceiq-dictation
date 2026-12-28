@@ -226,12 +226,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         var questionContinues: Bool {
             context.focusedField?.surroundingText?.after.contains(#/^[^.!?\n]*\?/#) == true
         }
-        func tidied(notice: String?) throws -> TranscriptionResult {
+        func tidied(notice: String?, continuation: String? = nil) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(prose) : raw)
+            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? continuation ?? DictationBoundaries.correcting(prose) : raw)
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -298,8 +298,32 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // Compare the same span on both sides. A restart may already
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
-                if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
-                    return try tidied(notice: Self.changedNotice)
+                // A restart can hide the first verb of “Call Priya, no wait,
+                // call Arun”. Restore only the spoken prefix for comparison.
+                let restore = expected != prose && prose.hasSuffix(expected) && DictationBoundaries.correcting(prose) != prose
+                var comparison = unechoed
+                if restore {
+                    let prefix = prose.dropLast(expected.count)
+                    if let last = prefix.last, let first = unechoed.first,
+                       last.isLetter || last.isNumber, first.isLetter || first.isNumber {
+                        comparison = " " + comparison
+                    }
+                    comparison = String(prefix) + comparison
+                }
+                if !DictationBoundaries.accepts(comparison, heard: restore ? prose : expected, questionContinues: questionContinues) {
+                    // The repeated verb can identify a correction. Remove it
+                    // after resolving the name but before adding bullets.
+                    if style == .lists, expected != prose {
+                        let continuation = ValidationGate.droppingEcho(DictationBoundaries.correcting(prose), before: before,
+                                                                       transcript: raw, start: start)
+                        return try tidied(notice: Self.changedNotice, continuation: continuation)
+                    }
+                    var fallback = try tidied(notice: Self.changedNotice)
+                    if expected != prose {
+                        fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
+                                                                                transcript: raw, start: start)
+                    }
+                    return fallback
                 }
             }
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
