@@ -41,14 +41,13 @@ of an hour of speech each (AssemblyAI takes files of up to 10 hours and
 tells voices apart better with more of each). Every window
 after the first starts with reference clips of the speakers already found, so
 a speaker keeps one id across a long call (`SpeakerLinker`). Finished windows
-are cached beside the audio for retries. If a quiet voice changes which
-audio qualifies, the request uses a new cache (v11). Old word times cannot
-be reused across different cuts. A partially transcribed meeting can then
-need a new request after upgrade. When only attribution changes, Retry
-keeps completed windows to avoid resending and rebilling their audio.
-Those windows can retain older speaker labels and supply reference clips
-for later windows. To apply the current rules throughout a meeting, use
-**Redo transcript and notes**. This sends the whole meeting again.
+are cached beside the audio for retries. Mixed calls use v12 for both
+providers, even without quiet speech. Earlier windows can contain owner
+labels that would select the wrong reference clips for later requests.
+Rooms and separate tracks keep v11 for quiet cuts, otherwise v8 for
+AssemblyAI or v9 for Gemini. Retrying an unfinished mixed call after an
+upgrade can send and bill audio again with the approved provider. The
+upgrade itself sends nothing and does not rewrite saved transcripts.
 
 Normally, a 100 ms window must clear the quietest decile by 10 dB and
 exceed −70 dBFS. In a recording with little silence, the quietest decile
@@ -559,47 +558,13 @@ doesn't change call detection. A silent or hissing track (nothing played on the 
 as far-side speech, so a 20 s room recording on the Mac read as a call.
 Unless the mic is echo-free, a window also has to be at least as loud,
 against the system track's speech level, as the mic is against its own; a
-mic window at its room tone (headphones) passes. For speaker labels,
-the pitch check also covers words above room tone but at least 15 dB below
-loud system speech. A long pause can put a word in that gap. This does not
-change call detection, transcription boundaries or the retry cache.
-When both tracks contain a
-recovered quiet voice, mixed-track attribution compares levels relative to
-each track's loud speech. The mic reference needs at least five loud windows
-outside system sound and its echo hold, including quiet bursts. They must
-be within 15 dB of loud mic speech and more than 10 dB above estimated
-broadband noise. System noise at least as loud as the
-mic window also excludes it within the same echo hold, even
-if it lacks pitch. The reference uses the louder of the
-mic-only and whole-mic speech levels so a soft passage doesn't boost echo.
-For recovered quiet words only, VoiceiQ reduces a positive mic correction
-by 1 dB, down to zero. Background noise raises a quiet echo more than a loud one.
-VoiceiQ estimates broadband noise from the median power across frequencies
-in the middle 64 ms of each non-muted mic window. A few strong harmonics
-can coexist with noise without dominating that estimate. The fifth percentile
-across windows keeps a short echo tail from setting room tone.
-For speaker attribution, mic activity must clear the estimated noise by
-3 dB unless the quiet-voice detector found pitch. Under a competing remote
-word on either side of the 15 dB cutoff, the mic needs stronger pitch
-evidence near that noise level.
-Without playback or with an echo-free mic, weaker pitch can still count.
-This keeps a digital mute from making steady room noise count as the owner.
-When noise exceeds −70 dBFS and the mic comes within 2 dB of its loud
-reference during remote speech, VoiceiQ compares the noise power to each
-100 ms mic window separately. It caps the fraction at half, which bounds
-the allowance including uncertainty at about 4 dB. A quiet pause elsewhere
-no longer sets the allowance for a louder word. Above the call cutoff,
-VoiceiQ reconsiders a rejected remote label only if that measured noise
-can explain the entire mic lead relative to the two loud references.
-The measured allowance assumes steady, uncorrelated noise and can turn a boost into a cut or
-increase an existing cut. It never changes the recording or cloud consent.
-Corrected labels can change which reference clips from the same meeting
-go to the approved provider in later requests, including retries.
-On a listen-only call with noisy pickup, the loud echo itself supplies
-the mic reference only if it clears the mic floor by more than 10 dB.
-The same relative comparison applies to quiet words
-without the fixed margin. Without either independent owner speech or
-noisy pickup, quiet words use raw levels. An echo-free mic still counts both sides. Up to
+mic window at its room tone (headphones) passes. Mixed calls use the
+0.29.0 speaker rule. A recovered quiet system word counts as remote if the
+mic is inactive, the mic also recovered a quiet word, or the system wins
+the same relative comparison. Other active mic windows count for the owner.
+Background noise and echo can still cause mistakes. Echo-free tracks can
+count both voices during overlap, including pitched system speech more
+than 15 dB below the loud reference. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured
 against its "speech level" let only the
 far side's loudest windows count: a short Meet call heard on headphones
@@ -1238,7 +1203,7 @@ since a redo then would write over the change.
   the cached words (`transcribe-*`, and `local-words-*` and `speakers-*` from
   builds before 2026-11-10) and hears
   the whole meeting again. **Retry** after a
-  failure keeps the finished windows.
+  failure keeps compatible finished windows.
 - Redo and Retry transcribe from the saved tracks with AssemblyAI STT-3.7.
   A Retry after a notes-only failure rewrites only the notes (`MeetingMeta.failedStep`). `mic.caf` and
   `system.caf` stay until the meeting is deleted; the audio retention setting
@@ -1373,7 +1338,9 @@ name typed while the notes are written is kept and shows the button again. Play 
 when at least half the windows across their timed lines contain system sound.
 It uses the transcription test, including recovered quiet voices but excluding
 padding. Outside calls, a recovered quiet system window counts only when
-the mic has no sound there. Otherwise it plays `mic.caf`. A turn timed
+the mic has no speech there. The mic check uses pitch and an estimate of
+background noise so a digital mute doesn't turn steady room noise into a
+competing speaker. Otherwise it plays `mic.caf`. A turn timed
 before the recording's start counts from 0. Each 100 ms window that overlaps
 the turn counts, even for a line from 1.02 to 1.08 seconds. A turn that ends
 on a window boundary skips the next window. Playback adds 0.2 seconds on

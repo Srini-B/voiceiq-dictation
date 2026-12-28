@@ -12,8 +12,7 @@ import VoiceIQSpeech
 /// speakers already found, which is how a speaker keeps one id across a
 /// two-hour call (`SpeakerLinker`). On a call, the on-device speaker model
 /// then decides who on the far side said each word (`splitFarSide`).
-/// Finished windows are cached beside the audio, so a retry after a rate
-/// limit or a crash never pays for the same audio twice.
+/// Retries reuse finished windows when their cuts and speaker labels are compatible.
 ///
 /// Each request goes to the chosen provider: AssemblyAI's pre-recorded
 /// STT-3.7 (Universal-2 for languages it lacks), or Gemini Transcribe 1 with
@@ -53,10 +52,16 @@ public struct MeetingTranscriber: Sendable {
 
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
-        // Cached words are indexed by window number. Don't reuse the old
-        // boundaries when recovering quiet speech, or rebill ordinary retries.
-        let cacheVersion = audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech
-            ? "v11" : (client.provider == .gemini ? "v9" : "v8")
+        // Mixed calls cache owner labels that become anchors in later
+        // windows, even without quiet cuts. Rooms and split tracks don't.
+        let cacheVersion: String
+        if audio.isOnline && !audio.micIsEchoFree {
+            cacheVersion = "v12"
+        } else if audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech {
+            cacheVersion = "v11"
+        } else {
+            cacheVersion = client.provider == .gemini ? "v9" : "v8"
+        }
         let cache = folder.appendingPathComponent(
             "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -553,11 +558,11 @@ public struct PlaybackTracks: Sendable {
             // Outside calls, quiet background playback must not displace a
             // room speaker on the mic. Still play a lone quiet system voice.
             let raw = system.hasQuietSpeech ? try? MeetingTranscriber.rawAudio(folder: folder, system: system) : nil
-            let roomMic = raw?.isOnline == false ? raw?.mic : nil
+            let roomMic = raw?.isOnline == false ? raw?.micSpeech : nil
             return system.levels.indices.map { index in
                 guard system.hasSound(at: index) else { return false }
-                if system.quietSpeech[index], let roomMic, index < roomMic.levels.count {
-                    return !roomMic.hasSound(at: index)
+                if system.quietSpeech[index], let roomMic, index < roomMic.count {
+                    return !roomMic[index]
                 }
                 return true
             }
