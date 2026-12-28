@@ -176,7 +176,7 @@ enum DictationBoundaries {
                 .replacing(#/\b(we|they|you)'re\b/#) { String($0.1) + " are" }
                 .replacing(#/\b(i|we|they|you)'ve\b/#) { String($0.1) + " have" }
                 .replacing(#/\b(i|we|they|you|he|she|it)'ll\b/#) { String($0.1) + " will" }
-                .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { String($0.1) + " is" }
+                .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { preserveTense ? String($0.0) : String($0.1) + " is" }
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|(?:british|u\.? ?k\.?) (?=pounds?\b)|(?:american|u\.? ?s\.?) (?=dollars?\b))/#, with: "")
@@ -261,7 +261,10 @@ enum DictationBoundaries {
                 }
                 return " \(end.2)\(match.0)"
             }
-            let slices = ranged.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+            // Keep message boundaries without losing context across a label
+            // such as “Weight: fifty pounds”. Clock colons are removed first.
+            let slices = preserveTense ? ranged.matches(of: #/[\p{L}\p{N}']+|:/#).map { $0.0 }
+                : ranged.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
             let tokens = slices.map(String.init)
             var result: [String] = []
             var index = 0
@@ -430,9 +433,11 @@ enum DictationBoundaries {
                 }
                 // A message boundary is meaningful in either direction:
                 // “Text Jo: pay” is not “Text Jo. Pay”. Ignore clock colons.
-                let sections = agreed.replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
-                    .split(separator: ":", omittingEmptySubsequences: false)
-                let content = Array(sections.map { words(String($0), preserveTense: true) }.joined(separator: [":"]))
+                let message = agreed.replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
+                    // “Jo’s late” can expand to “Jo is late”. “Jo’s sent”
+                    // can mean “Jo has sent”, so keep the contraction.
+                    .replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")
+                let content = words(message, preserveTense: true)
                 let mentions = content.indices.flatMap { i -> [String] in
                     let token = content[i]
                     if token.first?.isNumber == true {
@@ -440,7 +445,6 @@ enum DictationBoundaries {
                     }
                     if places[token] != nil, i > 0, content[i - 1].first?.isNumber == true { return [] }
                     if withdrawn.contains(token) { return [token] }
-                    if token.hasSuffix("'s") { return [String(token.dropLast(2)), "is"] }
                     if token == "are" { return ["is"] }
                     if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
                     return [token]
@@ -539,7 +543,8 @@ enum DictationBoundaries {
             // Lowercasing for comparison must not turn “send Bill” into
             // “send the bill”. Keep possible names out of article repairs.
             let capitalized = Set(corrected.replacingOccurrences(of: "’", with: "'")
-                .matches(of: #/\b\p{Lu}\p{L}*(?:'\p{L}+)*/#).flatMap { match -> [String] in
+                .matches(of: #/[\p{L}']+/#).flatMap { match -> [String] in
+                    guard match.0.contains(where: \.isUppercase) else { return [] }
                     let name = match.0.lowercased()
                     return name.hasSuffix("'s") ? [name, String(name.dropLast(2))] : [name]
                 })
