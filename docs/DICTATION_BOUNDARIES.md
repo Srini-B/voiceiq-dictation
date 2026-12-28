@@ -10,6 +10,8 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 Each “no wait” can withdraw one single-word name, including a hyphenated name. “Call Priya no wait call Arun no wait call Maya Kumar” keeps “Call Maya Kumar”. The check compares the recipient words before a condition, time cue or punctuation and guards against adding withdrawn names back. It can keep the original grammar when the boundary of a name is unclear.
 
+For comparison, “one and a half million dollars” and “$1,500,000” have the same value. Explicit weighing phrases distinguish “50 lb” from “£50”. Ambiguous uses of “pounds” may keep the transcript. If the field already ends in “Please pay” and the speaker restarts with “Please pay fifty dollars”, rejecting a changed currency keeps just the continuation when the restart matches.
+
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
 For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.

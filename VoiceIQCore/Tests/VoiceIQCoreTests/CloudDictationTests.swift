@@ -55,6 +55,8 @@ final class CloudDictationTests: XCTestCase {
             ("Pay one and a half dollars.", "Pay $0.50.", "Pay one and a half dollars."),
             ("The cost is half a million dollars.", "The cost is $1 million.", "The cost is half a million dollars."),
             ("Pay fifty pounds.", "Pay 50 lb.", "Pay fifty pounds."),
+            ("Do not pay the weight training fee of fifty pounds.", "Do not pay the weight training fee of 50 lb.", "Do not pay the weight training fee of fifty pounds."),
+            ("It does not weigh more than an item worth fifty pounds.", "It does not weigh more than an item worth 50 lb.", "It does not weigh more than an item worth fifty pounds."),
             ("The package weighs fifty pounds.", "The package weighs £50.", "The package weighs fifty pounds."),
             ("The package weighs fifty pounds.", "The package weighs 15 lbs.", "The package weighs fifty pounds."),
             ("The weight isn’t fifty pounds.", "The weight isn’t £50.", "The weight isn’t fifty pounds."),
@@ -64,6 +66,9 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya, no wait, call Arun.", "Call Priya.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Jo. Call Arun.", "Call Arun."),
+            ("Call Priya, no wait, call Arun.", "Call Arun, Jo, and Maya.", "Call Arun."),
+            ("Call Priya, no wait, call Arun.", "Call Arun, or Jo.", "Call Arun."),
+            ("Call Priya, no wait, call Arun K. Kumar.", "Call Arun K. Sharma.", "Call Arun K. Kumar."),
             ("Call Priya, no wait, call uh Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call uh… Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call uh. Arun.", "Call Jo.", "Call Arun."),
@@ -180,6 +185,13 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertNil(result.notice)
             XCTAssertEqual(result.cleanedTranscript, "the invoice?")
         }
+        field.set(nil, surroundingText: SurroundingText(before: "Please pay", after: ""))
+        let payment = TranscriptionResult(rawTranscript: "Please pay fifty dollars.", cleanedTranscript: "Please pay fifty dollars.", modelID: "live")
+        let rejected = try await service.write(payment, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("Please pay €50.", .sameLine) }
+        }
+        XCTAssertEqual(rejected.notice, CloudTranscriptionService.changedNotice)
+        XCTAssertEqual(rejected.cleanedTranscript, "fifty dollars.")
     }
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
@@ -187,6 +199,8 @@ final class CloudDictationTests: XCTestCase {
                                ("Pay fifty dollars.", "Pay $50."),
                                ("Pay one point five dollars.", "Pay $1.50."),
                                ("Pay one and a half dollars.", "Pay $1.50."),
+                               ("Pay one point five million dollars.", "Pay $1,500,000."),
+                               ("Pay one and a half million dollars.", "Pay $1,500,000."),
                                ("The cost is half a million dollars.", "The cost is $0.5 million."),
                                ("Pay two and a quarter dollars.", "Pay $2.25."),
                                ("Pay one dollar.", "Pay $1.00."),
@@ -275,6 +289,8 @@ final class CloudDictationTests: XCTestCase {
     }
 
     func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
+        let quoted = "He said, Open quote, call Priya, no wait, call Arun, close quote."
+        XCTAssertEqual(DictationBoundaries.correcting(quoted), quoted)
         for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
                     "As if. That would be odd.", "Do not ship until the tests pass let alone today.",
                     "Don't call. Unless it fails send the email.",

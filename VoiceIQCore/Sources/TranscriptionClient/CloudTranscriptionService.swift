@@ -299,7 +299,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
                 if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
-                    return try tidied(notice: Self.changedNotice)
+                    var fallback = try tidied(notice: Self.changedNotice)
+                    if expected != prose {
+                        fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
+                                                                                transcript: raw, start: start)
+                    }
+                    return fallback
                 }
             }
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
