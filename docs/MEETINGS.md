@@ -46,7 +46,10 @@ providers, even without quiet speech. Earlier windows can contain owner
 labels that would select the wrong reference clips for later requests.
 For rooms and separate tracks, VoiceiQ compares each request’s cuts with
 0.29.0. Identical cuts reuse v10 if either track had quiet speech, otherwise
-v8 for AssemblyAI or v9 for Gemini. Only changed windows use v11.
+v8 for AssemblyAI or v9 for Gemini. Changed cuts use v11. Room and far-side
+requests use the speakers in earlier windows as references, so a changed
+window also changes the remaining requests on that track. Mic windows are
+independent. Compatible v11 results from pre-release builds remain usable.
 If a retry would replace saved windows, automatic recovery and Split speakers
 again stop before the first new request, even if only the far side changed.
 Press **Retry** after the cost warning to resend audio to the approved

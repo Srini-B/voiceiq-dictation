@@ -55,6 +55,12 @@ public struct MeetingTranscriber: Sendable {
         let regions: [ClosedRange<Double>]
         let file: URL
         let saved: [TimedWord]?
+
+        init(_ regions: [ClosedRange<Double>], file: URL) {
+            self.regions = regions
+            self.file = file
+            saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([TimedWord].self, from: $0) }
+        }
     }
 
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
@@ -75,12 +81,33 @@ public struct MeetingTranscriber: Sendable {
             let cuts = windows(track?.activeRegions() ?? audio.activeRegions())
             let old = mixed ? [] : windows(track.map { $0.activeRegions(quiet: $0.shippedQuietSpeech) }
                 ?? audio.activeRegions(shipped: true))
-            return cuts.enumerated().map { index, regions in
-                let directory = old.indices.contains(index) && old[index] == regions ? shipped : current
-                let file = directory.appendingPathComponent("\(prefix)\(index).json")
-                let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([TimedWord].self, from: $0) }
-                return Window(regions: regions, file: file, saved: saved)
+            let independent = prefix == "mic-"
+            var compatible = true
+            let planned = cuts.enumerated().map { index, regions in
+                // Room and far-side labels depend on every preceding
+                // reference clip. Mic words always belong to the owner.
+                compatible = (independent || compatible) && old.indices.contains(index) && old[index] == regions
+                let name = "\(prefix)\(index).json"
+                let window = Window(regions, file: (compatible ? shipped : current).appendingPathComponent(name))
+                if independent && compatible && window.saved == nil {
+                    let alternate = Window(regions, file: current.appendingPathComponent(name))
+                    if alternate.saved != nil { return alternate }
+                }
+                return window
             }
+            // Pre-release quiet recordings can already have a complete or
+            // partial v11 chain. Never splice two sets of speaker IDs.
+            guard !mixed, !independent, audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech,
+                  planned.first?.file.deletingLastPathComponent().path == shipped.path,
+                  fm.fileExists(atPath: current.appendingPathComponent("\(prefix)0.json").path) else { return planned }
+            let alternate = cuts.enumerated().map { index, regions in
+                Window(regions, file: current.appendingPathComponent("\(prefix)\(index).json"))
+            }
+            let saved = alternate.prefix { $0.saved != nil }.count
+            let reusable = planned.prefix { $0.file.deletingLastPathComponent().path == shipped.path && $0.saved != nil }.count
+            // If both chains reach the changed suffix, continue v11 with
+            // its own anchors, including after an interrupted replacement.
+            return saved > 0 && saved >= reusable && reusable < cuts.count ? alternate : planned
         }
         let first = plan(split ? audio.mic : nil, prefix: split ? "mic-" : "")
         let far = split ? plan(audio.system, prefix: "far-") : []

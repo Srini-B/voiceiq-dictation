@@ -4,4 +4,6 @@ The 0.29.1 release review caught a cache miss on unchanged 0.29.0 recordings. Th
 
 Compare each padded request with the shipped detector’s cuts. Reuse compatible windows even when the other track changed. Check both tracks for replacements before making any request and keep the meeting’s provider-specific approval through interruptions. The mixed-call comparison stays unchanged.
 
-Run `MeetingTracksTests.testShippedRoomAndSplitWindowsRequireApprovalOnlyForChangedCuts` on the Mac mini for unchanged speech, hum and DC bias through recovery and speaker repair. If the check fails, hold 0.29.1. The old cache files remain intact.
+On the Mac mini the same recovery and speaker repair test went from 56 failures on main to none. Four more checks reproduced missed v11 results on the first PR head. Keep each diarized track’s speaker references together after a changed cut. Run `MeetingTracksTests` for both providers, partial caches, hum, DC bias and linked speaker IDs.
+
+If verification fails, hold 0.29.1. The old cache files remain intact. Do not resume partially processed meetings on an older build: it reads only one directory and can resend a paid window. Roll forward with the replacement guard instead.
