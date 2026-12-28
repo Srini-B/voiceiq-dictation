@@ -64,7 +64,8 @@ enum DictationBoundaries {
                 // “Email her manager” needs the preceding name too.
                 if ["her", "hers", "him", "his", "them", "their", "theirs", "it", "its", "both", "all",
                     "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not",
-                    "noon", "midnight", "early", "late", "again", "back", "soon", "when", "once", "if", "unless"].contains(first) { break }
+                    "noon", "midnight", "early", "late", "again", "back", "soon", "when", "once", "if", "unless",
+                    "right", "during", "asap", "as", "immediately", "directly", "straight", "first", "sometime"].contains(first) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -185,6 +186,9 @@ enum DictationBoundaries {
             // Test each separator independently. The first “and” in
             // “between one hundred and fifty and two hundred” is internal.
             func endpoint(_ parts: ArraySlice<String>) -> Decimal? {
+                if let cardinal = ValidationGate.openingNumber(Array(parts)), cardinal.count == parts.count {
+                    return Decimal(cardinal.value)
+                }
                 var number = parts
                 var factor: Decimal = 1
                 if let scale = number.last, let shift = places[scale] {
@@ -206,12 +210,16 @@ enum DictationBoundaries {
                 }
                 return value * factor
             }
+            var rangeEnd = normalized.startIndex
             let ranged = normalized.replacing(#/ (to|and) /#) { match in
+                guard match.range.lowerBound >= rangeEnd else { return String(match.0) }
                 let right = normalized[match.range.upperBound...].prefix(120)
                 guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy)\b/#) else { return String(match.0) }
                 let last = end.1.split { $0 == " " || $0 == "-" }.map(String.init)
                 guard endpoint(last[...]) != nil else { return String(match.0) }
-                let left = normalized[..<match.range.lowerBound].suffix(120).split { $0 == " " || $0 == "-" }.map(String.init)
+                let prefix = normalized[..<match.range.lowerBound].suffix(120)
+                let line = prefix.lastIndex(where: \.isNewline).map { prefix[prefix.index(after: $0)...] } ?? prefix
+                let left = line.split { $0.isWhitespace || "-([{".contains($0) }.map(String.init)
                 let first: ArraySlice<String>
                 if match.1 == "and" {
                     guard let between = left.lastIndex(of: "between") else { return String(match.0) }
@@ -221,7 +229,11 @@ enum DictationBoundaries {
                     first = left[start...]
                 }
                 guard let lower = endpoint(first) else { return String(match.0) }
+                // A second “and” inside “one thousand and fifty” belongs
+                // to the upper endpoint. It cannot start another range.
+                rangeEnd = end.range.upperBound
                 if let scale = last.last, scale == "hundred" || places[scale] != nil,
+                   !last.dropLast().contains(where: { $0 == "hundred" || places[$0] != nil }),
                    let coefficient = endpoint(last.dropLast()), lower < coefficient {
                     ambiguousScale = true
                     return String(match.0)
@@ -414,8 +426,8 @@ enum DictationBoundaries {
                     "september", "october", "november", "december"])
                 let dayBreaks = tokens.indices.filter { i in
                     guard calendar.contains(tokens[i]) else { return false }
-                    if tokens[i] == "quarter", i + 1 < tokens.count,
-                       amountUnits.contains(tokens[i + 1]) || places[tokens[i + 1]] != nil { return false }
+                    if tokens[i] == "quarter", let unit = tokens[(i + 1)...].prefix(3).first(where: { $0 != "of" && $0 != "a" }),
+                       amountUnits.contains(unit) || places[unit] != nil { return false }
                     if tokens[i] == "may", i > 0, ["i", "we", "you", "they", "he", "she", "it"].contains(tokens[i - 1]) { return false }
                     return true
                 }.map { i in
