@@ -127,7 +127,7 @@ enum DictationBoundaries {
         let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
         let amountUnits: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
         var ambiguousScale = false
-        func words(_ text: String) -> [String] {
+        func words(_ text: String, preserveTense: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
             // Resolve explicit weight cues before expanding £ to “pounds”.
@@ -324,7 +324,7 @@ enum DictationBoundaries {
                         index += 1
                         continue
                     }
-                    result.append(index == 0 ? word : (actionForms[word] ?? word))
+                    result.append(index == 0 || preserveTense ? word : (actionForms[word] ?? word))
                     index += 1
                 }
             }
@@ -408,17 +408,11 @@ enum DictationBoundaries {
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
                 // Keep the other instructions too. A verb list alone misses
                 // “Archive the report” and “Email Maya” becoming “Email Jo”.
-                let contactForms = ["texts": "text", "texted": "text", "texting": "text",
-                                    "tells": "tell", "told": "tell", "telling": "tell",
-                                    "pings": "ping", "pinged": "ping", "pinging": "ping",
-                                    "reminds": "remind", "reminded": "remind", "reminding": "remind",
-                                    "forwards": "forward", "forwarded": "forward", "forwarding": "forward",
-                                    "messages": "message", "messaged": "message", "messaging": "message",
-                                    "asks": "ask", "asked": "ask", "asking": "ask",
-                                    "notifies": "notify", "notified": "notify", "notifying": "notify",
-                                    "invites": "invite", "invited": "invite", "inviting": "invite",
-                                    "adds": "add", "added": "add", "adding": "add"]
-                let content = words(normalized)
+                // Allow present-tense agreement, never “Asked Jo” → “Ask Jo”.
+                let contactForms = ["texts": "text", "tells": "tell", "pings": "ping", "reminds": "remind",
+                                    "forwards": "forward", "messages": "message", "asks": "ask", "notifies": "notify",
+                                    "invites": "invite", "adds": "add"]
+                let content = words(normalized, preserveTense: true)
                 let mentions = content.indices.flatMap { i -> [String] in
                     let token = content[i]
                     if token.first?.isNumber == true {
@@ -429,18 +423,22 @@ enum DictationBoundaries {
                     if token.hasSuffix("'s") { return [String(token.dropLast(2)), "is"] }
                     if token == "are" { return ["is"] }
                     if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
-                    return [contactForms[token] ?? token]
+                    if i > 0, ["he", "she", "it", "they", "we", "you", "i"].contains(content[i - 1]), token.hasSuffix("s") {
+                        return [contactForms[token] ?? actionForms[token] ?? token]
+                    }
+                    return [token]
                 }
                 // A following day must stay on the same side of the stop,
                 // even for another instruction after the corrected one.
                 let calendar = SpokenRepairs.weekdays.union(["morning", "afternoon", "evening", "night", "day", "week", "weekend",
                     "month", "quarter", "year", "january", "february", "march", "april", "may", "june", "july", "august",
                     "september", "october", "november", "december"])
+                // Compare the phrase opener, independent of how its value
+                // was formatted (“by five-thirty”, “around $1,000”).
+                let openers: Set<String> = ["at", "around", "on", "in", "by", "before", "after", "until", "from"]
                 let scheduleBreaks = tokens.indices.filter { i in
-                    // “Email Maya at noon. Send it” and “Email Maya. At
-                    // noon send it” have identical words but different times.
-                    if ["at", "by", "around", "before", "after", "until", "from"].contains(tokens[i]), i + 1 < tokens.count,
-                       ValidationGate.openingNumber([tokens[i + 1]]) != nil { return true }
+                    if openers.contains(tokens[i]) { return true }
+                    if tokens[i] == "half", i + 1 < tokens.count, ["past", "to"].contains(tokens[i + 1]) { return true }
                     guard calendar.contains(tokens[i]) else { return false }
                     if tokens[i] == "quarter", let unit = tokens[(i + 1)...].prefix(3).first(where: { $0 != "of" && $0 != "a" }),
                        amountUnits.contains(unit) || places[unit] != nil { return false }
@@ -448,7 +446,8 @@ enum DictationBoundaries {
                     return true
                 }.map { i in
                     var start = i
-                    while start > 0 && ["on", "in", "by", "before", "after", "until", "from", "next", "this", "last", "early", "late", "the", "following"].contains(tokens[start - 1]) {
+                    while start > 0 && (openers.contains(tokens[start - 1]) ||
+                        ["next", "this", "last", "early", "late", "the", "a", "following"].contains(tokens[start - 1])) {
                         start -= 1
                     }
                     return start > 0 && [".", "!", "?", ";", "\n"].contains(tokens[start - 1]) ? "new" : "same"
