@@ -46,6 +46,44 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechBoundedReplacements() async throws {
+        var cases: [(String, String, [String])] = [
+            ("We need two million.", "We need 2,000,000.", ["We need 2 billion.", "We need two.", "We need millions."]),
+            ("We need 2 billion.", "We need two billion.", ["We need 2 million.", "We need 3 billion."]),
+            ("Count one point five million votes.", "Count 1,500,000 votes.", ["Count 1.5 billion votes.", "Count 150,000 votes."]),
+            ("The change is minus two thousand.", "The change is -2,000.", ["The change is 2,000."]),
+            ("Pay two million dollars.", "Pay $2,000,000.", ["Pay $2 billion.", "Pay two million."]),
+            ("Use fifteen percent.", "Use 15%.", ["Use 50%.", "Use 15."]),
+            ("Do not call Priya.", "Don't call Priya.", ["Call Priya.", "Called Priya."]),
+            ("Do not deploy until tests pass.", "Don't deploy until tests pass.", ["Deploy until tests pass.", "Do not deploy until tests fail."]),
+            ("Call Arun if tests pass.", "Call Arun if tests pass.", ["Call Arun.", "Call Arun if tests fail."]),
+            ("Meet at 10, no wait, 9.", "Meet at 9.", ["Meet at 10.", "Meet at 9 PM.", "Met at 9."]),
+            ("Meet at nine no wait ten.", "Meet at 10.", ["Meet at 9.", "Meet at 11."]),
+            ("Room 101, I mean, 2.", "Room 101, I mean, 2.", ["Room 2."]),
+        ]
+        for cue in ["no wait", "I mean", "scratch that", "never mind", "actually"] {
+            cases += [
+                ("Meet at 9, \(cue), 10.", "Meet at 10.", ["Meet at 9.", "Meet at 11.", "Meet at 10 tomorrow."]),
+                ("Call Priya, \(cue), call Arun.", "Call Arun.", ["Call Priya.", "Called Arun.", "Call Maya.", "Call Arun. Pay Jo."]),
+                ("Send it to Priya, \(cue), email Arun.", "Email Arun.", ["Send it to Priya.", "Email Priya.", "Emailed Arun.", "Email Arun and Maya."]),
+                ("Delete the file \(cue) archive the file.", "Archive the file.", ["Delete the file.", "Archived the file.", "Archive the folder."]),
+                ("Do not call Priya, \(cue), call Arun.", "Do not call Priya, \(cue), call Arun.", ["Call Arun."]),
+                ("If tests pass, delete the file, \(cue), archive the file.", "If tests pass, delete the file, \(cue), archive the file.", ["Archive the file."]),
+            ]
+        }
+        for (raw, valid, invalid) in cases {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            for candidate in [valid] + invalid {
+                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                    { _, _, _ in (candidate, .sameLine) }
+                }
+                XCTAssertEqual(result.notice == nil, candidate == valid, "\(raw) → \(candidate)")
+                if candidate == valid { XCTAssertEqual(result.cleanedTranscript, valid, raw) }
+                else { XCTAssertNotEqual(result.cleanedTranscript, candidate, raw) }
+            }
+        }
+    }
+
     func testContinuousSpeechRejectsChangedMeaningWithoutField() async throws {
         for (raw, unsafe, expected) in [
             ("Pay fifty dollars.", "Pay $15.", "Pay fifty dollars."),

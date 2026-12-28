@@ -367,6 +367,41 @@ enum DictationBoundaries {
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
+        // Only the writer can propose dropping a whole instruction. Require
+        // two complete, affirmative frames and exactly the spoken replacement,
+        // before folding verbs ("archive" must not match "archived").
+        if !literal(input), let cue = input.firstMatch(of: #/(?i)[,.]? (?:no,? wait|i mean|scratch that|never mind|actually)[,.]? /#) {
+            let before = input[..<cue.range.lowerBound]
+            let after = input[cue.range.upperBound...]
+            let task = #/(?i)(?:delete|archive|save|open|close|send|share|forward|attach|review) (?:the |this |that |my )?(?:file|folder|document|report|invoice|message|email|draft|attachment|it)/#
+            func instruction(_ clause: Substring) -> Bool {
+                if clause.wholeMatch(of: task) != nil { return true }
+                guard let contact = clause.wholeMatch(of: #/(?i:call|email|text|message|ask|notify|invite|send it to) (\p{Lu}\p{L}*(?:[-'’]\p{L}+)*)/#) else { return false }
+                let name = contact.1.lowercased()
+                return !timing.contains(name) && !nameEnds.contains(name)
+                    && !["no", "not", "never", "only", "him", "her", "them", "me", "us", "it", "again", "back", "noon", "midnight"].contains(name)
+                    && ValidationGate.openingNumber([name]) == nil
+            }
+            func plain(_ text: Substring) -> Substring {
+                text.last == "." || text.last == "!" ? text.dropLast() : text
+            }
+            let replacement = plain(after)
+            if instruction(before), instruction(replacement) {
+                return plain(output[...]).lowercased() == replacement.lowercased()
+            }
+            // A change in digit width is safe for an hour, not a room or
+            // account number. Don't allow a new meridiem or a completion.
+            func hour(_ text: Substring) -> Int? {
+                guard let value = ValidationGate.openingNumber([text.lowercased()])?.value,
+                      (1...23).contains(value) else { return nil }
+                return value
+            }
+            if let time = before.wholeMatch(of: #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+)/#),
+               hour(time.2) != nil, let final = hour(replacement) {
+                guard let proposed = plain(output[...]).wholeMatch(of: #/(?i)(\w+ at) (\w+)(?::00)?/#) else { return false }
+                return proposed.1.lowercased() == time.1.lowercased() && hour(proposed.2) == final
+            }
+        }
         let questions = SpokenRepairs.askingQuestions(corrected)
         // The remainder of this sentence can already supply its final mark.
         let fieldEndsQuestion = questionContinues && questions.hasSuffix("?") && !output.contains(#/[.!?…][”’"']*$/#)
@@ -400,23 +435,26 @@ enum DictationBoundaries {
             if old.1 == nil && new.1 != nil && !leadsRequest { return false }
         }
 
-        let source = words(corrected)
-        let answer = words(output)
+        // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
+        // abbreviation before a continuation loses its final dot.
+        func clocks(_ text: String) -> String {
+            text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
+                .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
+                .lowercased().replacingOccurrences(of: "’", with: "'")
+                .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
+                .replacing(#/\bnoon\b/#, with: "12 pm")
+                .replacing(#/\bmidnight\b/#, with: "12 am")
+                .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
+        }
+        let source = words(clocks(corrected))
+        let answer = words(clocks(output))
         if ambiguousScale && source != answer { return false }
         // Preserve name punctuation before words() folds hyphens and verbs.
         // Only the corrected action/name pairs identify recipients. Later
         // uses of “call” as a noun or “add” for money aren't corrections.
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
-                // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
-                // abbreviation before a continuation loses its final dot.
-                let normalized = text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
-                    .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
-                    .lowercased().replacingOccurrences(of: "’", with: "'")
-                    .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
-                    .replacing(#/\bnoon\b/#, with: "12 pm")
-                    .replacing(#/\bmidnight\b/#, with: "12 am")
-                    .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
+                let normalized = clocks(text)
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
                 // Keep the other instructions too. A verb list alone misses
                 // “Archive the report” and “Email Maya” becoming “Email Jo”.
@@ -612,8 +650,7 @@ enum DictationBoundaries {
             return result
         }
         guard scope(source) == scope(answer) else { return false }
-        // Explicit amounts matter in affirmative statements too. Ignore
-        // unrelated digits, such as a time rewritten elsewhere in the text.
+        // Explicit amounts matter in affirmative statements too.
         func decimal(_ number: String, shift: Int) -> String {
             var value = number
             if shift > 0 {
@@ -640,18 +677,24 @@ enum DictationBoundaries {
             }
         }
         if amounts(source) != amounts(answer) { return false }
+        // Compare standalone values too, keeping AM/PM with their hour.
+        func numbers(_ tokens: [String]) -> [String] {
+            tokens.indices.compactMap { i in
+                let token = tokens[i]
+                let value: String
+                if token.first?.isNumber == true { value = token }
+                else if let part = ValidationGate.openingNumber([token]) { value = String(part.value) }
+                else { return nil }
+                let sign = i > 0 && ["minus", "negative"].contains(tokens[i - 1]) ? "-" : ""
+                let next = i + 1 < tokens.count ? tokens[i + 1] : ""
+                let period = next == "am" || next == "pm" ? next : ""
+                return sign + decimal(value, shift: places[next] ?? 0) + period
+            }
+        }
+        if numbers(source) != numbers(answer) { return false }
         if corrected != input {
             let days = SpokenRepairs.weekdays
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
-            if resolved != fluent {
-                func numbers(_ tokens: [String]) -> [String] {
-                    tokens.indices.compactMap { i in
-                        guard tokens[i].first?.isNumber == true else { return nil }
-                        return decimal(tokens[i], shift: i + 1 < tokens.count ? places[tokens[i + 1]] ?? 0 : 0)
-                    }
-                }
-                if numbers(words(fluent)) != numbers(source), numbers(answer) != numbers(source) { return false }
-            }
         }
         // A completion report is not a transcription of an imperative.
         if let first = source.first, actionForms[first] == first || ["ignore", "answer", "please"].contains(first),
