@@ -25,23 +25,38 @@ import os
     /// The active call came from a known app, a call daemon, or a meeting page,
     /// not only from a tab that looked like one.
     private var activeConfirmed = false
+    private var session = 0
 
     public init() {}
-    public func start() { stop(); poll(); timer = .scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } } }
-    public func stop() { timer?.invalidate(); timer = nil; hits = 0; misses = 0 }
+    public func start() {
+        guard timer == nil else { return }
+        poll(session)
+        timer = .scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self, session] _ in
+            Task { @MainActor in self?.poll(session) }
+        }
+    }
+
+    public func stop() {
+        timer?.invalidate(); timer = nil
+        // A queued timer tick or a detached read may outlive even a quick off/on.
+        session += 1
+        polling = false
+        hits = 0; misses = 0
+        active = nil; candidate = nil; activeConfirmed = false
+    }
 
     private var polling = false
 
     /// The Core Audio process walk and the AX window reads take up to
     /// ~100 ms and block on the inspected app, so they run off the main actor;
     /// only the hit/miss bookkeeping runs here.
-    private func poll() {
-        guard !polling else { return }
+    private func poll(_ session: Int) {
+        guard session == self.session, !polling else { return }
         polling = true
-        Task { [weak self] in
-            let continuing = self?.active
+        Task { [weak self, continuing = active] in
+            guard self?.session == session else { return }
             let found = await Task.detached(priority: .utility) { Self.detectedSource(continuing: continuing) }.value
-            guard let self else { return }
+            guard let self, session == self.session else { return }
             self.polling = false
             let source = found?.0, confirmed = found?.confirmed ?? false
             self.hits = source != nil && source == self.candidate ? self.hits + 1 : (source == nil ? 0 : 1)
