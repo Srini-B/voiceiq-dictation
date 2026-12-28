@@ -90,8 +90,29 @@ import VoiceIQSpeech
 
     @Published public private(set) var micMute: RecordingMic = .live
 
-    public var excludingDictation = false {
-        didSet { mic?.excludeDictation(excludingDictation) }
+    private var exclusionStart: Double?
+    private var dictationDrain: AnyCancellable?
+
+    /// Take the setting once per press. A meeting can start mid-dictation,
+    /// and a delayed field read must not prolong the silence after Stop.
+    public func followDictation(_ coordinator: DictationCoordinator) {
+        coordinator.onInputBoundary = { [weak self, weak coordinator] active, uptime in
+            guard let self else { return }
+            let time = Double(uptime) / 1e9
+            if active {
+                guard UserDefaults.standard.bool(forKey: SettingsStore.excludeMeetingDictationKey) else { return }
+                exclusionStart = time
+            } else {
+                guard exclusionStart != nil else { return }
+                exclusionStart = nil
+            }
+            mic?.excludeDictation(active, at: time)
+            // Setup can fail before there is a capture to drain.
+            if !active, coordinator?.capturesInFlight == 0 { mic?.finishDictationDrain() }
+        }
+        dictationDrain = coordinator.$capturesInFlight.filter { $0 == 0 }.sink { [weak self] _ in
+            self?.mic?.finishDictationDrain()
+        }
     }
 
     public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
@@ -372,7 +393,7 @@ import VoiceIQSpeech
                 guard let self, currentMeta?.id == id else { return }
                 micMute = snapshot
             }
-            mic.excludeDictation(excludingDictation)
+            if let exclusionStart { mic.excludeDictation(true, at: exclusionStart) }
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure, clock: mic.clock)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))

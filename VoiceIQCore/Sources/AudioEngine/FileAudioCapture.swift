@@ -132,6 +132,11 @@ public final class FileAudioCapture: AudioCapturing, @unchecked Sendable {
         onRMS?(rms)
     }
 
+    public func endInput(at time: UInt64) {
+        // Each tick supplies one complete fixture chunk. Don't start another.
+        queue.async { self.stopped = true }
+    }
+
     public func stop() async -> AudioCaptureResult {
         timer?.cancel()
         timer = nil

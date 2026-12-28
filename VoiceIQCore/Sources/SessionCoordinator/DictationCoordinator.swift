@@ -140,11 +140,11 @@ public final class DictationCoordinator: ObservableObject {
     private var capture: AudioCapturing?
     /// The engine start running off the main actor, for the capture it starts.
     /// A stop waits for it: stopping an engine mid-start races its build.
-    private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
-    /// Stops a capture that was cancelled or finalized mid-start. The next
-    /// start waits for it, so two graphs never overlap, and so does a later
-    /// stop of the same capture.
-    private var releasing: (capture: AudioCapturing, task: Task<Void, Never>)?
+    private var starting: Task<Error?, Never>?
+    private typealias CaptureStop = Task<(AudioCaptureResult, Error?), Never>
+    /// A fresh engine can start during an ordinary drain. A reused engine
+    /// must wait for its own drain, and no two graph builds can overlap.
+    private var draining: [ObjectIdentifier: (task: CaptureStop, includesStart: Bool)] = [:]
     /// The first audio arrived before the start returned; `audioFlowing`
     /// follows `.recording`, which the start tone and pill rely on.
     private var firstAudioWhileWarming = false
@@ -152,7 +152,11 @@ public final class DictationCoordinator: ObservableObject {
     private var finalizeRequestedAt: Date?
     /// The engine stop a finalize started, until its result is used.
     /// The stop's result, and the error of a start it waited for.
-    private var pendingStop: Task<(AudioCaptureResult, Error?), Never>?
+    private var pendingStop: CaptureStop?
+    #if os(macOS)
+    /// Meeting exclusion uses the input's host clock, not the end of teardown.
+    var onInputBoundary: ((_ active: Bool, _ uptimeNanoseconds: UInt64) -> Void)?
+    #endif
     private var screenContextCollector: ScreenContextCollector?
     /// How loud the room is, measured for every dictation.
     private var noiseFloor = NoiseFloorEstimator()
@@ -302,47 +306,6 @@ public final class DictationCoordinator: ObservableObject {
             let capture = audioFactory()
             self.capture = capture
             capturesInFlight += 1
-            capture.onRMS = { [weak self] rms in
-                Task { @MainActor [weak self] in
-                    self?.ingest(rms: rms)
-                }
-            }
-            capture.onFirstAudio = { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.session?.id == id, self.capture != nil else { return }
-                    if self.state == .warming {
-                        self.firstAudioWhileWarming = true
-                    } else {
-                        self.audioFlowing = true
-                    }
-                }
-            }
-            capture.onToneReady = { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.session?.id == id, self.capture != nil else { return }
-                    self.toneReady = true
-                }
-            }
-            capture.onDeviceChange = { [weak self] message in
-                Log.audio.info("device change surfaced: \(message, privacy: .public)")
-                // Mid-recording mic switch must be VISIBLE — an AirPods
-                // auto-connect changes what's being recorded (production pass 2).
-                Task { @MainActor [weak self] in
-                    if case .recording = self?.state {
-                        self?.coachingHint = message
-                    }
-                }
-            }
-            capture.onWriteFailure = { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.handleWriteFailure()
-                }
-            }
-            capture.onEngineDied = { [weak self] message in
-                Task { @MainActor [weak self] in
-                    self?.handleEngineDeath(message)
-                }
-            }
             // Prewarm-on-keydown: engine starts before grammar classification so
             // t=0 audio is never lost (VoiceInk #687 is the canonical race).
             Task { @MainActor [weak self] in
@@ -387,14 +350,55 @@ public final class DictationCoordinator: ObservableObject {
         }
         defer { deadline.cancel() }
         #endif
-        if let releasing {
-            await releasing.task.value
-            // A later stop may have replaced it while this one waited.
-            if self.releasing?.task == releasing.task { self.releasing = nil }
+        for (id, release) in draining where release.includesStart || id == ObjectIdentifier(capture) {
+            _ = await release.task.value
         }
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
+        }
+        // Never replace callbacks on a draining engine. Even after it stops,
+        // its last callback may still be queued for the main actor.
+        capture.onRMS = { [weak self] rms in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                self.ingest(rms: rms)
+            }
+        }
+        capture.onFirstAudio = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                if self.state == .warming {
+                    self.firstAudioWhileWarming = true
+                } else {
+                    self.audioFlowing = true
+                }
+            }
+        }
+        capture.onToneReady = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                self.toneReady = true
+            }
+        }
+        capture.onDeviceChange = { [weak self] message in
+            Log.audio.info("device change surfaced: \(message, privacy: .public)")
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, case .recording = self.state else { return }
+                self.coachingHint = message
+            }
+        }
+        capture.onWriteFailure = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard self?.session?.id == sessionID else { return }
+                self?.handleWriteFailure()
+            }
+        }
+        capture.onEngineDied = { [weak self] message in
+            Task { @MainActor [weak self] in
+                guard self?.session?.id == sessionID else { return }
+                self?.handleEngineDeath(message)
+            }
         }
         transcription.warmUpWriter()
         // The stream is connected before the mic starts, so a warm engine's
@@ -424,9 +428,9 @@ public final class DictationCoordinator: ObservableObject {
         let task = Task.detached(priority: .userInitiated) { () -> Error? in
             do { try capture.start(writingTo: url); return nil } catch { return error }
         }
-        starting = (capture, task)
+        starting = task
         let failure = await task.value
-        if starting?.task == task { starting = nil }
+        if starting == task { starting = nil }
         // A cancel or stop during the start took the capture over and stops it.
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine started after the session moved on — its stop releases it")
@@ -454,31 +458,40 @@ public final class DictationCoordinator: ObservableObject {
                 (error as? AudioCaptureEngine.CaptureError) == .noInputDevice ? .noMicrophone : .audio
             apply(.engineFailed(failure))
             // Release the failed engine + its open CAF handle (audit L19).
-            if let failed = self.capture {
-                Task(priority: .utility) { [weak self] in
-                    _ = await failed.stop()
-                    self?.capturesInFlight -= 1
-                }
-            }
-            self.capture = nil
+            _ = stopCapture()
             discardSessionArtifacts()
             self.session = nil
         }
     }
 
-    /// Hands the start of `capture` to the stop that takes the capture over,
-    /// once: a later session that reuses the capture never gets it.
-    private func takeStartTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
-        guard let capture, let starting, starting.capture === capture else { return nil }
-        self.starting = nil
-        return starting.task
-    }
-
-    /// An earlier stop of the same capture still releasing it: a stop of a
-    /// reused capture waits for it, so it never runs inside that start.
-    private func releaseInFlight(of capture: AudioCapturing?) -> Task<Void, Never>? {
-        guard let capture, let releasing, releasing.capture === capture else { return nil }
-        return releasing.task
+    /// All exit paths transfer ownership once, including failed starts and
+    /// finalizations whose result a subsequent Esc takes over.
+    private func stopCapture() -> CaptureStop {
+        let engine = capture
+        capture = nil
+        guard let engine, draining[ObjectIdentifier(engine)] == nil else {
+            // Cancelled while awaiting an earlier use of this same recorder.
+            // No audio of our own, and neither its cutoff nor its result is ours.
+            if engine != nil { capturesInFlight -= 1 }
+            return Task { (AudioCaptureResult(framesWritten: 0, durationSeconds: 0), nil) }
+        }
+        let id = ObjectIdentifier(engine)
+        let start = starting
+        starting = nil
+        let drain = Task.detached(priority: .userInitiated) {
+            let startError = await start?.value ?? nil
+            let result = await engine.stop()
+            engine.onSamples = nil
+            return (result, startError)
+        }
+        let stop = Task { @MainActor [weak self] in
+            let result = await drain.value
+            self?.draining[id] = nil
+            self?.capturesInFlight -= 1
+            return result
+        }
+        draining[id] = (stop, start != nil)
+        return stop
     }
 
     // MARK: - Disk failure (F22)
@@ -546,27 +559,14 @@ public final class DictationCoordinator: ObservableObject {
         // only collects the buffer the HAL already holds (audio from before
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
-        let engine = capture
-        let start = takeStartTask(of: engine)
-        let prior = releaseInFlight(of: engine)
-        capture = nil
+        let stop = stopCapture()
+        pendingStop = stop
         micRMS = 0
         audioFlowing = false
         toneReady = false
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
-        let stop = Task { @MainActor [weak self] in
-            await prior?.value
-            let startError = await start?.value ?? nil
-            let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
-            if engine != nil { self?.capturesInFlight -= 1 }
-            // The tail is streamed; a warm engine reused later must not feed this stream.
-            engine?.onSamples = nil
-            return (result, startError)
-        }
-        pendingStop = stop
-        if let engine, start != nil || prior != nil { releasing = (engine, Task { _ = await stop.value }) }
         #if os(macOS)
         if let context = session?.context, let target = context.focusedField, let pid = context.targetPID,
            let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) {
@@ -1026,24 +1026,9 @@ public final class DictationCoordinator: ObservableObject {
         // A new recording may start while the stop drains, so the decision
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
-        if let engine = capture {
-            let start = takeStartTask(of: engine)
-            let prior = releaseInFlight(of: engine)
-            capture = nil
-            let stop = Task { @MainActor [weak self] in
-                await prior?.value
-                _ = await start?.value
-                let result = await engine.stop()
-                self?.capturesInFlight -= 1
-                engine.onSamples = nil
-                self?.completeCancel(cancelled, result: result, startTimedOut: startTimedOut)
-            }
-            if start != nil || prior != nil { releasing = (engine, stop) }
-            return
-        }
         // ⌘Esc with a Command trigger: the ⌘ press already began finalizing,
         // so the real duration arrives with that stop, not from meta.
-        if let stop = pendingStop {
+        if let stop = capture == nil ? pendingStop : stopCapture() {
             pendingStop = nil
             Task { @MainActor [weak self] in
                 let (result, _) = await stop.value
@@ -1097,6 +1082,18 @@ public final class DictationCoordinator: ObservableObject {
         guard let next = DictationStateMachine.transition(state, on: event) else {
             Log.session.debug("ignored event \(String(describing: event), privacy: .public) in \(String(describing: self.state), privacy: .public)")
             return false
+        }
+        // Stop, Cancel and startup failure (including timeout) end input
+        // before any observer, writer warm-up or field lookup can block.
+        #if os(macOS)
+        if next == .warming { onInputBoundary?(true, DispatchTime.now().uptimeNanoseconds) }
+        #endif
+        if next == .finalizing || next.isTerminal {
+            let end = DispatchTime.now().uptimeNanoseconds
+            if let capture, draining[ObjectIdentifier(capture)] == nil { capture.endInput(at: end) }
+            #if os(macOS)
+            if capture != nil || state == .warming { onInputBoundary?(false, end) }
+            #endif
         }
         state = next
         Log.session.info("state → \(String(describing: next), privacy: .public)")

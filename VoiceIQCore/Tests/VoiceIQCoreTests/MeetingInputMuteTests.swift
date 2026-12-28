@@ -17,29 +17,62 @@ final class MeetingInputMuteTests: XCTestCase {
                                                  channels: 1, interleaved: true))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 321))
         let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
-        func record(_ count: Int, expecting sample: Int16) {
+        func record(_ count: Int, at time: Double?, expecting sample: Int16) {
             buffer.frameLength = AVAudioFrameCount(count)
             samples.update(repeating: -1234, count: 321)
-            tap.applyMute(to: buffer)
+            tap.applyMute(to: buffer, at: time)
             XCTAssertEqual(Int(buffer.frameLength), count)
             XCTAssertTrue(UnsafeBufferPointer(start: samples, count: count).allSatisfy { $0 == sample })
             XCTAssertEqual(samples[count], -1234)
         }
-        record(160, expecting: -1234)
-        tap.excludeDictation(true)
+        record(160, at: 0, expecting: -1234)
+        tap.excludeDictation(true, at: 1)
         tap.updateLocalMute(false)
-        record(320, expecting: 0)
-        record(73, expecting: 0)
-        tap.excludeDictation(false)
-        record(160, expecting: -1234)
+        record(320, at: 1, expecting: 0)
+        record(73, at: 1.5, expecting: 0)
+        tap.excludeDictation(false, at: 2)
+        record(160, at: 2, expecting: -1234)
+        record(160, at: nil, expecting: 0)
+        tap.finishDictationDrain()
+        record(160, at: nil, expecting: -1234)
+        record(160, at: 1.8, expecting: 0)
 
         tap.toggleMute(displayed: .live)
+        record(160, at: 2.1, expecting: 0)
         tap.updateLocalMute(true)
-        tap.excludeDictation(true)
-        tap.excludeDictation(false)
-        record(160, expecting: 0)
+        tap.excludeDictation(true, at: 3)
+        tap.excludeDictation(false, at: 4)
+        record(160, at: 4, expecting: 0)
         tap.updateLocalMute(false)
-        record(160, expecting: -1234)
+        record(160, at: 4.1, expecting: -1234)
+    }
+
+    func testDelayedMicBufferKeepsSpeechBetweenTwoDictationsBeforeConversion() throws {
+        let tap = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        tap.excludeDictation(true, at: 7)
+        input.frameLength = 0
+        XCTAssertNil(tap.accept(input, at: nil))
+        XCTAssertNil(tap.clock.snapshot.origin, "an empty callback must not start the meeting clock")
+
+        input.frameLength = 480
+        let channels = try XCTUnwrap(input.floatChannelData)
+        for i in 0..<2 { channels[i].update(repeating: Float(i + 1) / 4, count: 480) }
+        tap.excludeDictation(false, at: 8 + 93.25 / 48_000)
+        tap.excludeDictation(true, at: 8 + 378.75 / 48_000)
+        let accepted = try XCTUnwrap(tap.accept(input, at: 8))
+        XCTAssertEqual(tap.clock.snapshot.origin, 8)
+        XCTAssertEqual(accepted.audio.frameLength, 480)
+        let masked = try XCTUnwrap(accepted.audio.floatChannelData)
+        for channel in 0..<2 {
+            let signal = Float(channel + 1) / 4
+            for i in 0..<480 {
+                XCTAssertEqual(masked[channel][i], (94..<378).contains(i) ? signal : 0)
+                XCTAssertEqual(channels[channel][i], signal, "the device owns the original buffer")
+            }
+        }
     }
 
     private func start() -> MeetingInputMute {

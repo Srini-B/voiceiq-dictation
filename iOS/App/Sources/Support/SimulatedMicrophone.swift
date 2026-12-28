@@ -72,6 +72,9 @@ final class SimulatedMicrophone: AudioCapturing, @unchecked Sendable {
         }
     }
 
+    // This simulator supplies a fixed file, never live input.
+    func endInput(at time: UInt64) {}
+
     func stop() async -> AudioCaptureResult {
         let target = await MainActor.run { () -> URL? in
             timer?.invalidate()

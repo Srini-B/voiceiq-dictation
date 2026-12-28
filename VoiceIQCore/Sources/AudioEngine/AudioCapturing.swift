@@ -62,6 +62,9 @@ public protocol AudioCapturing: AnyObject, Sendable {
     var onSamples: (@Sendable ([Int16]) -> Void)? { get set }
     /// Starts the engine and begins writing CAF to `url` immediately.
     func start(writingTo url: URL) throws
+    /// Synchronously mark the end of input in host uptime nanoseconds, even
+    /// during startup. A later drain must not extend either audio output.
+    func endInput(at time: UInt64)
     /// Stops and finalizes the file, first draining the HAL's in-flight buffer
     /// so the tail of the last word is not discarded. Safe to call once.
     func stop() async -> AudioCaptureResult

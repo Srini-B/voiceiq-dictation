@@ -30,10 +30,12 @@ final class DictationCoordinatorTests: XCTestCase {
         private var _startError: Error?
         private var _started = false
         private var _stopCount = 0
+        private var _cutoff: UInt64?
         private var _stoppedWhileStarting = false
         private var inStart = false
         private var _gate: DispatchSemaphore?
         private var _whenStarting: (@Sendable () -> Void)?
+        var stopping: HeldCall?
         private var _result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
         nonisolated(unsafe) private static var _inStartCount = 0
         nonisolated(unsafe) private static var _overlappingStarts = false
@@ -88,11 +90,14 @@ final class DictationCoordinatorTests: XCTestCase {
             if let error { throw error }
             locked { _started = true }
         }
+        var cutoff: UInt64? { locked { _cutoff } }
+        func endInput(at time: UInt64) { locked { _cutoff = time } }
         func stop() async -> AudioCaptureResult {
             locked {
                 if inStart { _stoppedWhileStarting = true }
                 _stopCount += 1
             }
+            await stopping?.hold()
             return locked { _result }
         }
     }
@@ -255,7 +260,10 @@ final class DictationCoordinatorTests: XCTestCase {
         await recording(c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.9)) // loud speech at the moment of release
         await heard(0.9, c)
+        let release = DispatchTime.now().uptimeNanoseconds
         c.handle(.finalize)
+        let returned = DispatchTime.now().uptimeNanoseconds
+        XCTAssertTrue((release...returned).contains(capture.cutoff ?? 0), "Stop must cut off input before yielding")
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         await settle()
@@ -331,6 +339,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(live.cancellations.value, 0)
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertNotNil(capture.cutoff, "A timeout ends input even while the start is still blocked")
         XCTAssertEqual(live.cancellations.value, 1)
         XCTAssertEqual(capture.stopCount, 0)
         gate.signal()
@@ -427,6 +436,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .warming, "the stop comes mid-start")
         fakeNow = fakeNow.addingTimeInterval(0.4)
         c.handle(.finalize)
+        XCTAssertNotNil(capture.cutoff, "A late engine start cannot extend the recording")
         // The fake clock stands still, so let it move as a real one would
         // while the stop waits for the start.
         fakeNow = fakeNow.addingTimeInterval(1.0)
@@ -499,6 +509,66 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(made.first?.stopCount, 1)
         XCTAssertEqual(firstStopsAtSecondStart.withLock { $0 }, 1, "the first capture stopped before the second started")
         XCTAssertFalse(FakeCapture.overlappingStarts, "two mic starts ran at once")
+    }
+
+    func testRetryCannotReuseADrainingRecorder() async {
+        enum Exit: CaseIterable { case failedStart, cancel, cancelDuringFinalize }
+        for exit in Exit.allCases {
+            let c = makeCoordinator()
+            let drain = HeldCall()
+            capture.stopping = drain
+            if exit == .failedStart { capture.startError = AudioCaptureEngine.CaptureError.noInputDevice }
+            XCTAssertTrue(c.handle(.begin))
+            if exit != .failedStart {
+                await recording(c)
+                c.handle(exit == .cancel ? .cancel : .finalize)
+            }
+            await waitUntil { drain.started }
+            if exit == .cancelDuringFinalize { c.handle(.cancel) }
+            let retries = CallCount()
+            capture.startError = nil
+            capture.whenStarting = { retries.add() }
+            XCTAssertTrue(c.handle(.begin))
+            await pump()
+            XCTAssertEqual(retries.value, 0, "\(exit): the old recording still owns the engine")
+            XCTAssertEqual(c.state, .warming, "\(exit)")
+            drain.finish()
+            await recording(c)
+            XCTAssertEqual(retries.value, 1)
+            c.handle(.finalize)
+            await settle()
+            XCTAssertEqual(c.state, .done(.inserted))
+            XCTAssertEqual(capture.stopCount, 2)
+            XCTAssertEqual(c.capturesInFlight, 0)
+        }
+    }
+
+    func testCancellingAWaitingRetryLeavesTheOldTailAndAFreshRecorderAlone() async {
+        let old = FakeCapture(), fresh = FakeCapture()
+        let drain = HeldCall()
+        old.stopping = drain
+        var engines = [old, old, fresh]
+        let c = DictationCoordinator(audioFactory: { engines.removeFirst() }, transcription: FakeTranscription(),
+                                     insertion: FakeInserter(), passwordFieldFocused: { false })
+        c.handle(.begin)
+        await recording(c)
+        let lateFailure = old.onEngineDied
+        c.handle(.cancel)
+        await waitUntil { drain.started }
+        let end = old.cutoff
+        c.handle(.begin)
+        c.handle(.cancel)
+        XCTAssertEqual(old.cutoff, end)
+        c.handle(.begin)
+        await recording(c)
+        lateFailure?("Mic disconnected")
+        await pump()
+        XCTAssertEqual(c.state, .recording(locked: false))
+        XCTAssertEqual(old.stopCount, 1)
+        drain.finish()
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(fresh.stopCount, 1)
     }
 
     func testHappyPathInserts() async {
@@ -981,6 +1051,7 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         c.handle(.cancel)
         XCTAssertEqual(c.state, .cancelled, "feedback is immediate, teardown is not")
+        XCTAssertNotNil(capture.cutoff)
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertNil(inserter.insertedText)

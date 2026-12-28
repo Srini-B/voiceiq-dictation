@@ -562,6 +562,16 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertNil(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 560, width: 0, height: 16), in: field))
     }
 
+    func testOnlyTextControlsCanIdentifyTheFieldAtStop() {
+        for role: String? in [nil, "", "AXApplication", "AXWindow", "AXWebArea", "AXGroup", "AXScrollArea",
+                              "AXUnknown", "AXButton", "AXStaticText", "AXSecureTextField"] {
+            XCTAssertFalse(AXInserter.isTextControl(role), role ?? "missing role")
+        }
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"] {
+            XCTAssertTrue(AXInserter.isTextControl(role), role)
+        }
+    }
+
     func testOnlyAnExplicitPasteCanAdoptAnUnidentifiedStopTarget() {
         let field = AXUIElementCreateApplication(42)
         let other = AXUIElementCreateApplication(73)

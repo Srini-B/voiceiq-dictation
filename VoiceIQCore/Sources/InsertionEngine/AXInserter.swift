@@ -27,9 +27,9 @@ public enum AXInserter {
         case passwordField
     }
 
-    /// Roles that can't take a paste. Windows, groups, web areas and the
-    /// application itself are left out: terminals, remote desktops and VMs
-    /// report those and still accept ⌘V. The idea is FluidVoice's
+    /// Roles that can't take even an explicit Paste last. Terminals and
+    /// VMs reporting a window can still accept a manual ⌘V, but that
+    /// window cannot identify the field at Stop. The idea is FluidVoice's
     /// (altic-dev/FluidVoice, `DeliveryTargetAssessment`); this list is our own.
     public nonisolated static let rolesWithoutText: Set<String> = [
         "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton",
@@ -38,6 +38,21 @@ public enum AXInserter {
         "AXToolbar", "AXImage", "AXStaticText", "AXColorWell", "AXLevelIndicator",
     ]
 
+    /// A container can remain focused while its actual text input changes.
+    /// Only an identified text control can authorize an automatic write.
+    nonisolated static func isTextControl(_ role: String?) -> Bool {
+        switch role {
+        case "AXTextArea", "AXTextField", "AXSearchField", "AXComboBox": true
+        default: false
+        }
+    }
+
+    nonisolated static func role(of element: AXUIElement) -> String? {
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success else { return nil }
+        return role as? String
+    }
+
     /// The target app's focused element when text can be typed into it (its
     /// selected text is settable, the same test the insert below needs), else
     /// nil. Called off the main thread at session start. A Chromium or
@@ -45,7 +60,7 @@ public enum AXInserter {
     /// nil or a non-text element; that counts as "can't tell", so the insert
     /// compares nothing (Parrot's rule, humanitas-labs/parrot, MIT).
     public nonisolated static func focusedTextField(pid: pid_t) -> AXUIElement? {
-        guard let element = appFocus(pid: pid), !PasswordField.contains(element) else { return nil }
+        guard let element = appFocus(pid: pid), isTextControl(role(of: element)), !PasswordField.contains(element) else { return nil }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else { return nil }
@@ -96,23 +111,21 @@ public enum AXInserter {
         var focusedRef: CFTypeRef?
         let result = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef)
         let element: AXUIElement
-        if result == .success, let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+        if result == .success {
+            guard let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
             element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         } else {
-            var isFocused: CFTypeRef?, role: CFTypeRef?
+            var isFocused: CFTypeRef?
             guard allowAppLookup, focusedRef == nil, let targetPID,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID,
                   let control = appFocus(pid: targetPID),
                   AXUIElementCopyAttributeValue(control, kAXFocusedAttribute as CFString, &isFocused) == .success,
-                  isFocused as? Bool == true,
-                  AXUIElementCopyAttributeValue(control, kAXRoleAttribute as CFString, &role) == .success,
-                  let role = role as? String, role != "AXWindow", role != "AXApplication",
-                  !rolesWithoutText.contains(role) else { return nil }
+                  isFocused as? Bool == true else { return nil }
             element = control
         }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid,
-              !PasswordField.contains(element) else { return nil }
+              isTextControl(role(of: element)), !PasswordField.contains(element) else { return nil }
         return element
     }
 
@@ -130,10 +143,7 @@ public enum AXInserter {
     /// field or combo box is one line; any other role (a web area, a
     /// group) is unknown, so only the layout's own breaks go in.
     static func fieldKind(of element: AXUIElement, context: DictationContext) -> FieldKind? {
-        var roleRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
-              let role = roleRef as? String else { return nil }
-        switch role {
+        switch role(of: element) {
         case "AXTextArea":
             return FieldKind.document.inApp(context.targetAppBundleID, page: context.focusedField?.pageURL,
                                             returnSends: ReturnAfterPaste.isWanted(for: context))
@@ -249,13 +259,12 @@ public enum AXInserter {
             return .focusElsewhere
         }
 
-        var roleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
-           let role = roleRef as? String {
-            if rolesWithoutText.contains(role) {
-                Log.insertion.info("AXInserter: focus is on a \(role, privacy: .public), not a text field — no blind paste")
-                return .notATextField
-            }
+        let role = Self.role(of: element)
+        guard isTextControl(role) else {
+            // Paste last may deliberately target an opaque editor. Never
+            // use the container itself for a direct AX write or Return.
+            if context.recordingEndedAt == nil, !isDraft, !rolesWithoutText.contains(role ?? "") { return .notPossible }
+            return .notATextField
         }
 
         // Web editors can accept AXSelectedText without committing it. Use a
