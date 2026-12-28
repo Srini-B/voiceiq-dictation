@@ -114,6 +114,8 @@ public enum AXInserter {
         if result == .success {
             guard let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
             element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+            // Another AX query can reset the system-wide default at any time.
+            AXUIElementSetMessagingTimeout(element, 0.25)
         } else {
             var isFocused: CFTypeRef?
             guard allowAppLookup, focusedRef == nil, let targetPID,

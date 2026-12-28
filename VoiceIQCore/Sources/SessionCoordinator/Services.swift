@@ -121,13 +121,12 @@ public final class FocusedFieldCapture: @unchecked Sendable, Equatable {
     func pin(pid: pid_t, since stop: Date) {
         guard let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) else { return }
         // Apply the system focus query's half-second budget to the whole
-        // lookup. A delayed task or a second AX answer after a timeout can
-        // see a different field even without hardware input.
-        guard Date().timeIntervalSince(stop) < 0.5 else { return }
+        // lookup. A late reply can see a new field or selection even when
+        // the host changed it without a click or keystroke.
+        let deadline = stop.addingTimeInterval(0.5)
+        guard Date() < deadline else { return }
         let reading = PasteCheck.reading(of: field)
-        // A click or keystroke during a slow AX reply could have moved the
-        // focus or created the selection we just read. Never adopt it.
-        guard !PasteCheck.userActed(since: stop) else { return }
+        guard Date() < deadline, !PasteCheck.userActed(since: stop) else { return }
         stoppedIn = (field, reading)
     }
     #endif
