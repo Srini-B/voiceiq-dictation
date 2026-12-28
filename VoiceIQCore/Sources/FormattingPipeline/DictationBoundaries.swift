@@ -64,6 +64,7 @@ enum DictationBoundaries {
                 }
                 guard step.3.isEmpty || target != step.range.upperBound,
                       let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
+                      name.0.first?.isUppercase == true,
                       !Hesitations.removing(from: String(name.0)).isEmpty else { break }
                 // “Call after lunch” changes when to call, not whom to call.
                 let first = name.0.lowercased()
@@ -71,7 +72,7 @@ enum DictationBoundaries {
                 // “Email her manager” needs the preceding name too.
                 if ["hers", "him", "them", "theirs", "it", "its", "both", "all", "same", "also", "just", "only", "not",
                     "noon", "midnight", "early", "late", "again", "back", "soon", "over", "through", "into", "and", "or",
-                    "right", "during", "asap", "immediately", "directly", "straight", "first", "sometime"].contains(first) { break }
+                    "right", "during", "asap", "immediately", "directly", "straight", "first", "sometime", "collect"].contains(first) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -239,6 +240,14 @@ enum DictationBoundaries {
                     first = left[start...]
                 }
                 guard let lower = endpoint(first) else { return String(match.0) }
+                // Leave “two dollars fifty” together for the minor-unit
+                // parser below. The fifty isn't another dollar amount.
+                let start = first.startIndex
+                if start >= 2, (10...99).contains(lower), places[left[start - 2]] == nil,
+                   line.contains(#/ (?:dollars?|pounds?|euros?|rupees?) [a-z0-9]+(?:[ -][a-z]+)?$/#),
+                   left[..<(start - 1)].indices.suffix(16).contains(where: { endpoint(left[$0..<(start - 1)]) != nil }) {
+                    return String(match.0)
+                }
                 // A second “and” inside “one thousand and fifty” belongs
                 // to the upper endpoint. It cannot start another range.
                 rangeEnd = end.range.upperBound
@@ -435,7 +444,8 @@ enum DictationBoundaries {
                     "september", "october", "november", "december"])
                 // Compare the phrase opener, independent of how its value
                 // was formatted (“by five-thirty”, “around $1,000”).
-                let openers: Set<String> = ["at", "around", "on", "in", "by", "before", "after", "until", "from"]
+                let openers: Set<String> = ["at", "around", "on", "in", "by", "before", "after", "until", "from",
+                                            "with", "without", "via", "using", "for", "about", "regarding"]
                 let scheduleBreaks = tokens.indices.filter { i in
                     if openers.contains(tokens[i]) { return true }
                     if tokens[i] == "half", i + 1 < tokens.count, ["past", "to"].contains(tokens[i + 1]) { return true }
@@ -518,13 +528,16 @@ enum DictationBoundaries {
             // and schedules exact, and never skip an object or conjunction.
             var remaining = expected[0][...]
             let writtenWords = actual[0]
+            // Lowercasing for comparison must not turn “send Bill” into
+            // “send the bill”. Keep possible names out of article repairs.
+            let capitalized = Set(corrected.matches(of: #/\b\p{Lu}\p{L}*/#).map { $0.0.lowercased() })
             for (i, word) in writtenWords.enumerated() {
                 if remaining.first == word { remaining = remaining.dropFirst(); continue }
                 guard i > 0, let next = remaining.first, i + 1 < writtenWords.count,
                       writtenWords[i + 1] == next else { return false }
                 if word == "is", ["due", "ready", "late", "available", "complete", "missing", "pending"].contains(next) { continue }
                 if ["a", "an", "the"].contains(word), ["send", "attach", "forward", "check", "review", "share"].contains(writtenWords[i - 1]),
-                   !withdrawn.contains(next), !timing.contains(next), next.first?.isLetter == true { continue }
+                   !capitalized.contains(next), !withdrawn.contains(next), !timing.contains(next), next.first?.isLetter == true { continue }
                 return false
             }
             guard remaining.isEmpty else { return false }
