@@ -106,6 +106,7 @@ enum DictationBoundaries {
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
+        let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
@@ -183,7 +184,7 @@ enum DictationBoundaries {
                     }
                     // Infer minor units only directly after a whole amount.
                     // Neither “in euros 50” nor “two euros. Fifty” qualifies.
-                    if !value.contains("."), index > 0, index + 1 < tokens.count,
+                    if !value.contains("."), index > 0, index + 1 < tokens.count, places[tokens[index - 1]] == nil,
                        let match = normalized[slices[index - 1].endIndex...].prefixMatch(of: #/ (dollars?|pounds?|euros?|rupees?) ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) {
                         let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
                         if let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
@@ -279,13 +280,19 @@ enum DictationBoundaries {
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                    .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
+                    .replacing(#/\bnoon\b/#, with: "12 pm")
+                    .replacing(#/\bmidnight\b/#, with: "12 am")
+                    .replacing(#/\b(\d{1,2}):00(?=\b|[ap]m\b)/#) { String($0.1) }
                     .matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
+                let timing = SpokenRepairs.weekdays.union(["at", "before", "after", "on", "by", "in", "around", "until",
+                    "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
+                    "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "half", "quarter", "past", "to"])
                 let ends: Set<String> = [
-                    "if", "unless", "until", "when", "because", "since", "so", "as", "while", "once",
-                    "at", "before", "after", "on", "tomorrow", "today", "tonight", "by", "in", "around",
-                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for",
+                    "if", "unless", "when", "because", "since", "so", "as", "while", "once",
+                    "then", "instead", "please", "about", "regarding", "for",
                     "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
-                    "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
+                    "the", "a", "an", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
                 // An extra “Call Jo” must not pass alongside “Call Arun”.
                 let tracked = withdrawn.union(actionForms.values).union(["text", "message", "ask", "notify", "invite", "add",
@@ -315,14 +322,9 @@ enum DictationBoundaries {
                     while end < tokens.count {
                         // A prefix title introduces the name. After a suffix
                         // like Jr. the period can end the instruction.
-                        if tokens[end] == ".", end + 1 < tokens.count,
-                           ["mr", "mrs", "ms", "dr", "st", "prof", "sgt", "capt", "gen", "col", "lt", "rev", "hon"].contains(tokens[end - 1]),
-                           tokens[end + 1].first?.isLetter == true {
-                            name.append(tokens[end + 1])
-                            end += 2
-                            continue
-                        }
-                        if tokens[end] == "," || (tokens[end] == "." && tokens[end - 1].count == 1) {
+                        let previous = tokens[end - 1]
+                        let title = ["mr", "mrs", "ms", "dr", "st", "prof", "sgt", "capt", "gen", "col", "lt", "rev", "hon"].contains(previous)
+                        if tokens[end] == "," || (tokens[end] == "." && (previous.count == 1 || title)) {
                             end += 1
                             if end < tokens.count {
                                 let opener = tokens[end].prefix { $0 != "'" }
@@ -337,13 +339,33 @@ enum DictationBoundaries {
                             end += 3
                             continue
                         }
-                        if ends.contains(word) || recipients[word] != nil { break }
+                        if ends.contains(word) || timing.contains(word) || recipients[word] != nil { break }
                         if word.split(separator: "-").allSatisfy({ ValidationGate.openingNumber([String($0)]) != nil }) { break }
                         name.append(word)
                         end += 1
                     }
                     // A completed instruction cannot gain another clause.
                     if let lastWord, end > lastWord { name.append(".") }
+                    // Keep the schedule attached to this recipient. Read the
+                    // hour separately: “five thirty” is two numbers, not 35.
+                    while end < tokens.count {
+                        let word = tokens[end]
+                        if word == "please" || word == "," {
+                            end += 1
+                            continue
+                        } else if timing.contains(word) {
+                            name.append(word)
+                        } else if let number = ValidationGate.openingNumber(word.split(separator: "-").map(String.init)) {
+                            var value = number.value
+                            if (20...50).contains(value), value % 10 == 0, end + 1 < tokens.count,
+                               let ones = ValidationGate.openingNumber([tokens[end + 1]]), (1...9).contains(ones.value) {
+                                value += ones.value
+                                end += 1
+                            }
+                            name.append(String(value))
+                        } else { break }
+                        end += 1
+                    }
                     result.append(name)
                 }
                 return result
@@ -407,7 +429,6 @@ enum DictationBoundaries {
         // Explicit amounts matter in affirmative statements too. Ignore
         // unrelated digits, such as a time rewritten elsewhere in the text.
         let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
-        let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
         func decimal(_ number: String, shift: Int) -> String {
             var value = number
             if shift > 0 {
