@@ -53,6 +53,22 @@ enum DictationBoundaries {
         }
     }
 
+    // For comparison only. Inflection can change without changing which
+    // action was negated; the insertion retains the writer's words.
+    private static let actionForms: [String: String] = {
+        var forms: [String: String] = [:]
+        for group in ["send sends sent sending", "delete deletes deleted deleting", "call calls called calling",
+                      "pay pays paid paying", "run runs ran running", "ship ships shipped shipping",
+                      "publish publishes published publishing", "deploy deploys deployed deploying",
+                      "approve approves approved approving", "reject rejects rejected rejecting",
+                      "pass passes passed passing", "fail fails failed failing", "wait waits waited waiting",
+                      "attach attaches attached attaching", "email emails emailed emailing", "execute executes executed executing"] {
+            let verbs = group.components(separatedBy: " ")
+            for verb in verbs { forms[verb] = verbs[0] }
+        }
+        return forms
+    }()
+
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String) -> Bool {
@@ -76,7 +92,10 @@ enum DictationBoundaries {
                     result.append(String(number.value))
                     index += number.count
                 } else {
-                    result.append(tokens[index])
+                    // Don't equate an imperative opener with a completion
+                    // report ("Delete the file" vs "Deleted the file").
+                    let word = tokens[index]
+                    result.append(index == 0 ? word : (actionForms[word] ?? word))
                     index += 1
                 }
             }
@@ -110,8 +129,6 @@ enum DictationBoundaries {
         if questions.contains("?") && shared.isEmpty { return false }
         if source.starts(with: ["no"]) != answer.starts(with: ["no"]) { return false }
         let markers: Set<String> = ["not", "never", "cannot", "unless", "until", "if", "only", "without", "neither", "nor"]
-        let actions: Set<String> = ["send", "delete", "call", "pay", "run", "ship", "publish", "deploy", "approve", "reject",
-                                    "pass", "fail", "passes", "fails", "wait", "attach", "email", "execute"]
         func scope(_ tokens: [String]) -> [String] {
             var previous = ""
             var result: [String] = []
@@ -122,14 +139,13 @@ enum DictationBoundaries {
                     // The subject alone won't distinguish “if tests pass”
                     // from “if tests fail”. Compare the local outcome too.
                     if ["if", "until", "unless", "only"].contains(token) {
-                        let outcomes = ["pass": "pass", "passes": "pass", "fail": "fail", "fails": "fail",
-                                        "approve": "approve", "approves": "approve", "reject": "reject", "rejects": "reject"]
-                        if let outcome = tokens[(index + 1)...].prefix(4).compactMap({ outcomes[$0] }).first {
+                        let outcomes: Set<String> = ["pass", "fail", "approve", "reject"]
+                        if let outcome = tokens[(index + 1)...].prefix(4).first(where: outcomes.contains) {
                             result.append(outcome)
                         }
                     }
                     needsNext = true
-                } else if shared.contains(token) || (needsNext && actions.contains(token)) {
+                } else if shared.contains(token) || (needsNext && actionForms[token] != nil) {
                     if needsNext { result.append(token); needsNext = false }
                     previous = token
                 }
@@ -153,7 +169,7 @@ enum DictationBoundaries {
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
         }
         // A completion report is not a transcription of an imperative.
-        if let first = source.first, actions.contains(first) || ["ignore", "answer", "please"].contains(first),
+        if let first = source.first, actionForms[first] == first || ["ignore", "answer", "please"].contains(first),
            answer.first != first { return false }
         return true
     }

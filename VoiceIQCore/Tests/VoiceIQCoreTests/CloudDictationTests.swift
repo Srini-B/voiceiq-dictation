@@ -103,6 +103,8 @@ final class CloudDictationTests: XCTestCase {
                                ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
                                ("Send the file. Call Jo.", "1. Send the file.\n2. Call Jo."),
                                ("Wait. If it fails, call me.", "- Wait.\n- If it fails, call me."),
+                               ("Do not sent the invoice.", "Do not send the invoice."),
+                               ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
                                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
             let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
