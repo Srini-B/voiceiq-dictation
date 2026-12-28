@@ -137,7 +137,7 @@ enum DictationBoundaries {
             }
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
-            let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
+            let normalized = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
                 .replacing(#/\bwon't\b/#, with: "will not")
                 .replacing(#/\bshan't\b/#, with: "shall not")
@@ -157,16 +157,8 @@ enum DictationBoundaries {
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
                 .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
-                // Recognize shorthand before tokenization loses sentence
-                // boundaries. “Two dollars. Fifty tickets” is not $2.50.
-                .replacing(#/\b(dollar|pound|euro|rupee)s? ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) { match in
-                    let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
-                    guard let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
-                          (10...99).contains(minor.value) else { return String(match.0) }
-                    let unit = match.1 == "pound" ? "pence" : (match.1 == "rupee" ? "paise" : "cents")
-                    return String(match.0) + " " + unit
-                }
-                .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+            let slices = normalized.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+            let tokens = slices.map(String.init)
             var result: [String] = []
             var index = 0
             while index < tokens.count {
@@ -188,6 +180,18 @@ enum DictationBoundaries {
                             end += 1
                         }
                         if !fraction.isEmpty { value += "." + fraction; index = end }
+                    }
+                    // Infer minor units only directly after a whole amount.
+                    // Neither “in euros 50” nor “two euros. Fifty” qualifies.
+                    if !value.contains("."), index > 0, index + 1 < tokens.count,
+                       let match = normalized[slices[index - 1].endIndex...].prefixMatch(of: #/ (dollars?|pounds?|euros?|rupees?) ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) {
+                        let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
+                        if let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
+                           (10...99).contains(minor.value) {
+                            result += [value + "." + String(minor.value), String(match.1)]
+                            index += 1 + parts.count
+                            continue
+                        }
                     }
                     result.append(value)
                 } else {
@@ -284,8 +288,13 @@ enum DictationBoundaries {
                     "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
                 // An extra “Call Jo” must not pass alongside “Call Arun”.
-                let tracked = withdrawn.union(["call", "email", "text", "message", "ask", "notify", "invite", "add"])
+                let tracked = withdrawn.union(actionForms.values).union(["text", "message", "ask", "notify", "invite", "add",
+                                                                         "tell", "ping", "remind", "forward"])
                 let contactForms = ["texts": "text", "texted": "text", "texting": "text",
+                                    "tells": "tell", "told": "tell", "telling": "tell",
+                                    "pings": "ping", "pinged": "ping", "pinging": "ping",
+                                    "reminds": "remind", "reminded": "remind", "reminding": "remind",
+                                    "forwards": "forward", "forwarded": "forward", "forwarding": "forward",
                                     "messages": "message", "messaged": "message", "messaging": "message",
                                     "asks": "ask", "asked": "ask", "asking": "ask",
                                     "notifies": "notify", "notified": "notify", "notifying": "notify",
@@ -306,14 +315,12 @@ enum DictationBoundaries {
                     while end < tokens.count {
                         // A prefix title introduces the name. After a suffix
                         // like Jr. the period can end the instruction.
-                        if end == i + 2, tokens[end] == ".", end + 1 < tokens.count {
-                            let previous = tokens[end - 1]
-                            if TidyText.endsAbbreviation(Array(previous + "."), at: previous.count),
-                               tokens[end + 1].first?.isLetter == true {
-                                name.append(tokens[end + 1])
-                                end += 2
-                                continue
-                            }
+                        if tokens[end] == ".", end + 1 < tokens.count,
+                           ["mr", "mrs", "ms", "dr", "st", "prof", "sgt", "capt", "gen", "col", "lt", "rev", "hon"].contains(tokens[end - 1]),
+                           tokens[end + 1].first?.isLetter == true {
+                            name.append(tokens[end + 1])
+                            end += 2
+                            continue
                         }
                         if tokens[end] == "," || (tokens[end] == "." && tokens[end - 1].count == 1) {
                             end += 1
