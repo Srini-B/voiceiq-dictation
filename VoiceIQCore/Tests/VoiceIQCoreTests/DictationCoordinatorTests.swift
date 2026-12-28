@@ -270,6 +270,70 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .done(.inserted))
     }
 
+    #if os(macOS)
+    func testHotkeyCutsInputBeforeTheIntentConsumerCanRun() async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        c.handle(.lockIn)
+        await recording(c)
+        // A prior insertion is blocking the consumer. The tap runs on its own
+        // thread and a pill-started recording looks like .begin to the grammar.
+        let before = DispatchTime.now().uptimeNanoseconds
+        await Task.detached { engine.onIntent?(.begin, true) }.value
+        let end = try XCTUnwrap(capture.cutoff)
+        XCTAssertTrue((before...DispatchTime.now().uptimeNanoseconds).contains(end))
+        XCTAssertEqual(c.state, .recording(locked: true))
+        let stop = await presses.next()
+        XCTAssertEqual(stop?.intent, .finalize)
+        c.handle(try XCTUnwrap(stop))
+        await settle()
+        XCTAssertEqual(capture.cutoff, end, "The main actor cannot extend the tap's cutoff")
+        XCTAssertEqual(c.state, .done(.inserted))
+    }
+
+    func testFirstLongCancelKeepsRecordingAndQueuedCancelCannotStopARetry() async throws {
+        let c = makeCoordinator()
+        fakeNow = Date().addingTimeInterval(-20)
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        await recording(c)
+        engine.onIntent?(.cancel, false)
+        XCTAssertNil(capture.cutoff)
+        let question = await presses.next()
+        XCTAssertTrue(try XCTUnwrap(question).asksToCancel)
+        engine.onIntent?(.cancel, false)
+        XCTAssertNotNil(capture.cutoff)
+        let confirmed = await presses.next()
+        let cancel = try XCTUnwrap(confirmed)
+        XCTAssertFalse(cancel.asksToCancel)
+        c.handle(.cancel) // The pill got there first.
+        await waitUntil { c.capturesInFlight == 0 }
+        c.handle(.begin)
+        await recording(c)
+        c.handle(cancel)
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+    }
+
+    func testPressAndStopQueuedTogetherCannotStartTheMicAfterStop() async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        engine.onIntent?(.begin, true)
+        engine.onIntent?(.lockIn, true)
+        engine.onIntent?(.finalize, true)
+        let press = await presses.next()
+        c.handle(try XCTUnwrap(press))
+        await pump()
+        XCTAssertFalse(capture.started)
+        XCTAssertEqual(c.state, .idle)
+    }
+    #endif
+
     /// A focused password field refuses the dictation before anything is
     /// recorded; once focus leaves it, the next press records.
     func testPasswordFieldRefusesBeginUntilFocusLeaves() async {

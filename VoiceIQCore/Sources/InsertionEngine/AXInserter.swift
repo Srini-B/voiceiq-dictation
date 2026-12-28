@@ -18,7 +18,7 @@ public enum AXInserter {
         case notPossible
         /// Another app owns focus, or a draft would go to another field.
         case focusElsewhere
-        /// The original field is still focused, but its selection changed.
+        /// The original field or selection could not be verified.
         case targetChanged
         /// Focus is on a control that never takes text (a button, a menu, a
         /// slider), so a ⌘V would do nothing and the words would look pasted.
@@ -133,7 +133,7 @@ public enum AXInserter {
     /// already checked by the lookup; at Stop we also pinned the element.
     static func focusedElement(context: DictationContext, isDraft: Bool) -> AXUIElement? {
         guard let element = focusedElement(targetPID: context.targetPID, allowAppLookup: !isDraft),
-              acceptsFocus(element, pid: context.targetPID, context: context, isDraft: isDraft) else { return nil }
+              focusRefusal(element, pid: context.targetPID, context: context, isDraft: isDraft) == nil else { return nil }
         return element
     }
 
@@ -209,18 +209,18 @@ public enum AXInserter {
         return (text as? String)?.isEmpty == true
     }
 
-    static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
+    static func focusRefusal(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Result? {
+        if let target = context.targetPID, let pid, pid != target { return .focusElsewhere }
         if let stopped = context.focusedField?.stoppedIn {
-            return CFEqual(stopped.element, element) && pid == context.targetPID
+            guard pid == context.targetPID else { return .targetChanged }
+            return CFEqual(stopped.element, element) ? nil : .focusElsewhere
         }
-        // A recorded result must not adopt a field that appeared after Stop.
-        guard context.recordingEndedAt == nil else { return false }
-        if let target = context.targetPID, let pid {
-            guard pid == target else { return false }
-            if !isDraft { return true }
-        }
-        if let start = context.focusedField?.element { return CFEqual(start, element) }
-        return true
+        // An unidentifiable Stop target cannot authorize a write, but it
+        // isn't evidence that focus moved. Use the neutral clipboard notice.
+        guard context.recordingEndedAt == nil else { return .targetChanged }
+        if context.targetPID != nil, pid != nil, !isDraft { return nil }
+        if let start = context.focusedField?.element, !CFEqual(start, element) { return .focusElsewhere }
+        return nil
     }
 
     static func insert(_ text: String, context: DictationContext, isDraft: Bool, stillWanted: () -> Bool) async -> Result {
@@ -254,9 +254,9 @@ public enum AXInserter {
         // dictating into — not whatever stole focus a frame ago (audit L24).
         var elementPID: pid_t = 0
         let pid = AXUIElementGetPid(element, &elementPID) == .success ? elementPID : nil
-        guard acceptsFocus(element, pid: pid, context: context, isDraft: isDraft) else {
-            Log.insertion.info("AXInserter: focus outside the insertion target")
-            return .focusElsewhere
+        if let refusal = focusRefusal(element, pid: pid, context: context, isDraft: isDraft) {
+            Log.insertion.info("AXInserter: could not verify the insertion target")
+            return refusal
         }
 
         let role = Self.role(of: element)
