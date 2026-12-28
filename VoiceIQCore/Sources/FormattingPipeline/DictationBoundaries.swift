@@ -111,6 +111,7 @@ enum DictationBoundaries {
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
         let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
+        let amountUnits: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
@@ -135,7 +136,9 @@ enum DictationBoundaries {
             }
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
-            let signed = measured.replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
+            let signed = measured
+                .replacing(#/(\d)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
+                .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
             let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
@@ -145,7 +148,8 @@ enum DictationBoundaries {
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
             let normalized = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
-                .replacing(#/[-−]\s*(?=\d)/#, with: " minus ")
+                .replacing(#/(^|[^\p{L}\p{N}])-\s*(?=\d)/#) { String($0.1) + " minus " }
+                .replacing(#/−\s*(?=\d)/#, with: " minus ")
                 .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
                 .replacing(#/\bwon't\b/#, with: "will not")
                 .replacing(#/\bshan't\b/#, with: "shall not")
@@ -235,7 +239,24 @@ enum DictationBoundaries {
                     index += 1
                 }
             }
-            return result
+            // Compare both endpoints when only the second carries the unit.
+            // “Between 50 and 100 dollars” and “$50 to $100” both protect 50.
+            var compared: [String] = []
+            for i in result.indices {
+                let token = result[i]
+                if token == "negative", i + 1 < result.count, result[i + 1].first?.isNumber == true {
+                    compared.append("minus")
+                } else if amountUnits.contains(token), token.hasSuffix("s"), i > 0,
+                          result[i - 1].first?.isNumber == true || places[result[i - 1]] != nil {
+                    compared.append(String(token.dropLast()))
+                } else { compared.append(token) }
+                guard token.first?.isNumber == true, i + 3 < result.count,
+                      result[i + 1] == "to" || (i > 0 && result[i - 1] == "between" && result[i + 1] == "and"),
+                      result[i + 2].first?.isNumber == true, amountUnits.contains(result[i + 3]) else { continue }
+                let unit = result[i + 3]
+                compared.append(unit.hasSuffix("s") ? String(unit.dropLast()) : unit)
+            }
+            return compared
         }
         // Ignore layout on both sides before checking clause breaks, not
         // just when comparing the words. Keep the writer's actual layout.
@@ -340,7 +361,11 @@ enum DictationBoundaries {
                 // A following day must stay on the same side of the stop,
                 // even for another instruction after the corrected one.
                 let dayBreaks = tokens.indices.filter { SpokenRepairs.weekdays.contains(tokens[$0]) }.map { i in
-                    i > 0 && [".", "!", "?", ";", "\n"].contains(tokens[i - 1]) ? "new" : "same"
+                    var start = i
+                    while start > 0 && ["on", "by", "before", "after", "until", "from", "next", "this", "last"].contains(tokens[start - 1]) {
+                        start -= 1
+                    }
+                    return start > 0 && [".", "!", "?", ";", "\n"].contains(tokens[start - 1]) ? "new" : "same"
                 }
                 var result = [mentions, dayBreaks]
                 let lastWord = tokens.lastIndex { $0.first?.isLetter == true || $0.first?.isNumber == true }
@@ -459,7 +484,6 @@ enum DictationBoundaries {
         guard scope(source) == scope(answer) else { return false }
         // Explicit amounts matter in affirmative statements too. Ignore
         // unrelated digits, such as a time rewritten elsewhere in the text.
-        let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
         func decimal(_ number: String, shift: Int) -> String {
             var value = number
             if shift > 0 {
@@ -476,7 +500,7 @@ enum DictationBoundaries {
         }
         func amounts(_ tokens: [String]) -> [[String]] {
             return tokens.indices.dropFirst().compactMap { i in
-                guard units.contains(tokens[i]) else { return nil }
+                guard amountUnits.contains(tokens[i]) else { return nil }
                 let shift = places[tokens[i - 1]] ?? 0
                 let start = i - (shift > 0 ? 2 : 1)
                 guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
