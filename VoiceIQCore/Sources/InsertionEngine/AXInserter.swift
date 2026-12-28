@@ -45,6 +45,14 @@ public enum AXInserter {
     /// nil or a non-text element; that counts as "can't tell", so the insert
     /// compares nothing (Parrot's rule, humanitas-labs/parrot, MIT).
     public nonisolated static func focusedTextField(pid: pid_t) -> AXUIElement? {
+        guard let element = appFocus(pid: pid), !PasswordField.contains(element) else { return nil }
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
+              settable.boolValue else { return nil }
+        return element
+    }
+
+    nonisolated static func appFocus(pid: pid_t) -> AXUIElement? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.25)
         var focusedRef: CFTypeRef?
@@ -52,10 +60,6 @@ public enum AXInserter {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard !PasswordField.contains(element) else { return nil }
-        var settable = DarwinBoolean(false)
-        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
-              settable.boolValue else { return nil }
         return element
     }
 
@@ -83,15 +87,29 @@ public enum AXInserter {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    /// The focused element, when it belongs to `targetPID`. Read right
-    /// before inserting.
-    static func focusedElement(targetPID: pid_t?) -> AXUIElement? {
+    /// A one-shot insert can use the frontmost app's own focused control
+    /// when the system has no answer. Never override a conflicting answer,
+    /// or use this fallback to select a draft for replacement.
+    static func focusedElement(targetPID: pid_t?, allowAppLookup: Bool = false) -> AXUIElement? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.5)
         var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        let result = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef)
+        let element: AXUIElement
+        if result == .success, let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+            element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+        } else {
+            var isFocused: CFTypeRef?, role: CFTypeRef?
+            guard allowAppLookup, focusedRef == nil, let targetPID,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID,
+                  let control = appFocus(pid: targetPID),
+                  AXUIElementCopyAttributeValue(control, kAXFocusedAttribute as CFString, &isFocused) == .success,
+                  isFocused as? Bool == true,
+                  AXUIElementCopyAttributeValue(control, kAXRoleAttribute as CFString, &role) == .success,
+                  let role = role as? String, role != "AXWindow", role != "AXApplication",
+                  !rolesWithoutText.contains(role) else { return nil }
+            element = control
+        }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, targetPID == nil || targetPID == pid,
               !PasswordField.contains(element) else { return nil }
@@ -177,6 +195,8 @@ public enum AXInserter {
         if let stopped = context.focusedField?.stoppedIn {
             return CFEqual(stopped.element, element) && pid == context.targetPID
         }
+        // A recorded result must not adopt a field that appeared after Stop.
+        guard context.recordingEndedAt == nil else { return false }
         if let target = context.targetPID, let pid {
             guard pid == target else { return false }
             if !isDraft { return true }

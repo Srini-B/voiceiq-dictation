@@ -57,6 +57,22 @@ separates three cases:
   whitespace, pill layout and cancellation. Cost: 249,348 input, 77,058
   output (72,671 thinking), 962,824 cache reads. Weekly remaining 100% to
   98%, five-hour remaining 98% to 91%.
+- On `43cb982b` the Simulator's native mic started again 709 ms after
+  the first underline. With identical controlled replies, the first
+  checked “Final: Same.” appeared while recording two was open, then the
+  second after Stop. Host checks took 65 and 63 ms. One field, “Same.
+  Same.”, caret 11, no mark. On Quill an unchanged swap was unconfirmed
+  even with longer waits. The strip showed the final without a checkmark,
+  then the warning. The next draft stayed in the strip and its single
+  final insert was confirmed. After a restart, a pending older offer
+  typed nothing and a real Paste last tap inserted only “Newer result.”
+- Second Neon pass on `43cb982b`: 74/100. A missing system-wide focus
+  answer can now use the app's own focused control. A PID alone cannot
+  distinguish two fields, so an unidentifiable target still requires an
+  explicit paste. Fixed the extra right step after a refused plain insert
+  and cleared stale Undo before verification. Cost: 235,774 input, 48,855
+  output (45,317 thinking), 2,261,284 cache reads. Weekly remaining 95% to
+  94%, five-hour remaining 81% to 75%.
 
 The release owner handles rollout. Roll back the PR as a unit if needed:
 the bridge additions are optional and no stored History migration is required.

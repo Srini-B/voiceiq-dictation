@@ -238,9 +238,12 @@ The keyboard implements the shared `TextDraft` flow:
    `SharedStore.declinedDraftID` (writer: keyboard) at once, and the app
    stops waiting. The preview stays while the writer works. The final
    names its offer (`DraftShown.pending`) and goes in once if the field
-   still matches. A plain insert checks the host response without trying
+   still matches. A plain insert clears the old cursor's Undo history
+   before touching the field and checks the host response without trying
    to repair or replay the insert. If the field hides its text, do not
-   probe by moving the cursor, claim confirmation or enable Undo.
+   probe by moving the cursor, claim confirmation or enable Undo. If a
+   refused insert leaves the cursor before visible text at the very start,
+   a backward probe moves nothing and must not be followed by a step right.
 
    Before a new draft (not one joined to a held draft) the keyboard confirms
    its copy of the field (`DraftCopyCheck`, run by `DraftChecker`; round 8,

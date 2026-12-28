@@ -698,12 +698,16 @@ final class KeyboardModel: ObservableObject {
             let fitted = surroundingText()?.fitted(delivery.text) ?? LineStart.dropped(from: delivery.text)
             guard !fitted.isEmpty, self.documentID == documentID, (proxy.selectedText ?? "").isEmpty else { return }
             store.markInserted(delivery)
+            // Undo is relative to the old cursor. Don't let it replay over
+            // this write, including while waiting for a host response.
+            editor?.resetUndo()
             proxy.insertText(fitted)
             let preview = fitted.trimmingCharacters(in: .whitespacesAndNewlines)
             // Hidden context can't establish a starting point for a cursor
             // probe. Preview the result without claiming a delivery receipt.
             guard readable else {
                 showDraftFeedback(preview, document: documentID)
+                deliveryFailed(.unconfirmed, ids: [delivery.replacesDraft].compactMap { $0 }, isFinal: true)
                 return
             }
             let check = DraftCheck(before: before, after: after, typed: fitted, draft: "", ending: .plain, timing: DraftCheck.timing)

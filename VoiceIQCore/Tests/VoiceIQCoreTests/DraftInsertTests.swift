@@ -562,6 +562,23 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertNil(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 560, width: 0, height: 16), in: field))
     }
 
+    func testOnlyAnExplicitPasteCanAdoptAnUnidentifiedStopTarget() {
+        let field = AXUIElementCreateApplication(42)
+        let other = AXUIElementCreateApplication(73)
+        var context = DictationContext(targetPID: 42)
+        XCTAssertTrue(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        context.recordingEndedAt = Date()
+        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        let capture = FocusedFieldCapture()
+        context.focusedField = capture
+        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        // A control can be identified even if the host exposes no text.
+        capture.stoppedIn = (field, nil)
+        XCTAssertTrue(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: false))
+        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 73, context: context, isDraft: true))
+    }
+
     func testWrittenTextFollowsFocusWithinTheStartingAppButDraftsStayPut() {
         let start = NSObject()
         let other = NSObject()

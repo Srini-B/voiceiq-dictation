@@ -739,19 +739,16 @@ public final class FieldDraft: TextDraft {
 
     /// Both the app and the system must still point to the field at Stop.
     static func focusedTarget(context: DictationContext) -> AXUIElement? {
-        guard let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        guard let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let element = AXInserter.appFocus(pid: pid) else {
             return nil
         }
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 0.25)
-        var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
-        AXUIElementSetMessagingTimeout(element, 0.25)
         if let stop = context.focusedField?.stoppedIn {
             guard sameFocus(stop.element, app: element, system: AXInserter.focusedElement(targetPID: pid)) else { return nil }
-        } else if let start = context.focusedField?.element, !CFEqual(start as CFTypeRef, element) { return nil }
+        } else {
+            guard context.recordingEndedAt == nil else { return nil }
+            if let start = context.focusedField?.element, !CFEqual(start as CFTypeRef, element) { return nil }
+        }
         return element
     }
 

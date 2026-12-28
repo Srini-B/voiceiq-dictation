@@ -98,12 +98,13 @@ public struct InsertionCoordinator: TextInserting {
         // replace a new selection or follow focus to a different field.
         func sameTarget() -> Bool {
             guard stillWanted() else { return false }
+            if let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid { return false }
             guard let target = context.focusedField?.stoppedIn else {
                 // Manual Paste last has no recording. A dictation whose
                 // Stop target couldn't be identified must not follow focus.
-                return context.recordingEndedAt == nil || context.focusedField == nil
+                return context.recordingEndedAt == nil
             }
-            guard let current = AXInserter.focusedElement(targetPID: context.targetPID),
+            guard let current = AXInserter.focusedElement(targetPID: context.targetPID, allowAppLookup: !isDraft),
                   CFEqual(current, target.element) else { return false }
             let now = PasteCheck.reading(of: current)
             return Self.canInsert(stopped: target.reading, current: now)

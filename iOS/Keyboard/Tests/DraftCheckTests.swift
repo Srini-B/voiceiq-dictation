@@ -51,6 +51,15 @@ final class DraftCheckTests: XCTestCase {
         guard case .done(.stopped) = check.elapsed(hidden) else { return XCTFail("Unverified write") }
     }
 
+    func testARefusedPlainInsertAtTheStartDoesNotMoveIntoExistingText() {
+        let unchanged = DraftCheck.Reading(before: "", after: " there")
+        var check = DraftCheck(before: "", after: " there", typed: "Hi", draft: "", ending: .plain)
+        XCTAssertEqual(check.start(), .write(.move(-1)))
+        _ = check.wrote(prior: unchanged)
+        XCTAssertEqual(check.owedMove, 0)
+        guard case .done(.stopped) = check.elapsed(unchanged) else { return XCTFail("No move or retry is due") }
+    }
+
     /// Types `heard` as a draft, swaps in `written`, and runs the check.
     /// `meanwhile` runs before the check's write number `at`.
     private func dictate(_ heard: String, written: String, into field: HostField,

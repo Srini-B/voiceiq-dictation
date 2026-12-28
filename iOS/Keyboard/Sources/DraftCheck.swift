@@ -406,9 +406,9 @@ struct DraftCheck: FieldCheck {
     /// host that reports from the line's start, it is empty with text before.
     private func atStart(for purpose: Purpose) -> Bool {
         if let news, news.before.isEmpty { return true }
-        // An empty local copy after a plain write is not evidence that a
-        // -1 moved nothing. The host may simply hide the surrounding text.
-        if ending == .plain && !typed.isEmpty { return false }
+        // A completely empty copy can hide a successful insert. Text still
+        // visible to the right, though, can show a refusal at the very start.
+        if ending == .plain && !typed.isEmpty && copy.after.isEmpty { return false }
         return copy.before.isEmpty && states(for: purpose).contains { $0.before.isEmpty }
     }
 

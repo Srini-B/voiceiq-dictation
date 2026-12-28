@@ -569,7 +569,7 @@ public final class DictationCoordinator: ObservableObject {
         if let engine, start != nil || prior != nil { releasing = (engine, Task { _ = await stop.value }) }
         #if os(macOS)
         if let context = session?.context, let target = context.focusedField, let pid = context.targetPID,
-           let field = AXInserter.focusedElement(targetPID: pid) {
+           let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) {
             target.stoppedIn = (field, PasteCheck.reading(of: field))
         }
         #endif
