@@ -182,19 +182,51 @@ enum DictationBoundaries {
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
             // from an ambiguous scale such as “one to two million”.
-            let ranged = normalized.replacing(#/\b(between |from |(?=\d))([a-z0-9]+(?:[ -][a-z0-9]+){0,9}?) (and|to) ([a-z0-9]+(?:[ -][a-z0-9]+){0,9}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|pence|paise)\b/#) { match in
-                guard match.3 == "to" || match.1 == "between " else { return String(match.0) }
-                let first = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
-                let last = match.4.split { $0 == " " || $0 == "-" }.map(String.init)
-                guard let lower = ValidationGate.openingNumber(first), lower.count == first.count,
-                      let upper = ValidationGate.openingNumber(last), upper.count == last.count else { return String(match.0) }
-                // Keep an unresolved scale distinct from both explicit readings.
-                if let scale = last.last, places[scale] != nil,
-                   let coefficient = ValidationGate.openingNumber(Array(last.dropLast())), lower.value <= coefficient.value {
+            // Test each separator independently. The first “and” in
+            // “between one hundred and fifty and two hundred” is internal.
+            func endpoint(_ parts: ArraySlice<String>) -> Decimal? {
+                var number = parts
+                var factor: Decimal = 1
+                if let scale = number.last, let shift = places[scale] {
+                    factor = pow(Decimal(10), shift)
+                    number = number.dropLast()
+                }
+                let whole = number.prefix { $0 != "point" }
+                guard let parsed = ValidationGate.openingNumber(Array(whole)), parsed.count == whole.count else { return nil }
+                var value = Decimal(parsed.value)
+                if whole.count < number.count {
+                    let digits = number.dropFirst(whole.count + 1)
+                    guard !digits.isEmpty else { return nil }
+                    var place: Decimal = 1
+                    for digit in digits {
+                        guard let part = ValidationGate.openingNumber([digit]), part.value < 10 || digit.allSatisfy(\.isNumber) else { return nil }
+                        place /= pow(Decimal(10), digit.allSatisfy(\.isNumber) ? digit.count : 1)
+                        value += Decimal(part.value) * place
+                    }
+                }
+                return value * factor
+            }
+            let ranged = normalized.replacing(#/ (to|and) /#) { match in
+                let right = normalized[match.range.upperBound...].prefix(120)
+                guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy)\b/#) else { return String(match.0) }
+                let last = end.1.split { $0 == " " || $0 == "-" }.map(String.init)
+                guard endpoint(last[...]) != nil else { return String(match.0) }
+                let left = normalized[..<match.range.lowerBound].suffix(120).split { $0 == " " || $0 == "-" }.map(String.init)
+                let first: ArraySlice<String>
+                if match.1 == "and" {
+                    guard let between = left.lastIndex(of: "between") else { return String(match.0) }
+                    first = left[(between + 1)...]
+                } else {
+                    guard let start = left.indices.suffix(16).first(where: { endpoint(left[$0...]) != nil }) else { return String(match.0) }
+                    first = left[start...]
+                }
+                guard let lower = endpoint(first) else { return String(match.0) }
+                if let scale = last.last, scale == "hundred" || places[scale] != nil,
+                   let coefficient = endpoint(last.dropLast()), lower < coefficient {
                     ambiguousScale = true
                     return String(match.0)
                 }
-                return "\(match.1)\(match.2) \(match.5) \(match.3) \(match.4) \(match.5)"
+                return " \(end.2)\(match.0)"
             }
             let slices = ranged.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
             let tokens = slices.map(String.init)
@@ -380,7 +412,13 @@ enum DictationBoundaries {
                 let calendar = SpokenRepairs.weekdays.union(["morning", "afternoon", "evening", "night", "day", "week", "weekend",
                     "month", "quarter", "year", "january", "february", "march", "april", "may", "june", "july", "august",
                     "september", "october", "november", "december"])
-                let dayBreaks = tokens.indices.filter { calendar.contains(tokens[$0]) }.map { i in
+                let dayBreaks = tokens.indices.filter { i in
+                    guard calendar.contains(tokens[i]) else { return false }
+                    if tokens[i] == "quarter", i + 1 < tokens.count,
+                       amountUnits.contains(tokens[i + 1]) || places[tokens[i + 1]] != nil { return false }
+                    if tokens[i] == "may", i > 0, ["i", "we", "you", "they", "he", "she", "it"].contains(tokens[i - 1]) { return false }
+                    return true
+                }.map { i in
                     var start = i
                     while start > 0 && ["on", "in", "by", "before", "after", "until", "from", "next", "this", "last", "early", "late", "the", "following"].contains(tokens[start - 1]) {
                         start -= 1
