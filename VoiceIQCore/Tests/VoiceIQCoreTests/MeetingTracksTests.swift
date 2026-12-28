@@ -123,9 +123,7 @@ final class MeetingTracksTests: XCTestCase {
         let turn = TranscriptSegment(speaker: "s1", text: "Hi", chunkIndex: 0, start: 0, end: 4)
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], system.url)
 
-        let owner = try voice("mic.caf", quiet: 1_164)
-        // Without call evidence, a quiet system leak must not replace a room speaker.
-        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], owner.url)
+        let micURL = root.appendingPathComponent("mic.caf")
         // Centered clicks raise the broadband estimate while leaving a
         // repeating room voice under the competing playback threshold.
         try FarSideSpeakers.writeMix(duration: 10, samples: { range in
@@ -135,11 +133,14 @@ final class MeetingTracksTests: XCTestCase {
                 let click = i % 1_600 == 800 ? (i < 136_000 ? 12_000.0 : 8_000.0) : 0
                 return Int16(amplitude * sin(2 * .pi * 220 * Double(i) / 16_000) + click)
             }
-        }, to: owner.url)
-        let room = CallAudio(mic: try TrackAudio(url: owner.url), system: system)
+        }, to: micURL)
+        let room = CallAudio(mic: try TrackAudio(url: micURL), system: system)
         XCTAssertFalse(room.isOnline)
-        XCTAssertFalse(room.micSpeech.prefix(40).contains(true))
-        XCTAssertFalse(room.mic.quietSpeech.prefix(40).contains(false))
+        XCTAssertEqual(Array(room.micSpeech.prefix(40)), Array(repeating: false, count: 40))
+        XCTAssertEqual(Array(room.mic.quietSpeech.prefix(40)), Array(repeating: true, count: 40))
+        XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], micURL)
+        let owner = try voice("mic.caf", quiet: 1_164)
+        // Without call evidence, a quiet system leak must not replace a room speaker.
         XCTAssertEqual(PlaybackTracks(folder: root).tracks(for: [turn], in: root)["s1"], owner.url)
         let echo = try voice("echo.caf", quiet: 582, loud: 1_644)
         let listening = CallAudio(mic: echo, system: owner, detectedCall: true)
@@ -486,6 +487,8 @@ final class MeetingTracksTests: XCTestCase {
         var meta = MeetingMeta(id: MeetingID(), startedAt: Date())
         meta.source = .app(bundleID: "example.call", name: "Call")
         let clients: [any CloudSpeechClient] = [CloudClients.keyless.assemblyAI, CloudClients.keyless.gemini]
+        try JSONEncoder().encode(meta).write(to: metaURL)
+        var workers: [(MeetingTranscriber, URL)] = []
         for client in clients {
             let transcriber = MeetingTranscriber(client: client)
             for version in ["v8", "v9", "v10", "v11", "v12"] {
@@ -493,11 +496,14 @@ final class MeetingTracksTests: XCTestCase {
                 try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
                 try JSONEncoder().encode([word(version, "s1", 6)]).write(to: cache.appendingPathComponent("0.json"))
             }
-            try JSONEncoder().encode(meta).write(to: metaURL)
             let mixed = try await transcriber.transcribe(folder: root)
             XCTAssertEqual(mixed.map(\.text), ["v12"])
             let current = root.appendingPathComponent("transcribe-v12-\(client.provider.rawValue)-\(Int(client.meetingWindowSpeech))/0.json")
-            try FileManager.default.removeItem(at: current)
+            workers.append((transcriber, current))
+        }
+        for (_, current) in workers { try FileManager.default.removeItem(at: current) }
+        // Leave AssemblyAI's opt-in live when Gemini first misses its cache.
+        for (transcriber, _) in workers {
             do {
                 _ = try await transcriber.transcribe(folder: root)
                 XCTFail("An incompatible cache cannot repair a speaker split")
@@ -517,6 +523,8 @@ final class MeetingTracksTests: XCTestCase {
                     XCTAssertEqual(error as? TranscriptionError, .approvalRequired)
                 }
             }
+        }
+        for (transcriber, current) in workers {
             // Simulate a completed response and a later cache loss. The
             // previous opt-in must no longer authorize another upload.
             try JSONEncoder().encode([word("finished", "s1", 6)]).write(to: current)
@@ -529,8 +537,10 @@ final class MeetingTracksTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? MeetingFailure, .incompatibleWindows)
             }
-            try FileManager.default.removeItem(at: metaURL)
-            let room = try await transcriber.transcribe(folder: root)
+        }
+        try FileManager.default.removeItem(at: metaURL)
+        for client in clients {
+            let room = try await MeetingTranscriber(client: client).transcribe(folder: root)
             XCTAssertEqual(room.map(\.text), [client.provider == .gemini ? "v9" : "v8"])
         }
     }
@@ -552,13 +562,18 @@ final class MeetingTracksTests: XCTestCase {
         try JSONEncoder().encode([word("old", "s1", 6)]).write(to: old.appendingPathComponent("0.json"))
         let warning = MeetingFailure.replacementWarning(client.provider)
         let other = MeetingFailure.replacementWarning(client.provider == .gemini ? .assemblyAI : .gemini)
-        for status in [MeetingStatus.done, .failed("Offline"), .failed(other), .failed(warning)] {
+        for (status, queued) in [(MeetingStatus.done, false), (.failed("Offline"), true),
+                                 (.failed(other), false), (.failed(warning), true), (.failed(warning), false)] {
+            let manual = !queued && status == .failed(warning)
             meta.status = status
-            meta.waitsForService = status == .failed("Offline") ? .transcript : nil
+            meta.waitsForService = queued ? .transcript : nil
             try store.save(meta: meta)
             let notice = expectation(description: "Retry outcome")
             engine.onNotice = { text in
-                if status != .failed(warning) { XCTAssertEqual(text, warning) }
+                if manual {
+                    XCTAssertTrue(text.contains("add or approve"))
+                    XCTAssertTrue(text.contains(client.provider.displayName))
+                } else { XCTAssertEqual(text, warning) }
                 notice.fulfill()
             }
             if meta.waitsForService != nil { engine.transcribeWaiting() }
@@ -566,7 +581,9 @@ final class MeetingTracksTests: XCTestCase {
             let result = await XCTWaiter.fulfillment(of: [notice], timeout: 15)
             XCTAssertEqual(result, .completed)
             let saved = try XCTUnwrap(store.list().first)
-            if status == .failed(warning) {
+            if manual {
+                let reason = MeetingFailure.reason(for: MeetingFailure.noKey, step: .transcript, provider: client.provider)
+                XCTAssertEqual(saved.status, .failed(reason))
                 XCTAssertEqual(saved.waitsForService, .transcript) // still keyless
             } else {
                 XCTAssertEqual(saved.status, .failed(warning))
