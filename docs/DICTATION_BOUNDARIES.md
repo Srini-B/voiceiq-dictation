@@ -8,4 +8,6 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
+For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.
+
 Run `swift test --package-path VoiceIQCore --filter testContinuousSpeech` on a Mac. The fixtures compare synthetic transcript variants and inject writer results without sending audio or text to either provider. They test the text pipeline, not recognition at different speaking speeds.
