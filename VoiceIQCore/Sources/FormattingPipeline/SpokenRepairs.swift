@@ -19,7 +19,7 @@ enum SpokenRepairs {
         ["no", "wait"], ["wait", "no"], ["i", "mean"], ["i", "meant"], ["make", "that"], ["or", "rather"],
     ]
     private static let cueStarts: Set<String> = Set(cues.compactMap(\.first))
-    private static let weekdays: Set<String> = [
+    static let weekdays: Set<String> = [
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight",
         "yesterday",
     ]

@@ -128,7 +128,10 @@ enum DictationBoundaries {
         // just when comparing the words. Keep the writer's actual layout.
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
-        let corrected = SpokenRepairs.correcting(correcting(input))
+        // Follow Tidy's order: resolve correction cues before removing false starts.
+        let fluent = Hesitations.removing(from: correcting(input))
+        let resolved = SpokenRepairs.correcting(fluent)
+        let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let questions = SpokenRepairs.askingQuestions(corrected)
         // The remainder of this sentence can already supply its final mark.
@@ -145,7 +148,7 @@ enum DictationBoundaries {
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
         func hasRequest(_ tail: Substring) -> Bool {
             let clause = tail.prefix { !".!?\n".contains($0) }
-            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+(?!(?:can|could|may|might|should|would|will|must|to|not|they|we|you|i)\b)\w+\s+(?:call|send|tell|use|show|notify|give|let|please(?=\s+\w)|do|wait|ship|check)\b/#)
+            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+(?!(?:can|could|may|might|should|would|will|must|to|not|they|we|you|i|the|a|an|this|that|my|your|his|her|our|their|any|some)\b)\w+\s+(?:call|send|tell|use|show|notify|give|let|please(?=\s+\w)|do|wait|ship|check)\b/#)
         }
         for (old, new) in zip(corrected.matches(of: condition), output.matches(of: condition)) {
             let ledRequest = old.1 != nil && hasRequest(corrected[old.range.upperBound...])
@@ -160,7 +163,8 @@ enum DictationBoundaries {
         if source.count == answer.count && source.sorted() == answer.sorted() {
             // Question inversion moves an auxiliary, not the people involved.
             let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]
-            guard questions.contains("?"), source.filter({ !auxiliaries.contains($0) }) == answer.filter({ !auxiliaries.contains($0) }) else { return false }
+            guard questions.contains("?"), source.filter(auxiliaries.contains) == answer.filter(auxiliaries.contains),
+                  source.filter({ !auxiliaries.contains($0) }) == answer.filter({ !auxiliaries.contains($0) }) else { return false }
         }
         // Compare each operator against the words that survive on either
         // side. Spelling, grammar and time formatting elsewhere are free to
@@ -171,14 +175,17 @@ enum DictationBoundaries {
         let markers: Set<String> = ["no", "not", "never", "unless", "until", "if", "only", "without", "neither", "nor"]
         func scope(_ tokens: [String]) -> [String] {
             var previous = ""
+            var prior = ""
             var result: [String] = []
             var needsNext = false
             for (index, token) in tokens.enumerated() {
                 if markers.contains(token) || token.hasSuffix("n't") {
                     // “Can't” can expand to “cannot”, not to “will not”.
                     let auxiliary = index > 0 ? tokens[index - 1] : ""
-                    let modal = token == "not" && ["can", "will", "would", "could", "should", "must", "might", "may"].contains(auxiliary)
-                    result += [modal ? auxiliary : previous, token]
+                    if token == "not", ["can", "will", "would", "could", "should", "must", "might", "may", "do", "does", "did", "is", "are", "was", "were", "has", "have", "had"].contains(auxiliary) {
+                        result += [shared.contains(auxiliary) ? prior : previous, auxiliary]
+                    } else { result.append(previous) }
+                    result.append(token)
                     // The subject alone won't distinguish “if tests pass”
                     // from “if tests fail”. Compare the local outcome too.
                     if ["if", "until", "unless", "only"].contains(token) {
@@ -190,6 +197,7 @@ enum DictationBoundaries {
                     needsNext = true
                 } else if shared.contains(token) || (needsNext && actionForms[token] != nil) {
                     if needsNext { result.append(token); needsNext = false }
+                    prior = previous
                     previous = token
                 }
             }
@@ -197,7 +205,7 @@ enum DictationBoundaries {
         }
         let originalScope = scope(source)
         guard originalScope == scope(answer) else { return false }
-        if !originalScope.isEmpty || questions.contains("?") {
+        if !originalScope.isEmpty || questions.contains("?") || resolved != fluent {
             // Compare like amounts, not a time rewritten as digits elsewhere.
             let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent"]
             func amounts(_ tokens: [String]) -> [[String]] {
@@ -215,8 +223,13 @@ enum DictationBoundaries {
             if amounts(source) != amounts(answer) { return false }
         }
         if corrected != input {
-            let days: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+            let days = SpokenRepairs.weekdays
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
+            if resolved != fluent {
+                let numbers = source.filter { $0.first?.isNumber == true }
+                if words(fluent).filter({ $0.first?.isNumber == true }) != numbers,
+                   answer.filter({ $0.first?.isNumber == true }) != numbers { return false }
+            }
         }
         // A completion report is not a transcription of an imperative.
         if let first = source.first, actionForms[first] == first || ["ignore", "answer", "please"].contains(first),

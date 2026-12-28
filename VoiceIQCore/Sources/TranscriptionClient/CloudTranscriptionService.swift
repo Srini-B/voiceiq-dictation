@@ -237,7 +237,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
-            if checkSpeech, style != .asSpoken, !raw.hasSuffix("?"), result.cleanedTranscript.hasSuffix("?"), questionContinues {
+            if checkSpeech, style != .asSpoken, !raw.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
+               result.cleanedTranscript.hasSuffix("?"), questionContinues {
                 result.cleanedTranscript.removeLast()
             }
             result.notice = notice
