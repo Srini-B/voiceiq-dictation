@@ -34,24 +34,29 @@ struct MeetingPromptContent: View {
     }
 }
 
-/// The recorded call ended: a countdown to stopping, with Stop now and Keep
-/// recording. FluidVoice asks the same way (altic-dev/FluidVoice).
+/// Ask first when audio stops. Only show a countdown once one is armed.
 struct MeetingEndingContent: View {
-    let until: Date
+    let until: Date?
 
     var body: some View {
         HStack(spacing: VoiceIQUI.Spacing.s) {
             Image(systemName: "phone.down.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(VoiceIQUI.Colors.error)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text("Meeting ended · Stopping in \(max(0, Int(until.timeIntervalSince(context.date).rounded(.up))))s")
-                    .font(VoiceIQUI.TypeScale.label())
-                    .foregroundStyle(VoiceIQUI.Colors.onSurface)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+            Group {
+                if let until {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        Text("Meeting ended · Stopping in \(max(0, Int(until.timeIntervalSince(context.date).rounded(.up))))s")
+                    }
+                } else {
+                    Text("Did the meeting end?")
+                }
             }
+            .font(VoiceIQUI.TypeScale.label())
+            .foregroundStyle(VoiceIQUI.Colors.onSurface)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             PillChip(title: "Stop now", role: .destructive) {
                 NotificationCenter.default.post(name: .pillMeetingStopTapped, object: nil)
             }

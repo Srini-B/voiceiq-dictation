@@ -359,6 +359,7 @@ struct PillView: View {
         case .meetingPrompt(let name): return "Meeting detected in \(name)"
         case let .meetingRecording(_, pausedAt, micMute, low):
             return (pausedAt == nil ? "Recording meeting" : "Meeting paused") + (micMute.statusText.map { ", \($0)" } ?? "") + (low ? ", low disk space, recording may stop" : "")
+        case .meetingEnding(nil): return "Did the meeting end? Still recording."
         case .meetingEnding: return "Meeting ended — stopping the recording soon"
         case .meetingNotes: return "Making meeting notes"
         }

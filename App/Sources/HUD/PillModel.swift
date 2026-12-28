@@ -18,8 +18,8 @@ enum PillState: Equatable {
     case meetingPrompt(String)
     /// A meeting is recording: live waveform and mute scope, and on hover timer, mute, Discard, Stop.
     case meetingRecording(since: Date, pausedAt: Date?, micMute: RecordingMic, lowDiskSpace: Bool)
-    /// The recorded call ended; the meeting stops at `until` unless kept.
-    case meetingEnding(until: Date)
+    /// With no deadline, ask whether to stop without counting down.
+    case meetingEnding(until: Date?)
     /// A stopped meeting's notes are being made; ends in the success check.
     case meetingNotes
 }

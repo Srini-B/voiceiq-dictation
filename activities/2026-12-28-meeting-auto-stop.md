@@ -28,9 +28,23 @@ Local only during the 0.30.0 hold. Revert the change to restore the old watcher.
 
 ## Leave with the app still running
 
-Keep the slower path. The local detector sees app-wide audio, not a leave
-event. A window disappearing from the visible list can mean a Space change,
+Offer a quick stop and keep the slower automatic path. The local detector
+sees app-wide audio, not a leave event. A window disappearing can mean a Space change,
 and a call window or audio helper can be replaced. Neither proves a hang-up.
+
+The watcher checks [Core Audio process I/O](https://developer.apple.com/documentation/coreaudio/audiohardwareprocess)
+after input and output stop. An idle client or no remaining clients can
+trigger the question after a live sample. This does not require a foreground
+window or a process exit. A failed process list, PID or aggregate running
+read gives no end evidence. Apple exposes no meeting ID in that interface.
+
+The extra 100 I/O-stop simulations (50 offsets × two quiet histories) asked
+at 5–9.9 s. Without a click, every stop time matched the old deadline.
+Seven isolated regression tests plus three scratch simulations passed.
+Making I/O loss stop automatically at 15 s failed the deadline test. Live
+playback across multiple helpers, mute and helper replacement never asked.
+Still pending: recheck the recording binding after the calendar merge, and
+capture the question and countdown in the signed Mac build for the PR.
 
 In isolated Swift simulations for Zoom, Teams and Chrome/Meet, output-only
 mute lasted 120 s without stopping. With the app still running, no matching

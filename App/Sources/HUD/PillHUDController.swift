@@ -117,7 +117,9 @@ final class PillHUDController {
         case .notice(let message), .error(let message): text = message
         case .meetingPrompt(let name) where !dictationMicIsOpen:
             text = "Record this meeting? \(name). Nothing is recording yet."
-        case .meetingEnding(let until) where !dictationMicIsOpen:
+        case .meetingEnding(nil) where !dictationMicIsOpen:
+            text = "Did the meeting end? Still recording. Choose Stop now or Keep recording."
+        case .meetingEnding(let until?) where !dictationMicIsOpen:
             let seconds = max(1, Int(until.timeIntervalSinceNow.rounded()))
             text = "Meeting ended. The recording stops in \(seconds) seconds unless you keep recording."
         default: return
@@ -301,7 +303,7 @@ private struct PillRootView: View {
     @State private var warning: (source: Source, text: String)?
 
     private enum Source: Equatable {
-        case dictation, ending(Date)
+        case dictation, ending(Date?)
     }
 
     private var source: Source? {

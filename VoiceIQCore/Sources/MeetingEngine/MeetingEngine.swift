@@ -35,7 +35,7 @@ import VoiceIQSpeech
         #if os(macOS)
         endState.resetCountdown()
         #endif
-        if paused { endingAt = nil }
+        if paused { endingAt = nil; asksToStop = false }
         pausedAt = paused ? date : nil
     }
     /// Meetings whose transcript and notes are being made in the background,
@@ -75,6 +75,8 @@ import VoiceIQSpeech
     /// Set while a recorded call has ended and the recording counts down to
     /// stopping; nil otherwise. The pill shows Stop now and Keep recording.
     @Published public private(set) var endingAt: Date?
+    /// An early question only. Ignoring it doesn't start a countdown.
+    @Published public private(set) var asksToStop = false
     /// Whether to read speaker name tags off the screen while recording.
     #if os(macOS)
     private var screenNames: ScreenNameSampler?
@@ -135,7 +137,8 @@ import VoiceIQSpeech
     private func watchForCallEnd(_ source: CallSource, mic: MicTap, system: SystemAudioTap) -> Task<Void, Never> {
         Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(self?.endingAt == nil ? 5 : 1))
+                let prompting = self?.endingAt != nil || self?.asksToStop == true
+                try? await Task.sleep(for: .seconds(prompting ? 1 : 5))
                 guard let self, !Task.isCancelled else { return }
                 if isPaused { continue }
                 let start = timerStart
@@ -150,6 +153,7 @@ import VoiceIQSpeech
                     stopRecording()
                     return
                 }
+                if asksToStop != endState.asksToStop { asksToStop = endState.asksToStop }
                 if endingAt != endState.deadline {
                     endingAt = endState.deadline
                     if let endingAt {
@@ -161,9 +165,10 @@ import VoiceIQSpeech
     }
     #endif
 
-    /// The countdown's Keep recording.
+    /// Keep recording applies to the early question and the countdown.
     public func keepRecordingAfterCallEnd() {
-        guard endingAt != nil else { return }
+        guard endingAt != nil || asksToStop else { return }
+        asksToStop = false
         endingAt = nil
         #if os(macOS)
         endState.keepRecording()
@@ -435,6 +440,7 @@ import VoiceIQSpeech
         endWatch?.cancel(); endWatch = nil
         micMute = .live
         #endif
+        asksToStop = false
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
@@ -484,6 +490,7 @@ import VoiceIQSpeech
         micMute = .live
         _ = screenNames?.stop(); screenNames = nil
         #endif
+        asksToStop = false
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
