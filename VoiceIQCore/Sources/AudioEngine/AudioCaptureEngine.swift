@@ -564,23 +564,20 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
                 self.onEngineDied?("Mic kept reconnecting")
                 return
             }
-            let seam = Double(frames) / self.targetFormat.sampleRate
             let newDefault = AudioDeviceQuery.defaultInputDevice()
             let changedDevice = newDefault != self.sessionDevice
             if changedDevice {
-                // Mic switched mid-recording (AirPods connected/died): mark the seam,
-                // continue on the new default, keep appending to the same CAF.
                 self.sessionDevice = newDefault
-                self.stateLock.lock()
-                self.gapMarkers.append(seam)
-                self.stateLock.unlock()
-                Log.audio.warning("AudioCaptureEngine: input device changed at \(seam, format: .fixed(precision: 2))s — continuing on new default")
             } else {
                 Log.audio.info("AudioCaptureEngine: config change on same device — rebuilding")
             }
             do {
-                guard try self.buildAndStartEngine(reason: "config-change") else { return }
-                if changedDevice { self.onDeviceChange?("Mic changed — kept recording") }
+                guard try self.buildAndStartEngine(reason: "config-change"), changedDevice else { return }
+                // Only a successful switch joins two devices in the same CAF.
+                let seam = Double(frames) / self.targetFormat.sampleRate
+                self.withStateLock { self.gapMarkers.append(seam) }
+                Log.audio.warning("AudioCaptureEngine: input device changed at \(seam, format: .fixed(precision: 2))s — continuing on new default")
+                self.onDeviceChange?("Mic changed — kept recording")
             } catch {
                 guard self.canStartGraph else { return }
                 Log.audio.error("AudioCaptureEngine: rebuild failed: \(error)")

@@ -52,13 +52,18 @@ final class MeetingInputMuteTests: XCTestCase {
                          failure: MeetingWriteFailure {}, source: nil) { _ in }
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
         let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        tap.excludeDictation(true, at: 7)
+        input.frameLength = 0
+        XCTAssertNil(tap.accept(input, at: nil))
+        XCTAssertNil(tap.clock.snapshot.origin, "an empty callback must not start the meeting clock")
+
         input.frameLength = 480
         let channels = try XCTUnwrap(input.floatChannelData)
         for i in 0..<2 { channels[i].update(repeating: Float(i + 1) / 4, count: 480) }
-        tap.excludeDictation(true, at: 7)
         tap.excludeDictation(false, at: 8 + 93.25 / 48_000)
         tap.excludeDictation(true, at: 8 + 378.75 / 48_000)
         let accepted = try XCTUnwrap(tap.accept(input, at: 8))
+        XCTAssertEqual(tap.clock.snapshot.origin, 8)
         XCTAssertEqual(accepted.audio.frameLength, 480)
         let masked = try XCTUnwrap(accepted.audio.floatChannelData)
         for channel in 0..<2 {

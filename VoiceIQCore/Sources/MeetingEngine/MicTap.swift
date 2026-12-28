@@ -116,8 +116,9 @@ public final class MicTap: @unchecked Sendable {
     }
 
     private func silentFrames(in buffer: AVAudioPCMBuffer, at start: Double?) -> [Range<Int>] {
-        let state = mute.withLock { $0 }
         let count = Int(buffer.frameLength)
+        guard count > 0 else { return [] }
+        let state = mute.withLock { $0 }
         if state.local || state.pending { return [0..<count] }
         guard let start, start.isFinite else { return state.untimed ? [0..<count] : [] }
         let rate = buffer.format.sampleRate
@@ -333,7 +334,7 @@ public final class MicTap: @unchecked Sendable {
     }
 
     func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?, start: Double?)? {
-        guard !failure.occurred,
+        guard input.frameLength > 0, !failure.occurred,
               let chunk = track.accept(input, at: start, clock: clock.captureStarted(at: start), written: frames) else { return nil }
         let audio = chunk.audio
         let time = start.map { $0 + Double(input.frameLength - audio.frameLength) / audio.format.sampleRate }
