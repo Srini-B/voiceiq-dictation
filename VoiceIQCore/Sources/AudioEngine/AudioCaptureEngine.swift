@@ -131,7 +131,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             return
         }
         do {
-            try buildEngine(reason: "prewarm", start: false)
+            _ = try buildEngine(reason: "prewarm", start: false)
             // The input changed to a headset while the graph was built.
             if AudioDeviceQuery.transportDescription().hasPrefix("bluetooth") {
                 tearDownEngine()
@@ -158,6 +158,9 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             Log.audio.info("capture start: \(ms, format: .fixed(precision: 1))ms on \(AudioInputDevices.currentDefaultName() ?? "unknown", privacy: .public)")
         }
         stateLock.lock()
+        // A deferred start can arrive after Stop. It must not reset the
+        // previous recording's measurements while the tail is draining.
+        guard inputCutoff == nil else { stateLock.unlock(); return }
         framesWritten = 0
         stopped = false
         gapMarkers = []
@@ -171,9 +174,6 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         noBufferRebuilds = 0
         let generation = startGeneration
         stateLock.unlock()
-        // A deferred start can arrive after Stop. Only teardown retires the
-        // cutoff, never start(), even when this engine was used before.
-        guard canStartGraph else { return }
         queue.sync {
             levelWindow = RMSWindow()
             writtenWindow = RMSWindow()
@@ -208,7 +208,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             }
         }
         isPrewarmed = false
-        try buildAndStartEngine(reason: "start")
+        guard try buildAndStartEngine(reason: "start") else { return }
         armFirstBufferWatchdog(generation: generation)
     }
 
@@ -372,10 +372,11 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         Log.audio.error("no audio \(waited, format: .fixed(precision: 1))s after start on \(AudioInputDevices.currentDefaultName() ?? "unknown", privacy: .public) [\(AudioDeviceQuery.transportDescription(), privacy: .public)] — rebuilding the capture graph")
         do {
             sessionDevice = AudioDeviceQuery.defaultInputDevice()
-            try buildAndStartEngine(reason: "no-buffers")
+            guard try buildAndStartEngine(reason: "no-buffers") else { return }
             onDeviceChange?("Mic restarted — say that again")
             armFirstBufferWatchdog(generation: generation)
         } catch {
+            guard canStartGraph else { return }
             Log.audio.error("AudioCaptureEngine: rebuild after no audio failed: \(error)")
             onEngineDied?(Self.noAudioMessage)
         }
@@ -394,6 +395,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // hardware startup: a Stop during that call must still cut off input.
         guard canStartGraph else { return false }
         try engine.start()
+        guard canStartGraph else { return false }
         guard transport.hasPrefix("bluetooth") else { return true }
         queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
             guard let self else { return }
@@ -403,18 +405,18 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         return true
     }
 
-    private func buildAndStartEngine(reason: String) throws {
-        guard canStartGraph else { return }
+    private func buildAndStartEngine(reason: String) throws -> Bool {
+        guard canStartGraph else { return false }
         do {
-            try buildEngine(reason: reason, start: true)
+            return try buildEngine(reason: reason, start: true)
         } catch CaptureError.deviceChanging(let detail) {
             // The default input moved while the graph was being built. It
             // settles within a few hundred milliseconds; one more try, on
             // whatever the default is now.
             Log.audio.warning("AudioCaptureEngine: input changed while building (\(detail, privacy: .public)) — retrying once")
             Thread.sleep(forTimeInterval: 0.25)
-            guard canStartGraph else { return }
-            try buildEngine(reason: reason + "-retry", start: true)
+            guard canStartGraph else { return false }
+            return try buildEngine(reason: reason + "-retry", start: true)
         }
     }
 
@@ -433,7 +435,8 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         }
     }
 
-    private func buildEngine(reason: String, start shouldStart: Bool) throws {
+    /// True only if this graph started, never for prewarm or a cutoff.
+    private func buildEngine(reason: String, start shouldStart: Bool) throws -> Bool {
         let t0 = DispatchTime.now()
         func ms(_ from: DispatchTime) -> Double {
             Double(DispatchTime.now().uptimeNanoseconds - from.uptimeNanoseconds) / 1_000_000
@@ -476,7 +479,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         try Self.catchingException("prepare") { engine.prepare() }
         guard shouldStart else {
             Log.audio.info("AudioCaptureEngine: graph prepared in \(ms(t0), format: .fixed(precision: 1))ms (\(reason, privacy: .public), not started)")
-            return
+            return false
         }
         var started = false
         var startError: Error?
@@ -484,10 +487,11 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             do { started = try self.startGraph(engine) } catch { startError = error }
         }
         if let startError { throw CaptureError.engineStart(String(describing: startError)) }
-        guard started else { return }
+        guard started else { return false }
 
         observeConfigurationChanges(of: engine)
         Log.audio.info("AudioCaptureEngine: engine running (\(reason, privacy: .public); hw=\(Int(hwFormat.sampleRate))Hz/\(hwFormat.channelCount)ch, device=\(self.sessionDevice.map(String.init) ?? "default", privacy: .public))")
+        return true
     }
 
     /// Observe THIS engine only. Rebuilding creates a new engine which posts its
@@ -562,21 +566,23 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             }
             let seam = Double(frames) / self.targetFormat.sampleRate
             let newDefault = AudioDeviceQuery.defaultInputDevice()
-            if newDefault != self.sessionDevice {
+            let changedDevice = newDefault != self.sessionDevice
+            if changedDevice {
                 // Mic switched mid-recording (AirPods connected/died): mark the seam,
                 // continue on the new default, keep appending to the same CAF.
                 self.sessionDevice = newDefault
                 self.stateLock.lock()
                 self.gapMarkers.append(seam)
                 self.stateLock.unlock()
-                self.onDeviceChange?("Mic changed — kept recording")
                 Log.audio.warning("AudioCaptureEngine: input device changed at \(seam, format: .fixed(precision: 2))s — continuing on new default")
             } else {
                 Log.audio.info("AudioCaptureEngine: config change on same device — rebuilding")
             }
             do {
-                try self.buildAndStartEngine(reason: "config-change")
+                guard try self.buildAndStartEngine(reason: "config-change") else { return }
+                if changedDevice { self.onDeviceChange?("Mic changed — kept recording") }
             } catch {
+                guard self.canStartGraph else { return }
                 Log.audio.error("AudioCaptureEngine: rebuild failed: \(error)")
                 self.onEngineDied?("Mic disconnected")
             }

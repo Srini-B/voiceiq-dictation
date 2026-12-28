@@ -484,7 +484,10 @@ measured on a live call.
 **Leave dictation out of meeting recordings** is off by default in Settings ›
 Dictation, below **Offer to record calls**. Turn it on before dictating.
 VoiceiQ records silence on your meeting mic track while it captures dictation,
-including a dictation you cancel. The call audio keeps recording in sync.
+including a dictation you cancel. With timestamped mic audio, the meeting
+keeps speech from Stop or Cancel onward, even while VoiceiQ checks the text field.
+If the mic gives no time for a buffer, VoiceiQ keeps it silent until the recorder
+finishes draining. The call audio keeps recording in sync.
 This does not mute you on the call. A mic you muted by hand stays muted.
 
 **Mute my mic.** While a meeting records, the Meetings window shows **Mute
