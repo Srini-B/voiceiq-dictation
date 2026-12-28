@@ -112,7 +112,23 @@ public enum TranscriptionError: Error, Equatable, Sendable {
 public final class FocusedFieldCapture: @unchecked Sendable, Equatable {
     #if os(macOS)
     /// Focus may follow the cursor while recording, never while writing.
-    @MainActor var stoppedIn: (element: AXUIElement, reading: PasteCheck.Reading?)?
+    private var stopTarget: (element: AXUIElement, reading: PasteCheck.Reading?)?
+    var stoppedIn: (element: AXUIElement, reading: PasteCheck.Reading?)? {
+        get { lock.withLock { stopTarget } }
+        set { lock.withLock { stopTarget = newValue } }
+    }
+
+    func pin(pid: pid_t, since stop: Date) {
+        guard let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) else { return }
+        // Apply the system focus query's half-second budget to the whole
+        // lookup. A late reply can see a new field or selection even when
+        // the host changed it without a click or keystroke.
+        let deadline = stop.addingTimeInterval(0.5)
+        guard Date() < deadline else { return }
+        let reading = PasteCheck.reading(of: field)
+        guard Date() < deadline, !PasteCheck.userActed(since: stop) else { return }
+        stoppedIn = (field, reading)
+    }
     #endif
     private let lock = NSLock()
     private var captured: AnyObject?

@@ -154,8 +154,7 @@ public final class DictationCoordinator: ObservableObject {
     /// The stop's result, and the error of a start it waited for.
     private var pendingStop: CaptureStop?
     #if os(macOS)
-    /// Meeting exclusion uses the input's host clock, not the end of teardown.
-    var onInputBoundary: ((_ active: Bool, _ uptimeNanoseconds: UInt64) -> Void)?
+    let inputBoundary = DictationInputBoundary()
     #endif
     private var screenContextCollector: ScreenContextCollector?
     /// How loud the room is, measured for every dictation.
@@ -214,6 +213,44 @@ public final class DictationCoordinator: ObservableObject {
 
     // MARK: - Hotkey entry point
 
+    #if os(macOS)
+    public func hotkeyPresses(from engine: EventTapEngine) -> AsyncStream<DictationHotkey> {
+        inputBoundary.presses(from: engine)
+    }
+
+    public func isPendingBegin(_ press: DictationHotkey) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.pendingBegin == id
+    }
+
+    /// The app can refuse a press before the coordinator sees it, for
+    /// example while the screen is locked or the mic is unavailable.
+    @discardableResult
+    public func refuseHotkey(_ press: DictationHotkey, resetGrammar: Bool = true) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.refuse(id, resetGrammar: resetGrammar)
+    }
+
+    public func resetHotkeyUnlessPending() {
+        inputBoundary.resetUnlessPending()
+    }
+
+    @discardableResult
+    public func handle(_ press: DictationHotkey) -> Bool {
+        guard let id = press.sessionID else { return false }
+        if press.intent == .begin {
+            guard isPendingBegin(press) else { return false }
+            let accepted = beginSession(keyID: id)
+            if !accepted { refuseHotkey(press) }
+            return accepted
+        }
+        // The pill or a voice stop may have got there first. Never apply an
+        // old key to the recording that replaced it while the stream waited.
+        guard !press.asksToCancel, id == session?.id else { return false }
+        return handle(press.intent)
+    }
+    #endif
+
     /// Returns whether the intent was ACCEPTED — a refused .begin (secure field,
     /// session already active) must reach the hotkey grammar, or the next press
     /// of the key would read as a stop.
@@ -260,21 +297,31 @@ public final class DictationCoordinator: ObservableObject {
     // MARK: - Session lifecycle
 
     @discardableResult
-    private func beginSession() -> Bool {
-        // The previous field can still be checking the write. Its insert
-        // ticket stays with the job, not with the microphone.
-        if state == .transcribing || state == .inserting { detachInFlightSession() }
-        guard state == .idle || state.isTerminal else {
+    private func beginSession(keyID: UUID? = nil) -> Bool {
+        let overlaps = state == .transcribing || state == .inserting
+        guard state == .idle || state.isTerminal || overlaps else {
             Log.session.info("begin ignored: session already active (\(String(describing: self.state), privacy: .public))")
             return false
         }
         // F18: never record a password. Only the focused field says so; the
         // system-wide secure-input flag doesn't block dictation (`PasswordField`).
         if passwordFieldFocused() {
+            #if os(macOS)
+            // A slow Accessibility check can span Stop and another begin.
+            if let keyID, !inputBoundary.refuse(keyID) { return false }
+            #endif
             coachingHint = "Can't dictate into a password field"
             Log.session.info("begin refused: a password field is focused")
             return false
         }
+        let id = keyID ?? UUID()
+        let startedAt = now()
+        #if os(macOS)
+        guard inputBoundary.begin(id: id, fromKey: keyID != nil, at: startedAt) else { return false }
+        #endif
+        // Only an accepted recording takes the foreground away from a job
+        // still transcribing or checking the write in the previous field.
+        if overlaps { detachInFlightSession() }
         state = .idle
         coachingHint = nil
         insertedNotice = nil
@@ -284,8 +331,6 @@ public final class DictationCoordinator: ObservableObject {
         firstAudioWhileWarming = false
         apply(.hotkeyBegin)
 
-        let id = UUID()
-        let startedAt = now()
         do {
             let folder = try FileLayout.makeSessionFolder(id: id, now: startedAt)
             var meta = SessionMeta(id: id, startedAt: startedAt, status: .recording)
@@ -305,6 +350,9 @@ public final class DictationCoordinator: ObservableObject {
 
             let capture = audioFactory()
             self.capture = capture
+            #if os(macOS)
+            if draining[ObjectIdentifier(capture)] == nil { _ = inputBoundary.attach(capture, context: context) }
+            #endif
             capturesInFlight += 1
             // Prewarm-on-keydown: engine starts before grammar classification so
             // t=0 audio is never lost (VoiceInk #687 is the canonical race).
@@ -357,6 +405,10 @@ public final class DictationCoordinator: ObservableObject {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
         }
+        #if os(macOS)
+        // A reused recorder is ours only now. Stop may already be queued.
+        guard let context = session?.context, inputBoundary.attach(capture, context: context) else { return }
+        #endif
         // Never replace callbacks on a draining engine. Even after it stops,
         // its last callback may still be queued for the main actor.
         capture.onRMS = { [weak self] rms in
@@ -551,7 +603,6 @@ public final class DictationCoordinator: ObservableObject {
             updateMeta { $0.voiceStop = stop }
         }
         transcription.warmUpWriter()
-        finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
         screenContextCollector?.stop()
         screenContextCollector = nil
@@ -566,15 +617,20 @@ public final class DictationCoordinator: ObservableObject {
         toneReady = false
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
-        let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
+        let heldFor = (finalizeRequestedAt ?? now()).timeIntervalSince(session?.startedAt ?? now())
         #if os(macOS)
-        if let context = session?.context, let target = context.focusedField, let pid = context.targetPID,
-           let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) {
-            target.stoppedIn = (field, PasteCheck.reading(of: field))
+        // The key already requested the field. Even an empty answer is
+        // final: asking again here could pick up a later field instead.
+        let fieldRead = inputBoundary.fieldRead
+        if fieldRead == nil, let context = session?.context, let pid = context.targetPID, let end = finalizeRequestedAt {
+            context.focusedField?.pin(pid: pid, since: end)
         }
         #endif
         Task { @MainActor [weak self] in
             let (result, startError) = await stop.value
+            #if os(macOS)
+            await fieldRead?.value
+            #endif
             // A cancel while the engine was stopping took the result over.
             guard let self, self.pendingStop == stop else { return }
             self.pendingStop = nil
@@ -1086,15 +1142,17 @@ public final class DictationCoordinator: ObservableObject {
         // Stop, Cancel and startup failure (including timeout) end input
         // before any observer, writer warm-up or field lookup can block.
         #if os(macOS)
-        if next == .warming { onInputBoundary?(true, DispatchTime.now().uptimeNanoseconds) }
-        #endif
+        if next == .finalizing || next == .transcribing || next.isTerminal {
+            let pressedAt = inputBoundary.transition(to: next, drained: capturesInFlight == 0)
+            if next == .finalizing { finalizeRequestedAt = pressedAt ?? now() }
+        }
+        #else
         if next == .finalizing || next.isTerminal {
             let end = DispatchTime.now().uptimeNanoseconds
             if let capture, draining[ObjectIdentifier(capture)] == nil { capture.endInput(at: end) }
-            #if os(macOS)
-            if capture != nil || state == .warming { onInputBoundary?(false, end) }
-            #endif
+            if next == .finalizing { finalizeRequestedAt = now() }
         }
+        #endif
         state = next
         Log.session.info("state → \(String(describing: next), privacy: .public)")
         return true

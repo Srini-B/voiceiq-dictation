@@ -576,17 +576,18 @@ final class DraftInsertTests: XCTestCase {
         let field = AXUIElementCreateApplication(42)
         let other = AXUIElementCreateApplication(73)
         var context = DictationContext(targetPID: 42)
-        XCTAssertTrue(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        XCTAssertNil(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false))
         context.recordingEndedAt = Date()
-        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false), .targetChanged)
         let capture = FocusedFieldCapture()
         context.focusedField = capture
-        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false), .targetChanged)
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 73, context: context, isDraft: false), .focusElsewhere)
         // A control can be identified even if the host exposes no text.
         capture.stoppedIn = (field, nil)
-        XCTAssertTrue(AXInserter.acceptsFocus(field, pid: 42, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(field, pid: 73, context: context, isDraft: true))
+        XCTAssertNil(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 73, context: context, isDraft: true), .focusElsewhere)
     }
 
     func testWrittenTextFollowsFocusWithinTheStartingAppButDraftsStayPut() {
@@ -596,11 +597,11 @@ final class DraftInsertTests: XCTestCase {
         capture.set(start, surroundingText: nil)
         let context = DictationContext(targetPID: 42, focusedField: capture)
 
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 73, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: nil, context: context, isDraft: false))
-        XCTAssertTrue(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: true))
-        XCTAssertTrue(AXInserter.acceptsFocus(start, pid: 42, context: context, isDraft: true))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 73, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: nil, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertNil(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: true), .focusElsewhere)
+        XCTAssertNil(AXInserter.focusRefusal(start, pid: 42, context: context, isDraft: true))
     }
 
     /// A draft whose app is no longer in front goes nowhere, and leaves the

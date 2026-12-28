@@ -34,7 +34,6 @@ final class DictationController {
     private var cancellables: Set<AnyCancellable> = []
 
     private var sessionStartedAt: Date?
-    private var cancelConfirmation = CancelConfirmation()
     private var elapsedTimer: Timer?
     private var slowTimer: Timer?
     private var dismissTask: Task<Void, Never>?
@@ -121,13 +120,10 @@ final class DictationController {
     func start() {
         applyHotkeySettings()
         registerGlobalShortcuts()
-        coordinator.onVoiceStop = engine.resetGrammar
+        coordinator.onVoiceStop = { [weak coordinator] in coordinator?.resetHotkeyUnlessPending() }
         // Intents flow through one AsyncStream consumed sequentially — independent
         // Task hops have no ordering guarantee under load (audit L35).
-        let (intentStream, continuation) = AsyncStream.makeStream(of: (HotkeyIntent, Bool).self)
-        engine.onIntent = { intent, fromModifier in
-            continuation.yield((intent, fromModifier))
-        }
+        let intentStream = coordinator.hotkeyPresses(from: engine)
         // Return often sends and clears the field (chat, email), so an edit
         // made just before it is read now rather than after the settle wait.
         engine.onReturnKeyDown = { [learner] in
@@ -135,18 +131,18 @@ final class DictationController {
             learner.captureBeforeReturn(frontmostPID: pid)
         }
         Task { @MainActor [weak self] in
-            for await (intent, fromModifier) in intentStream {
+            for await press in intentStream {
                 guard let self else { break }
+                let intent = press.intent
+                if intent == .begin, !self.coordinator.isPendingBegin(press) { continue }
                 if intent == .begin || intent == .cancel { self.fixTypedTextTask?.cancel() }
                 // The event tap still sees the key at the lock screen; a
                 // dictation there would record the room behind a locked Mac
                 // (FluidVoice ignores it too, altic-dev/FluidVoice).
                 if intent == .begin, Self.screenIsLocked {
-                    self.engine.resetGrammar()
+                    self.coordinator.refuseHotkey(press)
                     continue
                 }
-                // While a dictation records (hands-free from the pill), the press
-                // is its stop: the refused-begin path below finalizes it.
                 // A warming session counts too: it is already the pill's.
                 var capturing = self.coordinator.state == .warming
                 if case .recording = self.coordinator.state { capturing = true }
@@ -179,14 +175,14 @@ final class DictationController {
                     }
                 }
                 if intent == .begin, !capturing, let notice = Self.microphoneBlocker {
-                    if fromModifier {
+                    guard self.coordinator.refuseHotkey(press, resetGrammar: !press.fromModifier) else { continue }
+                    if press.fromModifier {
                         // .begin comes at modifier-down, before the grammar can
                         // tell a dictation press from ⌥-letter: no recording now,
                         // and the notice and Settings wait for the chord check.
                         self.deferMicrophoneRefusal(notice)
                     } else {
                         // A combo or the middle button is a whole tap: no chord.
-                        self.engine.resetGrammar()
                         self.reportMicrophoneOff(notice)
                     }
                     continue
@@ -195,22 +191,11 @@ final class DictationController {
                 // click, and the notice would cover it. The grammar has gone idle,
                 // so the second ⌘Esc arrives as an external-session cancel and
                 // the dictation key still stops and inserts.
-                if intent == .cancel, case .recording = self.coordinator.state,
-                   !self.cancelConfirmation.cancels(recordingSince: self.sessionStartedAt, now: Date()) {
+                if press.asksToCancel, capturing {
                     self.showNotice("Press ⌘Esc again to cancel", for: CancelConfirmation.window, sound: nil)
                     continue
                 }
-                let accepted = self.coordinator.handle(intent)
-                if !accepted, intent == .begin {
-                    // Refused begin: the grammar armed a phantom session, so
-                    // snap it back or the next press would read as a stop. When
-                    // the refusal is a session the pill started (dot click, menu
-                    // item), the press is that session's stop.
-                    self.engine.resetGrammar()
-                    if case .recording = self.coordinator.state {
-                        self.coordinator.handle(.finalize)
-                    }
-                }
+                self.coordinator.handle(press)
             }
         }
 
@@ -675,7 +660,7 @@ final class DictationController {
 
     /// UI-initiated hands-free session (idle-dot click, menu item). The hotkey
     /// grammar stays idle for these; the pill's stop button ends them, and so
-    /// does a press of the dictation key (its refused begin becomes the stop).
+    /// does a press of the dictation key (the tap recognizes the open input).
     func startHandsFree() {
         fixTypedTextTask?.cancel()
         // No session without a visible pill and a working stop path: before the
@@ -703,7 +688,7 @@ final class DictationController {
         // as a stop.
         if pendingMicrophoneRefusal != nil {
             dropMicrophoneRefusal()
-            engine.resetGrammar()
+            coordinator.resetHotkeyUnlessPending()
         }
         coordinator.handle(.begin)
         coordinator.handle(.lockIn)
@@ -1003,11 +988,11 @@ final class DictationController {
         }
         // A session the key started can end elsewhere (the pill's stop or
         // cancel). Without this the grammar still thinks it is recording and
-        // swallows the next press as a stop. Not while a refused press waits
-        // out its chord check: that grammar session is the press's, and a
-        // reset would hide a following ⌥-letter from the check.
-        if state.isTerminal, pendingMicrophoneRefusal == nil {
-            engine.resetGrammar()
+        // swallows the next press as a stop. Don't reset a newer session
+        // that started before this callback, or hide a following ⌥-letter
+        // from a refused modifier's chord check.
+        if state.isTerminal, coordinator.state.isTerminal, pendingMicrophoneRefusal == nil {
+            coordinator.resetHotkeyUnlessPending()
         }
         dismissTask?.cancel()
         switch state {
@@ -1353,7 +1338,7 @@ final class DictationController {
     /// The press was meant: close its grammar session and say why nothing records.
     private func commitMicrophoneRefusal(_ notice: String) {
         dropMicrophoneRefusal()
-        engine.resetGrammar()
+        coordinator.resetHotkeyUnlessPending()
         reportMicrophoneOff(notice)
     }
 
