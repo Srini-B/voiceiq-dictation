@@ -54,6 +54,7 @@ final class CloudDictationTests: XCTestCase {
             ("Wait. If it fails, call me.", "Wait if it fails. Call me.", "Wait. If it fails, call me."),
             ("Ask Jo to call Ann.", "Ask Ann to call Jo.", "Ask Jo to call Ann."),
             ("Call me unless it fails.", "Call me if it fails.", "Call me unless it fails."),
+            ("Call me if the tests pass.", "Call me if the tests fail.", "Call me if the tests pass."),
             ("Do not call Ann. Call Jo.", "Call Ann. Do not call Jo.", "Do not call Ann. Call Jo."),
             ("Send it now.", "Do not send it now.", "Send it now."),
             ("Do not pay fifty dollars.", "Do not pay $15.", "Do not pay fifty dollars."),
@@ -129,6 +130,9 @@ final class CloudDictationTests: XCTestCase {
             ("Call Friday no make that Monday do not email.", "Call Monday. Do not email."),
             ("Call Friday, no, make that Monday. Do not email.", "Call Monday. Do not email."),
             ("Call Friday no make that Monday morning, don't email.", "Call Monday morning. Don't email."),
+            ("Do not send it. Actually, no, send it.", "Send it."),
+            ("Send the file actually no do not send the file.", "Do not send the file."),
+            ("Do not send it. Actually, no, call me.", "Do not send it. Actually, no, call me."),
             ("Can you check if the job is ready", "Can you check if the job is ready?")
         ] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")

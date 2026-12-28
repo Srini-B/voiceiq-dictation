@@ -224,7 +224,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correctingDay(prose) : raw)
+            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(prose) : raw)
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.

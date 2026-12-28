@@ -31,11 +31,21 @@ enum DictationBoundaries {
         }
     }
 
-    /// A like-for-like weekday correction has an explicit replacement. Keep
-    /// every adjacent clause, including a following negative instruction.
-    static func correctingDay(_ text: String) -> String {
+    /// Corrections are separate from punctuation. Only withdraw an instruction
+    /// when an explicit reversal repeats the same action and object. A change
+    /// to a different action may be a second instruction, so retain both.
+    static func correcting(_ text: String) -> String {
         guard !literal(text) else { return text }
-        return text.replacing(
+        let reversed = text.replacing(
+            #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait),? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
+        ) { match in
+            guard match.2.isEmpty != match.4.isEmpty, match.3.lowercased() == match.5.lowercased() else {
+                return String(match.0)
+            }
+            return String(match.1) + TidyText.capitalizingFirst(String(match.4) + String(match.5))
+        }
+        // Keep every adjacent clause, including a following negative instruction.
+        return reversed.replacing(
             #/(?i)\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday),? no,? make that,? ((?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b(?: (?:morning|afternoon|evening|night)\b)?)(?:,? (do not|don['’]t) )?/#
         ) { match in
             guard let next = match.2 else { return String(match.1) }
@@ -73,7 +83,7 @@ enum DictationBoundaries {
             }
             return result
         }
-        let corrected = correctingDay(heard).trimmingCharacters(in: .whitespacesAndNewlines)
+        let corrected = correcting(heard).trimmingCharacters(in: .whitespacesAndNewlines)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines)
         let questions = SpokenRepairs.askingQuestions(corrected)
         if questions.hasSuffix("?") && !output.hasSuffix("?") { return false }
@@ -103,9 +113,18 @@ enum DictationBoundaries {
             var previous = ""
             var result: [String] = []
             var needsNext = false
-            for token in tokens {
+            for (index, token) in tokens.enumerated() {
                 if markers.contains(token) || token.hasSuffix("n't") {
                     result += [previous, token]
+                    // The subject alone won't distinguish “if tests pass”
+                    // from “if tests fail”. Compare the local outcome too.
+                    if ["if", "until", "unless", "only"].contains(token) {
+                        let outcomes = ["pass": "pass", "passes": "pass", "fail": "fail", "fails": "fail",
+                                        "approve": "approve", "approves": "approve", "reject": "reject", "rejects": "reject"]
+                        if let outcome = tokens[(index + 1)...].prefix(4).compactMap({ outcomes[$0] }).first {
+                            result.append(outcome)
+                        }
+                    }
                     needsNext = true
                 } else if shared.contains(token) || (needsNext && actions.contains(token)) {
                     if needsNext { result.append(token); needsNext = false }
