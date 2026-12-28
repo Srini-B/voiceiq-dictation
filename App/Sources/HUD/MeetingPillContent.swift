@@ -129,7 +129,7 @@ extension RecordingMic {
 
     var statusText: String? {
         switch state {
-        case .live: nil
+        case .live: missingBuffers ? "Mic not recording" : nil
         case .unconfirmed: "Check \(name) in Sound settings"
         case .device, .externallyMuted, .unmuteFailed: "\(name) is muted" + (muteDetail.map { ", \($0)" } ?? "")
         case .voiceIQOnly: "Muted in VoiceiQ only"

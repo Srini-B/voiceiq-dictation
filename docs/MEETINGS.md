@@ -481,6 +481,16 @@ after an AirPods switch. Before 2026-11-26, switching headphones mid-call could 
 rest of `system.caf` silent. From Hex (`5704885d`, `4a3e9d49`); not yet
 measured on a live call.
 
+**Mic not recording** appears in the Mac pill and Meetings window if a
+started input hasn't delivered its first nonempty buffer after five seconds.
+The microphone monitor checks once a second. Check the input in Sound settings.
+The call track keeps recording. Even a buffer of digital silence clears the
+warning. A mute, excluded dictation or pause suppresses the warning, and a
+new input gets its own five seconds. This checks startup, not a later stall.
+`MeetingClock.Track` places each Mac track's first buffer on the same active
+timeline. A replacement mic fills only the time missing from the existing
+file. Silence preserves timing but can't restore speech the mic never sent.
+
 **Leave dictation out of meeting recordings** is off by default in Settings ›
 Dictation, below **Offer to record calls**. Turn it on before dictating.
 VoiceiQ records silence on your meeting mic track while it captures dictation,

@@ -18,6 +18,7 @@ public struct RecordingMic: Equatable, Sendable {
     public let state: MeetingMicMute
     public let name: String
     public fileprivate(set) var matches = true
+    public internal(set) var missingBuffers = false
     public var isMuted: Bool { state.isMuted }
     fileprivate let revision = UUID()
     public static let live = RecordingMic(state: .live, name: "Microphone")
@@ -138,7 +139,8 @@ final class MeetingInputMute {
         if displayed.isMuted {
             guard snapshot == displayed else { return }
             unmute(current, displayed: displayed.state)
-        } else if snapshot == displayed {
+        } else if snapshot.revision == displayed.revision {
+            // The first-buffer warning changes the display, not the route.
             mute(current)
         } else {
             // Never redirect a stale Mute click to the replacement mic.
@@ -153,6 +155,7 @@ final class MeetingInputMute {
 final class RecordingMicMonitor: @unchecked Sendable {
     private let queue: DispatchQueue
     private let route: @Sendable () -> MeetingInputMute.Input?
+    private let missingBuffers: @Sendable (Bool) -> Bool
     private let update: @Sendable (RecordingMic, Bool) -> Void
     private var timer: DispatchSourceTimer?
     private var last: RecordingMic?
@@ -161,9 +164,11 @@ final class RecordingMicMonitor: @unchecked Sendable {
     }
 
     init(queue: DispatchQueue, route: @escaping @Sendable () -> MeetingInputMute.Input?,
+         missingBuffers: @escaping @Sendable (Bool) -> Bool,
          update: @escaping @Sendable (RecordingMic, Bool) -> Void) {
         self.queue = queue
         self.route = route
+        self.missingBuffers = missingBuffers
         self.update = update
         queue.async { [weak self] in
             guard let self else { return }
@@ -191,9 +196,11 @@ final class RecordingMicMonitor: @unchecked Sendable {
     }
 
     private func publish(force: Bool = false) {
-        guard force || session.snapshot != last else { return }
-        last = session.snapshot
-        update(session.snapshot, session.local)
+        var snapshot = session.snapshot
+        snapshot.missingBuffers = missingBuffers(snapshot.isMuted)
+        guard force || snapshot != last else { return }
+        last = snapshot
+        update(snapshot, session.local)
     }
 }
 

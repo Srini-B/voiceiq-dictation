@@ -59,11 +59,30 @@ final class MeetingClock: Sendable {
     /// even the converter's filter history never contains paused samples.
     struct Track {
         private var lastResume: Double?
+        private(set) var waitingForBuffer = true
+
+        // Fill only missing active frames, never the pause or audio already
+        // written by a previous input on the same track.
+        private mutating func padding(at time: Double, clock: State, written: Int64) -> Int {
+            waitingForBuffer = false
+            return max(0, Int((clock.elapsed(at: time) * 16_000).rounded()) - Int(written))
+        }
 
         mutating func accept(_ input: AVAudioPCMBuffer, at start: Double?, clock: State,
                              written: Int64) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
-            guard clock.pausedAt == nil else { return nil }
-            guard let resume = clock.resumedAt else { return (input, nil) }
+            guard clock.pausedAt == nil, input.frameLength > 0 else { return nil }
+            guard let resume = clock.resumedAt else {
+                #if os(macOS)
+                // Both inputs start independently. A replacement mic also
+                // starts a fresh Track, but continues the same file.
+                if waitingForBuffer {
+                    let time = start ?? (MeetingClock.now - Double(input.frameLength) / input.format.sampleRate)
+                    guard time.isFinite else { return nil }
+                    return (input, padding(at: time, clock: clock, written: written))
+                }
+                #endif
+                return (input, nil)
+            }
             guard let start, start.isFinite else { return nil }
             let format = input.format
             let skip = max(0, ((resume - start) * format.sampleRate).rounded(.up))
@@ -83,10 +102,7 @@ final class MeetingClock: Sendable {
             } else { audio = input }
             guard resume != lastResume else { return (audio, nil) }
             lastResume = resume
-            // Replace only missing *active* frames (different callback sizes,
-            // a device move or a delayed first buffer), never the pause itself.
-            let position = clock.elapsed(at: max(start, resume))
-            return (audio, max(0, Int((position * 16_000).rounded()) - Int(written)))
+            return (audio, padding(at: max(start, resume), clock: clock, written: written))
         }
     }
 }

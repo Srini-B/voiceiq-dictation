@@ -7,6 +7,78 @@ import CoreAudio
 
 final class MeetingCaptureTests: XCTestCase {
     #if os(macOS)
+    func testLateFirstMicBufferKeepsRemoteTimeline() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let failure = MeetingWriteFailure {}
+        let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), failure: failure, source: nil) { _ in }
+        let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), failure: failure, clock: mic.clock)
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000))
+        input.frameLength = 16_000
+        input.floatChannelData![0].update(repeating: 0.25, count: 16_000)
+        mic.clock.captureStarted(at: 10) // Device started, no callbacks yet.
+        var remoteFrames = 0
+        for second in 10..<15 {
+            let remote = try XCTUnwrap(system.accept(input, at: Double(second)))
+            remoteFrames += (remote.padding ?? 0) + Int(remote.audio.frameLength)
+        }
+        XCTAssertEqual(remoteFrames, 80_000)
+        let first = try XCTUnwrap(mic.accept(input, at: 15))
+        XCTAssertEqual(first.padding ?? 0, remoteFrames)
+        XCTAssertNil(mic.accept(input, at: 16)?.padding)
+    }
+
+    func testMissingMicWarningClearsEvenOnDigitalSilence() throws {
+        let mic = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        mic.clock.captureStarted(at: 10)
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 10))
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 14.99))
+        XCTAssertTrue(mic.missingBuffers(muted: false, now: 15))
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+        input.frameLength = 160
+        input.floatChannelData![0].update(repeating: 0, count: 160)
+        XCTAssertNotNil(mic.accept(input, at: 15))
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 15.1))
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 22))
+    }
+
+    func testFirstMicBufferAfterMutePauseAndRouteChange() throws {
+        let mic = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        let input = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 160))
+        mic.clock.captureStarted(at: 10)
+        XCTAssertNil(mic.accept(input, at: 10)) // Empty callback.
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 10))
+        XCTAssertFalse(mic.missingBuffers(muted: true, now: 16))
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 20))
+        mic.excludeDictation(true, at: 21)
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 26))
+        mic.excludeDictation(false, at: 26)
+        mic.finishDictationDrain()
+        mic.clock.setPaused(true, at: 27)
+        input.frameLength = 160
+        input.floatChannelData![0].update(repeating: 0.00001, count: 160)
+        XCTAssertNil(mic.accept(input, at: 30))
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 40))
+        mic.clock.setPaused(false, at: 47)
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 47))
+        XCTAssertTrue(mic.missingBuffers(muted: false, now: 52))
+        XCTAssertNil(mic.accept(input, at: 46))
+        XCTAssertTrue(mic.missingBuffers(muted: false, now: 53))
+        XCTAssertEqual(mic.accept(input, at: 53)?.padding, 23 * 16_000)
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 54))
+
+        // A replacement input continues the file, excluding the same pause.
+        var replacement = MeetingClock.Track()
+        XCTAssertTrue(replacement.waitingForBuffer)
+        let next = replacement.accept(input, at: 55, clock: mic.clock.snapshot, written: 368_160)
+        XCTAssertEqual(next?.padding, 31_840)
+        XCTAssertFalse(replacement.waitingForBuffer)
+    }
+
     @MainActor func testWriteFailureClosesBothInputsBeforeStopRuns() throws {
         let failure = MeetingWriteFailure {}
         let folder = FileManager.default.temporaryDirectory
