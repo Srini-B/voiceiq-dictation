@@ -226,9 +226,17 @@ enum DictationBoundaries {
             func contacts(_ text: String) -> [[String]] {
                 let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
                     .matches(of: #/\p{L}+(?:[-']\p{L}+)*|[.!?,;\n]/#).map { String($0.0) }
-                let ends: Set<String> = ["if", "unless", "until", "when", "at", "before", "after", "on", "tomorrow", "today", "tonight", "to"]
-                var result = [tokens.filter(withdrawn.contains)]
+                let ends: Set<String> = ["if", "unless", "until", "when", "at", "before", "after", "on", "tomorrow", "today", "tonight", "to", "by", "about", "regarding", "for", "with"]
+                let mentions = tokens.compactMap { token -> String? in
+                    if withdrawn.contains(token) { return token }
+                    guard token.hasSuffix("'s") else { return nil }
+                    let stem = String(token.dropLast(2))
+                    return withdrawn.contains(stem) ? stem : nil
+                }
+                var result = [mentions]
                 for i in tokens.indices where actions.contains(tokens[i]) {
+                    // Match the same clause starts as the correction pass.
+                    guard i == 0 || ".!?,;\n".contains(tokens[i - 1]) else { continue }
                     var end = i + 1
                     while end < tokens.count, tokens[end].first?.isLetter == true,
                           end == i + 1 || (!ends.contains(tokens[end]) && !actions.contains(tokens[end])) {
