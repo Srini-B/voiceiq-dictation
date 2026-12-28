@@ -157,7 +157,9 @@ connection then reaches nothing. `deliverIfNeeded` returns while
 `documentIdentifier` is nil and logs "result held: this keyboard is in no
 field" once.
 
-Paste last types the result in the field on screen and marks it handled.
+Paste last types the latest spoken result in the field on screen and marks
+it handled only if it is the pending delivery. When an older result arrives
+last, even a restarted keyboard offers that one through History instead.
 A result is typed once: the keyboard that types it writes
 `insertedDeliveryID` and pings the app (`io.blue.voiceiq.bridge.inserted`).
 After one hour the keyboard no longer types or offers the result unasked.
@@ -212,7 +214,10 @@ For each transcript in the same input session, the keyboard shows an
 underlined preview in its strip, including when the field can't hold
 marked text. A one-step provider can supply the same words for both
 stages. The strip distinguishes a final preview from a checkmark for a
-confirmed write. The keyboard implements the shared `TextDraft` flow:
+confirmed write. If the field doesn't confirm the write, the keyboard
+still shows the final in the original document, then explains what it
+couldn't check. It never displays the text in a different input session.
+The keyboard implements the shared `TextDraft` flow:
 
 1. The moment the transcript is heard, the app publishes it as
    `SessionSnapshot.draft`, a `Delivery` with the same destination.
@@ -303,8 +308,7 @@ confirmed write. The keyboard implements the shared `TextDraft` flow:
      reads the field back with a nudge. If the plain insert went in, that is
      the end (`refusedAndRecovered`). If the field refused that too, it holds
      exactly what it held before the dictation (`refused`); the keyboard
-     says "This field didn't take it. Paste last has it", and History has
-     the written text.
+     reports the refusal and points to the written text in History.
    - After the clearing or a refusal's plain insert, a report that fits
      both the text before and the written text (cut at a sentence, a word
      or a window), ends the check

@@ -41,6 +41,17 @@ separates three cases:
   two visible final labels and the same single “Hi First final. Second
   final.” (69 and 73 ms checks). Hosted Release keyboard tests: 141 passed,
   one skipped. These are Simulator results, not a physical iPhone.
+- The cold and warm app paths in FieldZoo's Quill editor both finished
+  with one “Hi so this is what I wrote.” and Final before Undo (88 and
+  67 ms). A separate unchanged “Same.” probe showed only a warning:
+  the field's first cursor report arrived 15 ms after the return move,
+  indistinguishable from a stale copy. Show the final without a checkmark
+  before explaining the uncertainty. Keep Undo disabled. A manual “!”
+  survived and a focus change left the new document untouched.
+- [The inline review](https://github.com/Srini-B/voiceiq-dictation/pull/482#discussion_r5073617722)
+  found that offering an older pending delivery could override Paste last.
+  Read speech order directly from the saved snapshot. Route the older offer
+  to History without marking it inserted when the newer one is pasted.
 - First Neon pass on `a31e2391`: 76/100. Fixed the hidden-context cursor
   probe, nil input session, selection fallback, refusal reporting, preview
   whitespace, pill layout and cancellation. Cost: 249,348 input, 77,058

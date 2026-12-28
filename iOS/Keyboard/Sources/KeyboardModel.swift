@@ -11,9 +11,9 @@ final class KeyboardModel: ObservableObject {
     /// A message from the app (a problem, in red) or the keyboard's own hint (in
     /// secondary text), shown for a few seconds.
     @Published private var appNotice: Notice?
-    /// A finished dictation that may belong in another field. It is not
-    /// typed here unasked; Paste last types it.
-    @Published private(set) var waitingResult: Delivery?
+    /// A finished dictation that may belong in another field. It need not
+    /// be the most recent dictation, so it never selects what to paste.
+    @Published private var waitingResult: Delivery?
     @Published private(set) var waitingForApp = false
     @Published private(set) var hasFullAccess = true
     /// Read once per appearance: UIKit answers wrongly before the host connects.
@@ -27,6 +27,7 @@ final class KeyboardModel: ObservableObject {
     /// open it. The app answers in well under 100 ms when it is running.
     static let acknowledgementTimeout: TimeInterval = 0.7
     static let waiting = Notice(text: "Dictation ready. Paste last puts it here.", isProblem: false)
+    private static let earlier = Notice(text: "Earlier dictation saved in History", isProblem: false)
     struct DraftFeedback: Identifiable {
         let id = UUID()
         let text: String
@@ -139,13 +140,12 @@ final class KeyboardModel: ObservableObject {
         !appAlive && (snapshot.phase == .processing || snapshot.phase == .recording)
     }
 
-    private var pasteResult: Delivery? { waitingResult ?? snapshot.newerResult ?? snapshot.delivery }
-    var lastText: String? { pasteResult?.text }
-
     /// The keyboard's one-line message. A waiting result is not mentioned
     /// while the next dictation is under way.
     var notice: Notice? {
-        appNotice ?? (waitingResult == nil || phase.hasDictation ? nil : Self.waiting)
+        if let appNotice { return appNotice }
+        guard let waitingResult, !phase.hasDictation else { return nil }
+        return waitingResult.id == snapshot.pasteResult?.id ? Self.waiting : Self.earlier
     }
 
     // MARK: - Lifecycle
@@ -371,6 +371,7 @@ final class KeyboardModel: ObservableObject {
     }
 
     private func showNextFeedback() {
+        queuedFeedback.removeAll { $0.document != nil && $0.document != documentID }
         guard draftFeedback == nil, !queuedFeedback.isEmpty else { return }
         let feedback = queuedFeedback.removeFirst()
         draftFeedback = feedback
@@ -431,7 +432,7 @@ final class KeyboardModel: ObservableObject {
             if checksDraft { return true }
             if held?.parts.contains(where: { $0.id == preview.id && $0.pendingInsert }) == true { return true }
             if fresh.delivery?.replacesDraft == preview.id {
-                return fresh.delivery?.isPending(handledID: store.insertedDeliveryID) == true && waitingResult == nil
+                return fresh.delivery?.isPending(handledID: store.insertedDeliveryID) == true && waitingResult?.id != fresh.delivery?.id
             }
             return alive && (fresh.draft?.id == preview.id || fresh.writingDrafts?.contains(preview.id) == true)
         }
@@ -494,19 +495,29 @@ final class KeyboardModel: ObservableObject {
 
     /// Types the last result here, wherever it belonged.
     func pasteLast() {
+        guard let documentID else { return }
         // After the marked-text call of this turn, as every edit (`EditController.runsNow`).
         guard !markedTextThisTurn else {
-            DispatchQueue.main.async { [weak self] in self?.pasteLast() }
+            DispatchQueue.main.async { [weak self] in
+                guard self?.documentID == documentID else { return }
+                self?.pasteLast()
+            }
             return
         }
         guard !checksDraft, draft == nil else { return flash("Still finishing this dictation", for: 2, isProblem: false) }
-        guard let delivery = pasteResult else {
+        guard let delivery = snapshot.pasteResult else {
             // Without Full Access the app's last dictation can't be read, not that there is none.
             return flash(hasFullAccess ? "Nothing dictated yet" : "Allow Full Access to paste dictations", for: 3, isProblem: false)
         }
         // Without the line break the writing model asked for where it was dictated.
-        guard insert(LineStart.dropped(from: delivery.text)) != nil,
-              delivery.id == store.snapshot.delivery?.id, delivery.id != store.insertedDeliveryID else { return }
+        let text = LineStart.dropped(from: delivery.text)
+        guard let editor, !text.isEmpty else { return }
+        onWillInsertDictation?()
+        let fitted = surroundingText()?.fitted(text) ?? text
+        guard !fitted.isEmpty, self.documentID == documentID else { return }
+        editor.type(fitted)
+        // Pasting the newer result does not acknowledge an older pending delivery.
+        guard delivery.id == store.snapshot.delivery?.id, delivery.id != store.insertedDeliveryID else { return }
         store.markInserted(delivery)
         waitingResult = nil
         KeyboardLog.note("[\(instanceTag)] result typed with Paste last in \(Self.describe(currentField()))")
@@ -701,6 +712,7 @@ final class KeyboardModel: ObservableObject {
                 if outcome == .clean, !left {
                     self.confirm(fitted, before: before, after: after, previews: [preview], document: documentID)
                 } else {
+                    if !left { self.showDraftFeedback(preview, document: documentID) }
                     self.deliveryFailed(outcome, ids: [delivery.replacesDraft].compactMap { $0 }, isFinal: true)
                 }
             }
@@ -875,6 +887,7 @@ final class KeyboardModel: ObservableObject {
             lastUnmark = Date()
             noteMarkedTextCall()
             KeyboardLog.note("[\(instanceTag)] written text not typed: the field changed around its draft, which stays as heard")
+            showDraftFeedback(delivery.text.trimmingCharacters(in: .whitespacesAndNewlines), document: held.documentID)
             reportKept(held, because: inPlace ? "the swap didn't happen" : "the field was cleared or changed around it",
                        inField: inPlace)
         }
@@ -903,6 +916,11 @@ final class KeyboardModel: ObservableObject {
                     self.reportKept(held, because: kept, inField: !left)
                 }
             case .refused, .unconfirmed, .stopped:
+                // The writer did finish. Show its result, but don't claim
+                // a receipt or enable Undo on the keyboard's copy alone.
+                if written != nil, !left {
+                    for preview in held.replacementPreviews { self.showDraftFeedback(preview, document: held.documentID) }
+                }
                 self.deliveryFailed(outcome, ids: held.parts.map(\.id), isFinal: written != nil)
             }
         }
@@ -967,8 +985,7 @@ final class KeyboardModel: ObservableObject {
         keepDraft(.alone, because: moved ? "the keyboard moved to another field" : "no written text came", moved: moved)
     }
 
-    /// The fitting `insert` does, for a draft and its written text alike,
-    /// in this field.
+    /// Fit the draft and its written text alike in this field.
     private func fit() -> KeyboardDraft.Fit {
         let proxy = controller?.textDocumentProxy
         let returnKey = proxy?.returnKeyType ?? nil, takesProse = fieldTakesProse, host = session?.host
@@ -1002,25 +1019,6 @@ final class KeyboardModel: ObservableObject {
               Date().timeIntervalSince(fresh.createdAt) < 10 else { return }
         shownNoticeID = fresh.id
         flash(fresh.text, for: 4, isProblem: true)
-    }
-
-    /// Fits the new text to the text around the cursor, as the Mac does
-    /// (`SurroundingText.fitted`): the space or line break before it, a
-    /// capital at the start of a sentence, punctuation the field already has
-    /// dropped, and the gap after it. As written when the host shows none of
-    /// a field that has text.
-    @discardableResult
-    private func insert(_ text: String) -> (fitted: String, before: String, after: String)? {
-        guard controller?.textDocumentProxy != nil, !text.isEmpty else { return nil }
-        // Every typed result (a delivery or Paste last) settles the dictation before
-        // it first, so the new text never reads as an edit of the old one.
-        onWillInsertDictation?()
-        // Before the text around the cursor is read, which then has the draft in it.
-        keepDraft(.beforeEdit, because: "this keyboard typed other text")
-        let surrounding = surroundingText()
-        let fitted = surrounding?.fitted(text) ?? LineStart.dropped(from: text)
-        editor?.type(fitted)
-        return (fitted, surrounding?.before ?? "", surrounding?.after ?? "")
     }
 
     /// The text around the cursor for the writing model: from prose fields

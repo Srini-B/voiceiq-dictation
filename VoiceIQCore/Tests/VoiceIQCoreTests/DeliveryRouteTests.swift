@@ -43,6 +43,19 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(route(to: unresolved, in: unresolved), .offer)
     }
 
+    func testAnOlderOfferAfterKeyboardRestartDoesNotTakeOverPasteLast() throws {
+        let first = Delivery(text: "First", createdAt: made.addingTimeInterval(4), destination: field(messages),
+                             stoppedAt: made, replacesDraft: UUID())
+        let second = Delivery(text: "Second", createdAt: made.addingTimeInterval(3), destination: field(messages),
+                              stoppedAt: made.addingTimeInterval(1))
+        var snapshot = SessionSnapshot(delivery: first)
+        XCTAssertEqual(snapshot.pasteResult, first)
+        snapshot.newerResult = second
+        let reopened = try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(snapshot))
+        XCTAssertEqual(reopened.delivery?.route(in: field(messages), handledID: second.id, now: made.addingTimeInterval(5)), .offer)
+        XCTAssertEqual(reopened.pasteResult, second)
+    }
+
     // MARK: - Handled, old, unaddressed
 
     func testAHandledResultIsLeftAlone() {

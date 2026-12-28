@@ -149,7 +149,7 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     public enum Route: Equatable, Sendable {
         /// The keyboard never left the input session.
         case type
-        /// It may belong elsewhere. Say it is waiting; Paste last types it here.
+        /// It may belong elsewhere. Say where to find it without typing it.
         case offer
         /// Handled already, or too old to act on unasked.
         case leave
@@ -242,6 +242,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     /// When writers finish out of order the delivery being handled is not
     /// necessarily the last thing spoken. Only Paste last uses this copy.
     public var newerResult: Delivery?
+    /// A pending offer in this or another field never changes speech order.
+    public var pasteResult: Delivery? { newerResult ?? delivery }
     public var notice: Notice?
     public var meetingActive: Bool
     /// Where the dictation in progress will land (`Delivery.destination`),
