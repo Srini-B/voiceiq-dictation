@@ -57,7 +57,7 @@ enum DictationBoundaries {
                 // “Email her manager” needs the preceding name. A pronoun
                 // or a reference to the same group isn't a new name.
                 if ["her", "hers", "him", "his", "them", "their", "theirs", "it", "its", "both", "all",
-                    "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not"].contains(name.0.lowercased()) { break }
+                    "this", "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not"].contains(name.0.lowercased()) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -135,7 +135,8 @@ enum DictationBoundaries {
             }
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
-            let expanded = measured.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
+            let signed = measured.replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
+            let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
                 guard let unit = units[match.1.trimmingCharacters(in: .whitespaces)] else { return amount + (match.4.isEmpty ? "" : " percent") }
@@ -144,6 +145,7 @@ enum DictationBoundaries {
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
             let normalized = expanded.replacing(#/^(?:(?:um+|uh+)[,.… ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
+                .replacing(#/[-−]\s*(?=\d)/#, with: " minus ")
                 .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
                 .replacing(#/\bwon't\b/#, with: "will not")
                 .replacing(#/\bshan't\b/#, with: "shall not")
@@ -264,8 +266,8 @@ enum DictationBoundaries {
             if old.1 == nil && new.1 != nil {
                 // “No, thanks” already separates the reply. “No changes” doesn't.
                 guard old.range.lowerBound == corrected.startIndex, new.range.lowerBound == output.startIndex,
-                      corrected.contains(#/(?i)^no, thanks[.!]?$/#),
-                      output.contains(#/(?i)^no\. thanks[.!]?$/#) else { return false }
+                      corrected.contains(#/(?i)^no, thanks(?:[.!](?:\s|$)|$)/#),
+                      output.contains(#/(?i)^no\. thanks(?:[.!](?:\s|$)|$)/#) else { return false }
             }
         }
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
@@ -322,14 +324,25 @@ enum DictationBoundaries {
                                     "notifies": "notify", "notified": "notify", "notifying": "notify",
                                     "invites": "invite", "invited": "invite", "inviting": "invite",
                                     "adds": "add", "added": "add", "adding": "add"]
-                let mentions = words(normalized).flatMap { token -> [String] in
+                let content = words(normalized)
+                let mentions = content.indices.flatMap { i -> [String] in
+                    let token = content[i]
+                    if token.first?.isNumber == true {
+                        return [decimal(token, shift: i + 1 < content.count ? places[content[i + 1]] ?? 0 : 0)]
+                    }
+                    if places[token] != nil, i > 0, content[i - 1].first?.isNumber == true { return [] }
                     if withdrawn.contains(token) { return [token] }
                     if token.hasSuffix("'s") { return [String(token.dropLast(2)), "is"] }
                     if token == "are" { return ["is"] }
                     if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
                     return [contactForms[token] ?? token]
                 }
-                var result = [mentions]
+                // A following day must stay on the same side of the stop,
+                // even for another instruction after the corrected one.
+                let dayBreaks = tokens.indices.filter { SpokenRepairs.weekdays.contains(tokens[$0]) }.map { i in
+                    i > 0 && [".", "!", "?", ";", "\n"].contains(tokens[i - 1]) ? "new" : "same"
+                }
+                var result = [mentions, dayBreaks]
                 let lastWord = tokens.lastIndex { $0.first?.isLetter == true || $0.first?.isNumber == true }
                 for i in tokens.indices.dropLast() where recipients[tokens[i]]?.contains(tokens[i + 1]) == true {
                     var name = Array(tokens[i...i + 1])
@@ -389,7 +402,7 @@ enum DictationBoundaries {
                 return result
             }
             let expected = contacts(corrected)
-            guard expected.count > 1, expected == contacts(output) else { return false }
+            guard expected.count > 2, expected == contacts(output) else { return false }
         }
         if source == answer { return true }
         if source.count == answer.count && source.sorted() == answer.sorted() {
@@ -468,7 +481,8 @@ enum DictationBoundaries {
                 let start = i - (shift > 0 ? 2 : 1)
                 guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
                 let unit = tokens[i]
-                return [decimal(tokens[start], shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
+                let sign = start > 0 && ["minus", "negative"].contains(tokens[start - 1]) ? "-" : ""
+                return [sign + decimal(tokens[start], shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
         }
         if amounts(source) != amounts(answer) { return false }
