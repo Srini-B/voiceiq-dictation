@@ -596,7 +596,8 @@ increase an existing cut. It never changes the recording or cloud consent.
 Corrected labels can change which reference clips from the same meeting
 go to the approved provider in later requests, including retries.
 On a listen-only call with noisy pickup, the loud echo itself supplies
-the mic reference. The same relative comparison applies to quiet words
+the mic reference only if it clears the mic floor by more than 10 dB.
+The same relative comparison applies to quiet words
 without the fixed margin. Without either independent owner speech or
 noisy pickup, quiet words use raw levels. An echo-free mic still counts both sides. Up to
 0.13.0 even a silent mic took part in the comparison. Its room tone measured

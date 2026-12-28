@@ -323,6 +323,17 @@ final class MeetingTracksTests: XCTestCase {
                 }
             }
         }
+        // Without a pause, the quiet echo can set the mic floor so high
+        // that even the loud passage supplies no usable speech reference.
+        for (opening, pickup, loud, noise) in [(-22.2, -28.2, -18.0, -39.0), (-24.04, -30.06, -21.04, -60.0)] {
+            let source = try recording("system.caf", levels: Array(repeating: opening, count: 40)
+                + Array(repeating: -12, count: 60))
+            let echo = try recording("mic.caf", levels: Array(repeating: pickup, count: 40)
+                + Array(repeating: loud, count: 60), addedNoise: noise)
+            let call = CallAudio(mic: echo, system: source, detectedCall: true)
+            XCTAssertEqual(call.sources(0...3.9).system, 40, "opening \(opening)")
+            XCTAssertEqual(call.sources(0...3.9).mic, 0, "opening \(opening)")
+        }
         // No separate owner sample: the opening mic voice is 5 dB above
         // the expected echo even though the system track is louder.
         let other = try recording("system.caf", levels: Array(repeating: -28, count: 80)

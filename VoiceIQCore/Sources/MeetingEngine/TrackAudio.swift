@@ -296,7 +296,8 @@ public struct CallAudio: Sendable {
             return mic.voiceStrength[i] > (mic.levels[i] > floor + 3 ? 0.65 : 0.85)
         }
         self.micSpeech = near
-        let noisyPickup = !micIsEchoFree && noise > -70 && mic.levels.indices.contains {
+        // With no active mic windows, speechLevel is just the floor.
+        let noisyPickup = !micIsEchoFree && micSpeech > mic.floor && noise > -70 && mic.levels.indices.contains {
             far[$0] && mic.levels[$0] >= micSpeech - 2
         }
         var ownerOffset: Double?
