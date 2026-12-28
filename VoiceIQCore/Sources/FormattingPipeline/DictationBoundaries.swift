@@ -111,8 +111,9 @@ enum DictationBoundaries {
             // alike, but neither “50” nor “$15” means the same thing.
             // Resolve explicit weight cues before expanding £ to “pounds”.
             var weight = false
-            let measured = text.lowercased().replacing(#/\p{L}+|[£$€¥₹!?;\n]|\.(?!\d)/#) { match in
+            let measured = text.lowercased().replacing(#/\bweights? of (?:(?!(?:pay|costs?|prices?|fees?|worth|charges?|pounds?|dollars?|sterling)\b)[\p{L}'’-]+ ){1,6}?(?:is|was|are|were)(?:n['’]t)?\b|\p{L}+|[£$€¥₹!?;\n]|\.(?!\d)/#) { match in
                 let word = String(match.0)
+                if word.hasPrefix("weight of ") || word.hasPrefix("weights of ") { weight = true; return word }
                 switch word {
                 case "weigh", "weighs", "weighed", "weighing", "weight", "weights": weight = true
                 case "lb", "lbs": weight = true; return "lb"
@@ -121,7 +122,7 @@ enum DictationBoundaries {
                 // “weight training fee” or “an item worth fifty pounds”.
                 case "s", "is", "isn", "t", "are", "aren", "was", "wasn", "were", "weren", "of", "a",
                      "and", "or", "not", "but", "to", "between", "from", "than", "less", "more", "over", "under",
-                     "about", "approximately", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter",
+                     "about", "approximately", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
                      "hundred", "thousand", "million", "billion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
                 }
@@ -154,6 +155,7 @@ enum DictationBoundaries {
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
+                .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
             var result: [String] = []
             var index = 0
@@ -267,7 +269,7 @@ enum DictationBoundaries {
                 let ends: Set<String> = [
                     "if", "unless", "until", "when", "because", "since", "so", "as", "while", "once",
                     "at", "before", "after", "on", "tomorrow", "today", "tonight", "by", "in", "around",
-                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for", "with",
+                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for",
                     "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
                     "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
@@ -287,18 +289,32 @@ enum DictationBoundaries {
                     return tracked.contains(stem) ? stem : nil
                 }
                 var result = [mentions]
+                let lastWord = tokens.lastIndex { $0.first?.isLetter == true || $0.first?.isNumber == true }
                 for i in tokens.indices.dropLast() where recipients[tokens[i]]?.contains(tokens[i + 1]) == true {
                     var name = Array(tokens[i...i + 1])
                     var end = i + 2
                     while end < tokens.count {
-                        if tokens[end] == "," || (tokens[end] == "." && tokens[end - 1].count == 1) { end += 1 }
+                        if tokens[end] == "," || (tokens[end] == "." && tokens[end - 1].count == 1) {
+                            end += 1
+                            if end < tokens.count {
+                                let opener = tokens[end].prefix { $0 != "'" }
+                                if ["i", "he", "she", "it", "they", "we", "you", "send", "tell", "give", "show", "do", "let"].contains(String(opener)) { break }
+                            }
+                        }
                         guard end < tokens.count, tokens[end].first?.isLetter == true else { break }
                         let word = tokens[end]
+                        if tokens[end...].starts(with: ["as", "well", "as"]) {
+                            name.append("and")
+                            end += 3
+                            continue
+                        }
                         if ends.contains(word) || recipients[word] != nil { break }
                         if word.split(separator: "-").allSatisfy({ ValidationGate.openingNumber([String($0)]) != nil }) { break }
                         name.append(word)
                         end += 1
                     }
+                    // A completed instruction cannot gain another clause.
+                    if let lastWord, end > lastWord { name.append(".") }
                     result.append(name)
                 }
                 return result
@@ -362,31 +378,32 @@ enum DictationBoundaries {
         // Explicit amounts matter in affirmative statements too. Ignore
         // unrelated digits, such as a time rewritten elsewhere in the text.
         let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
-        func decimal(_ number: String) -> String {
-            guard number.contains(".") else { return number }
+        let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
+        func decimal(_ number: String, shift: Int) -> String {
             var value = number
+            if shift > 0 {
+                // Shift the decimal point without rounding large amounts.
+                let parts = value.components(separatedBy: ".")
+                let fraction = parts.count == 2 ? parts[1] : ""
+                let whole = (parts[0] + (fraction + String(repeating: "0", count: shift)).prefix(shift)).drop { $0 == "0" }
+                value = (whole.isEmpty ? "0" : String(whole)) + "." + fraction.dropFirst(shift)
+            }
+            guard value.contains(".") else { return value }
             while value.last == "0" { value.removeLast() }
             if value.last == "." { value.removeLast() }
             return value
         }
         func amounts(_ tokens: [String]) -> [[String]] {
-            let places = ["million": 6, "billion": 9, "thousand": 3, "crore": 7, "lakh": 5]
             return tokens.indices.dropFirst().compactMap { i in
                 guard units.contains(tokens[i]) else { return nil }
                 let shift = places[tokens[i - 1]] ?? 0
                 let start = i - (shift > 0 ? 2 : 1)
                 guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
                 var value = tokens[start]
-                if shift > 0 {
-                    // Shift the decimal point without rounding large amounts.
-                    let parts = value.components(separatedBy: ".")
-                    let fraction = parts.count == 2 ? parts[1] : ""
-                    let whole = (parts[0] + (fraction + String(repeating: "0", count: shift)).prefix(shift)).drop { $0 == "0" }
-                    value = (whole.isEmpty ? "0" : String(whole)) + "." + fraction.dropFirst(shift)
-                } else if !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
+                if shift == 0, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
                    let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
                 let unit = tokens[i]
-                return [decimal(value), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
+                return [decimal(value, shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
         }
         if amounts(source) != amounts(answer) { return false }
@@ -395,7 +412,10 @@ enum DictationBoundaries {
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
             if resolved != fluent {
                 func numbers(_ tokens: [String]) -> [String] {
-                    tokens.filter { $0.first?.isNumber == true }.map(decimal)
+                    tokens.indices.compactMap { i in
+                        guard tokens[i].first?.isNumber == true else { return nil }
+                        return decimal(tokens[i], shift: i + 1 < tokens.count ? places[tokens[i + 1]] ?? 0 : 0)
+                    }
                 }
                 if numbers(words(fluent)) != numbers(source), numbers(answer) != numbers(source) { return false }
             }

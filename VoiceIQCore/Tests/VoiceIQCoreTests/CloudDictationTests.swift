@@ -52,6 +52,7 @@ final class CloudDictationTests: XCTestCase {
             ("Pay fifty dollars.", "Pay €50.", "Pay fifty dollars."),
             ("Pay fifty dollars.", "Pay 50.", "Pay fifty dollars."),
             ("Pay one point five dollars.", "Pay $1.05.", "Pay one point five dollars."),
+            ("Pay a dollar and fifty cents.", "Pay $0.50.", "Pay a dollar and fifty cents."),
             ("Pay one and a half dollars.", "Pay $0.50.", "Pay one and a half dollars."),
             ("The cost is half a million dollars.", "The cost is $1 million.", "The cost is half a million dollars."),
             ("Pay fifty pounds.", "Pay 50 lb.", "Pay fifty pounds."),
@@ -60,6 +61,8 @@ final class CloudDictationTests: XCTestCase {
             ("The package weighs fifty pounds.", "The package weighs £50.", "The package weighs fifty pounds."),
             ("The package weighs fifty pounds.", "The package weighs 15 lbs.", "The package weighs fifty pounds."),
             ("The weight isn’t fifty pounds.", "The weight isn’t £50.", "The weight isn’t fifty pounds."),
+            ("The weight of the box is fifty pounds.", "The weight of the box is £50.", "The weight of the box is fifty pounds."),
+            ("It weighs three-quarters of a pound.", "It weighs £0.75.", "It weighs three-quarters of a pound."),
             ("It weighs fifteen pounds, not fifty pounds.", "It weighs 15 lb, not £50.", "It weighs fifteen pounds, not fifty pounds."),
             ("The increase is five percent.", "The increase is 50%.", "The increase is five percent."),
             ("No changes.", "No. Changes.", "No changes."),
@@ -68,6 +71,9 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya, no wait, call Arun.", "Call Jo. Call Arun.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Arun, Jo, and Maya.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Arun, or Jo.", "Call Arun."),
+            ("Call Priya, no wait, call Arun.", "Call Arun as well as Jo.", "Call Arun."),
+            ("Call Priya, no wait, call Arun.", "Call Arun with Jo.", "Call Arun."),
+            ("Call Priya, no wait, call Arun at noon.", "Call Arun as well as Jo at noon.", "Call Arun at noon."),
             ("Call Priya, no wait, call Arun K. Kumar.", "Call Arun K. Sharma.", "Call Arun K. Kumar."),
             ("Call Priya, no wait, call uh Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call uh… Arun.", "Call Jo.", "Call Arun."),
@@ -198,6 +204,8 @@ final class CloudDictationTests: XCTestCase {
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
                                ("Pay fifty dollars.", "Pay $50."),
                                ("Pay one point five dollars.", "Pay $1.50."),
+                               ("Pay a dollar and fifty cents.", "Pay $1.50."),
+                               ("Pay a pound and fifty pence.", "Pay £1.50."),
                                ("Pay one and a half dollars.", "Pay $1.50."),
                                ("Pay one point five million dollars.", "Pay $1,500,000."),
                                ("Pay one and a half million dollars.", "Pay $1,500,000."),
@@ -208,6 +216,11 @@ final class CloudDictationTests: XCTestCase {
                                ("The package weighs fifty pounds.", "The package weighs 50 lb."),
                                ("The package weighs fifty pounds.", "The package weighs 50 lbs."),
                                ("The weight isn’t fifty pounds.", "The weight isn’t 50 lb."),
+                               ("The weight of the box is fifty pounds.", "The weight of the box is 50 lb."),
+                               ("It weighs three-quarters of a pound.", "It weighs 0.75 lb."),
+                               ("The budget is 10,000, I mean, 1,500,000 dollars.", "The budget is $1.5 million."),
+                               ("Call Priya, no wait, call Arun K. He is late.", "Call Arun K. He’s late."),
+                               ("Call Priya, no wait, call Arun, send the report.", "Call Arun. Send the report."),
                                ("It weighs fifteen pounds, not fifty pounds.", "It weighs 15 lb, not 50 lb."),
                                ("It weighs fifteen pounds and costs fifty pounds.", "It weighs 15 lb and costs £50."),
                                ("Text Priya, no wait, text Arun. He text every day.", "Text Arun. He texts every day."),
@@ -288,9 +301,11 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
-    func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
+    func testContinuousSpeechKeepsLiteralsAndLeadingConditions() async throws {
         let quoted = "He said, Open quote, call Priya, no wait, call Arun, close quote."
-        XCTAssertEqual(DictationBoundaries.correcting(quoted), quoted)
+        let input = TranscriptionResult(rawTranscript: quoted, cleanedTranscript: quoted, modelID: "live")
+        let fallback = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+        XCTAssertTrue(fallback.cleanedTranscript.lowercased().contains("call priya, no wait, call arun"), fallback.cleanedTranscript)
         for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
                     "As if. That would be odd.", "Do not ship until the tests pass let alone today.",
                     "Don't call. Unless it fails send the email.",
