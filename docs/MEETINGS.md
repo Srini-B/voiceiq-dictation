@@ -312,18 +312,27 @@ during the quiet time. FluidVoice holds back a dismissed app the same way.
 
 VoiceiQ's own processes never count.
 
-**When the call ends (Mac).** A recording started from a detected call
-watches for its end (`MeetingEngine.watchForCallEnd`, every 5 s). Once none
-of the call's processes plays or captures sound
-(`CallProcesses.isRunningAudio`) for 20 s, and neither track has carried
-sound above about −40 dBFS for 45 s (`SoundClock`), the pill shows "Meeting
-ended · Stopping in 30s" with Stop now and Keep recording. At zero the
-recording stops and the notes are made as usual. The call coming back
-cancels the countdown, and Keep recording holds until the call comes back
-and ends again. "Keep recording" keeps its full width beside "Stop now".
-A recording started without a detected call is never stopped automatically. The rules
-follow FluidVoice's; a browser call ends only when the browser plays no
-other sound. While the screen is locked, a browser call counts only while
+**When the call ends (macOS 14.2+).** `MeetingEngine.watchForCallEnd`
+checks the recorded source every 5 s, then every second during the countdown.
+`CallEndWatch` waits until it sees a live call during recording. Silence,
+the end of a calendar event and a withdrawn offer never arm it.
+
+- If the app or whole browser seen live exits and no matching audio process
+  remains for 5 s, both tracks must also be quiet for 5 s. The pill then
+  counts down 10 s. Expect about 15–20 s from exit in a quiet room.
+- If the app stays open, including after leaving a browser tab, the watcher
+  requires 20 s without live call audio and 45 s of quiet on both tracks
+  (about −40 dBFS, `SoundClock`). These overlap, then the pill counts down
+  30 s. FaceTime and relayed phone calls always use this slower path because
+  system services can carry the call after the window or app closes.
+
+Stop now finishes immediately. Keep recording suppresses both paths until
+the call returns and ends again. Pause clears the countdown. The watcher
+rechecks the source and both tracks through the last tick. A failed process
+list read cancels the countdown. Without per-process audio (older Macs and
+iPhone), or without a detected source, stop manually.
+
+Other browser audio can keep the recording going. While the screen is locked, a browser call counts only while
 the browser captures the mic (`CallProcesses.isLive`): a browser can keep
 its output open after the call hangs up as the Mac locks, and the recording
 would otherwise run on. A call app keeps its output counting, since some

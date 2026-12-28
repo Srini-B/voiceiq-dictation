@@ -148,6 +148,12 @@ import os
     /// call plays to make no difference. Nil when none of them has audio open,
     /// and before macOS 14.2.
     public nonisolated static func processes(for source: CallSource) -> CallProcesses? {
+        guard let call = snapshot(for: source), !call.objects.isEmpty else { return nil }
+        return call
+    }
+
+    /// An empty match is evidence only if the process list was readable.
+    private nonisolated static func snapshot(for source: CallSource) -> CallProcesses? {
         guard #available(macOS 14.2, *), let list = objects(system, kAudioHardwarePropertyProcessObjectList) else { return nil }
         let bundleID: String
         switch source { case let .app(id, _), let .browser(id, _): bundleID = id }
@@ -176,8 +182,13 @@ import os
                 input = firstInput(devices, inputChannels: Self.inputChannels)
             }
         }
-        return matched.isEmpty ? nil : CallProcesses(objects: matched, inputDevice: input, isRunningAudio: running,
-                                                     isRunningInput: capturing)
+        return CallProcesses(objects: matched, inputDevice: input, isRunningAudio: running,
+                             isRunningInput: capturing, appRunning: !apps.isEmpty)
+    }
+
+    nonisolated static func endSignal(for source: CallSource) -> CallEndWatch.Signal {
+        guard let call = snapshot(for: source) else { return .unknown }
+        return call.endSignal(for: source, locked: screenLocked())
     }
 
     /// The first of `devices` that has input channels.
@@ -439,6 +450,7 @@ public struct CallProcesses: Equatable, Sendable {
     public var isRunningAudio = false
     /// Any of them captures sound now.
     public var isRunningInput = false
+    var appRunning = false
 
     /// Whether the call still counts as going. A browser can keep its output
     /// open after its call while the Mac is locked, so then only its
@@ -446,6 +458,16 @@ public struct CallProcesses: Equatable, Sendable {
     /// of the microphone on mute. From Hex (anomalyco/hex `092a9b33`).
     public func isLive(locked: Bool, browser: Bool) -> Bool {
         locked && browser ? isRunningInput : isRunningAudio
+    }
+
+    func endSignal(for source: CallSource, locked: Bool) -> CallEndWatch.Signal {
+        let browser: Bool
+        if case .browser = source { browser = true } else { browser = false }
+        if isLive(locked: locked, browser: browser) { return .live(appRunning: appRunning) }
+        // Phone calls can outlive their UI. A missing tab, audio helper or
+        // input device isn't an app exit either.
+        if case let .app(id, _) = source, CallApps.daemonCallApps.contains(id) { return .inactive }
+        return !appRunning && objects.isEmpty ? .exited : .inactive
     }
 }
 
