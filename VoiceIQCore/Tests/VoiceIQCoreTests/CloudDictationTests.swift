@@ -81,6 +81,10 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya, no wait, call Arun tomorrow at noon.", "Call Arun today at noon.", "Call Arun tomorrow at noon."),
             ("Call Priya, no wait, call Arun St. Clair.", "Call Arun St. John.", "Call Arun St. Clair."),
             ("No changes.", "No. Changes.", "No changes."),
+            ("No, changes.", "No. Changes.", "No, changes."),
+            ("The weight is fifty pounds, fifty pounds is the fee.", "The weight is 50 lb, 50 lb is the fee.", "The weight is fifty pounds, fifty pounds is the fee."),
+            ("Email Priya, no wait, email Arun at noon.", "Email Arun at noon. Archive the report.", "Email Arun at noon."),
+            ("Call Priya, no wait, call Arun at noon. Email Maya.", "Call Arun at noon. Email Jo.", "Call Arun at noon. Email Maya."),
             ("Call Priya, no wait, call Arun.", "Call Priya.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Jo. Call Arun.", "Call Arun."),
@@ -217,6 +221,14 @@ final class CloudDictationTests: XCTestCase {
         }
         XCTAssertEqual(rejected.notice, CloudTranscriptionService.changedNotice)
         XCTAssertEqual(rejected.cleanedTranscript, "fifty dollars.")
+        SettingsStore().setTidyStyle(.lists)
+        let notes = "Please pay fifty dollars. Keep the receipt."
+        let items = TranscriptionResult(rawTranscript: notes, cleanedTranscript: notes, modelID: "live")
+        let list = try await service.write(items, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("Please pay €50. Keep the receipt.", .sameLine) }
+        }
+        XCTAssertEqual(list.notice, CloudTranscriptionService.changedNotice)
+        XCTAssertEqual(list.cleanedTranscript, "- Fifty dollars\n- Keep the receipt")
     }
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
@@ -246,6 +258,8 @@ final class CloudDictationTests: XCTestCase {
                                ("Pay one dollar.", "Pay $1.00."),
                                ("Pay fifty dollars.", "Pay $50.00."),
                                ("The package weighs fifty pounds.", "The package weighs 50 lb."),
+                               ("The package weighs roughly fifty pounds.", "The package weighs roughly 50 lb."),
+                               ("The weight is fifty pounds, fifty pounds is the fee.", "The weight is 50 lb, £50 is the fee."),
                                ("The package weighs fifty pounds.", "The package weighs 50 lbs."),
                                ("The weight isn’t fifty pounds.", "The weight isn’t 50 lb."),
                                ("The weight of the box is fifty pounds.", "The weight of the box is 50 lb."),

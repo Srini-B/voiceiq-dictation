@@ -112,7 +112,7 @@ enum DictationBoundaries {
             // alike, but neither “50” nor “$15” means the same thing.
             // Resolve explicit weight cues before expanding £ to “pounds”.
             var weight = false
-            let measured = text.lowercased().replacing(#/\bweights? of (?:(?!(?:pay|costs?|prices?|fees?|worth|charges?|pounds?|dollars?|sterling)\b)[\p{L}'’-]+ ){1,6}?(?:is|was|are|were)(?:n['’]t)?\b|\p{L}+|[£$€¥₹!?;\n]|\.(?!\d)/#) { match in
+            let measured = text.lowercased().replacing(#/\bweights? of (?:(?!(?:pay|costs?|prices?|fees?|worth|charges?|pounds?|dollars?|sterling)\b)[\p{L}'’-]+ ){1,6}?(?:is|was|are|were)(?:n['’]t)?\b|\p{L}+|[£$€¥₹!?;\n]|\.(?!\d)|,(?!\d|\s*(?:not|and|or|but)\b)/#) { match in
                 let word = String(match.0)
                 if word.hasPrefix("weight of ") || word.hasPrefix("weights of ") { weight = true; return word }
                 switch word {
@@ -123,7 +123,7 @@ enum DictationBoundaries {
                 // “weight training fee” or “an item worth fifty pounds”.
                 case "s", "is", "isn", "t", "are", "aren", "was", "wasn", "were", "weren", "of", "a",
                      "and", "or", "not", "but", "to", "between", "from", "than", "less", "more", "over", "under",
-                     "about", "approximately", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
+                     "about", "approximately", "roughly", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
                      "hundred", "thousand", "million", "billion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
                 }
@@ -253,7 +253,8 @@ enum DictationBoundaries {
             if old.1 == nil && new.1 != nil {
                 // “No, thanks” already separates the reply. “No changes” doesn't.
                 guard old.range.lowerBound == corrected.startIndex, new.range.lowerBound == output.startIndex,
-                      corrected.lowercased().hasPrefix("no, "), output.lowercased().hasPrefix("no. ") else { return false }
+                      corrected.contains(#/(?i)^no, thanks[.!]?$/#),
+                      output.contains(#/(?i)^no\. thanks[.!]?$/#) else { return false }
             }
         }
         let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
@@ -279,12 +280,12 @@ enum DictationBoundaries {
         // uses of “call” as a noun or “add” for money aren't corrections.
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
-                let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
                     .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
                     .replacing(#/\bnoon\b/#, with: "12 pm")
                     .replacing(#/\bmidnight\b/#, with: "12 am")
                     .replacing(#/\b(\d{1,2}):00(?=\b|[ap]m\b)/#) { String($0.1) }
-                    .matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
+                let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
                 let timing = SpokenRepairs.weekdays.union(["at", "before", "after", "on", "by", "in", "around", "until",
                     "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
                     "minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "half", "quarter", "past", "to"])
@@ -294,9 +295,8 @@ enum DictationBoundaries {
                     "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
                     "the", "a", "an", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
-                // An extra “Call Jo” must not pass alongside “Call Arun”.
-                let tracked = withdrawn.union(actionForms.values).union(["text", "message", "ask", "notify", "invite", "add",
-                                                                         "tell", "ping", "remind", "forward"])
+                // Keep the other instructions too. A verb list alone misses
+                // “Archive the report” and “Email Maya” becoming “Email Jo”.
                 let contactForms = ["texts": "text", "texted": "text", "texting": "text",
                                     "tells": "tell", "told": "tell", "telling": "tell",
                                     "pings": "ping", "pinged": "ping", "pinging": "ping",
@@ -307,12 +307,12 @@ enum DictationBoundaries {
                                     "notifies": "notify", "notified": "notify", "notifying": "notify",
                                     "invites": "invite", "invited": "invite", "inviting": "invite",
                                     "adds": "add", "added": "add", "adding": "add"]
-                let mentions = tokens.compactMap { token -> String? in
-                    if tracked.contains(token) { return token }
-                    if let verb = actionForms[token] ?? contactForms[token], tracked.contains(verb) { return verb }
-                    guard token.hasSuffix("'s") else { return nil }
-                    let stem = String(token.dropLast(2))
-                    return tracked.contains(stem) ? stem : nil
+                let mentions = words(normalized).flatMap { token -> [String] in
+                    if withdrawn.contains(token) { return [token] }
+                    if token.hasSuffix("'s") { return [String(token.dropLast(2)), "is"] }
+                    if token == "are" { return ["is"] }
+                    if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
+                    return [contactForms[token] ?? token]
                 }
                 var result = [mentions]
                 let lastWord = tokens.lastIndex { $0.first?.isLetter == true || $0.first?.isNumber == true }

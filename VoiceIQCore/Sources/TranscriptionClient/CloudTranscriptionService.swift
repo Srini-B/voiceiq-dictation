@@ -226,12 +226,12 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         var questionContinues: Bool {
             context.focusedField?.surroundingText?.after.contains(#/^[^.!?\n]*\?/#) == true
         }
-        func tidied(notice: String?) throws -> TranscriptionResult {
+        func tidied(notice: String?, continuation: String? = nil) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(prose) : raw)
+            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(continuation ?? prose) : raw)
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -299,6 +299,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
                 if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
+                    // Once styled, the first bullet hides the repeated prefix.
+                    if style == .lists { return try tidied(notice: Self.changedNotice, continuation: expected) }
                     var fallback = try tidied(notice: Self.changedNotice)
                     if expected != prose {
                         fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
