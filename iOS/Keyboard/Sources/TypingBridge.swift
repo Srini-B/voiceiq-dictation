@@ -182,6 +182,9 @@ final class TypingBridge: ObservableObject {
     /// A dictation is about to be typed through `EditController`, whose edit callback
     /// would otherwise show its text to the dictation before it as an edit.
     func willInsertDictation() {
+        // The strip has its own Undo, separate from the edit panel. A
+        // second, unverified copy of identical words can match the first.
+        keyboard?.hideUndo()
         learning.willInsert(learningContext, in: documentIdentifier)
     }
 
