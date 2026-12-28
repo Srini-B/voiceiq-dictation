@@ -13,7 +13,6 @@ public extension Notification.Name {
 final class DraftStage {
     let draft: TextDraft
     private let turn: InsertTurns.Ticket?
-    private let onShown: () -> Void
     private var showing: Task<DraftShown, Never>?
     /// The transcript offered as the draft, which stays in the field when
     /// the swap doesn't happen (`KeptDraft.heard`).
@@ -21,26 +20,21 @@ final class DraftStage {
     private var ended = false
     private var withdrawn = false
 
-    init(draft: TextDraft, turn: InsertTurns.Ticket?, onShown: @escaping () -> Void) {
+    init(draft: TextDraft, turn: InsertTurns.Ticket?) {
         self.draft = draft
         self.turn = turn
-        self.onShown = onShown
     }
 
     func show(_ text: String) {
-        guard showing == nil else { return }
+        guard showing == nil, !withdrawn, !ended else { return }
         heard = text
-        showing = Task { [weak self, draft, turn, onShown] in
+        showing = Task { [weak self, draft, turn] in
             await turn?.waitForPreviousPlaced()
-            // Cancelled (Esc) or finished while it waited its turn.
             guard self?.ended == false, self?.withdrawn == false else { return .notInserted }
             let shown = await draft.show(text)
             // A draft that never went in leaves the place to the written
             // text, which takes the whole turn.
-            if shown != .notInserted { turn?.markPlaced() }
-            // The job may have ended while the draft went in: its cleanup has
-            // run, so nothing would take the writing animation down again.
-            if shown == .shown, self?.ended == false { onShown() }
+            if shown != .notInserted && shown != .pending { turn?.markPlaced() }
             return shown
         }
     }
@@ -48,12 +42,7 @@ final class DraftStage {
     /// How the draft went in; `.notInserted` when the written text came
     /// first and the draft never started.
     func shown() async -> DraftShown {
-        guard let showing else {
-            // Too late for a draft: the written text goes in alone.
-            showing = Task { .notInserted }
-            return .notInserted
-        }
-        return await showing.value
+        return await showing?.value ?? .notInserted
     }
 
     /// The job ends without written text (Esc, no speech, a failure): a

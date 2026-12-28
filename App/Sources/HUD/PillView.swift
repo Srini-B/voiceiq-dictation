@@ -132,7 +132,7 @@ struct PillView: View {
             beacon(ring: VQ.Colors.accent, warning: model.slow) {
                 HStack(spacing: 5) {
                     WaveformView(writing: model.writing)
-                    if model.slow || expanded {
+                    if model.slow || expanded || model.writing {
                         Text(processingLabel)
                             .font(VoiceIQUI.TypeScale.label())
                             .foregroundStyle(VoiceIQUI.Colors.onSurfaceVariant)

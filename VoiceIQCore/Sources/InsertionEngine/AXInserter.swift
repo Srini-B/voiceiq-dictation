@@ -8,12 +8,12 @@ import VoiceIQBridge
 ///
 /// Verification is mandatory: Electron apps report AX set success without
 /// inserting (Electron #36337/#37465). We verify by comparing the element's value
-/// before and after — substitution-proof (smart quotes) and lie-proof: if the
-/// value didn't change, the insert didn't happen and the ladder falls through.
+/// before and after. Once a write may have reached the host, never send it twice.
 @MainActor
 public enum AXInserter {
     public enum Result {
         case landed
+        case unconfirmed
         /// AX couldn't do it here — the paste tier is still appropriate.
         case notPossible
         /// Another app owns focus, or a draft would go to another field.
@@ -172,6 +172,7 @@ public enum AXInserter {
     }
 
     static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
+        if let stopped = context.focusedField?.stoppedIn, !CFEqual(stopped.element, element) { return false }
         if let target = context.targetPID, let pid {
             guard pid == target else { return false }
             if !isDraft { return true }
@@ -180,7 +181,7 @@ public enum AXInserter {
         return true
     }
 
-    static func insert(_ text: String, context: DictationContext, isDraft: Bool) async -> Result {
+    static func insert(_ text: String, context: DictationContext, isDraft: Bool, stillWanted: () -> Bool) async -> Result {
         if let bundleID = context.targetAppBundleID, AppQuirks.forcePaste.contains(bundleID) {
             return .notPossible
         }
@@ -225,6 +226,12 @@ public enum AXInserter {
             }
         }
 
+        // Web editors can accept AXSelectedText without committing it. Use a
+        // single guarded paste from the start, never an AX write plus a paste.
+        if FieldDraft.isChromiumOrElectron(bundleID: context.targetAppBundleID,
+                                           bundleURL: NSRunningApplication(processIdentifier: elementPID)?.bundleURL)
+            || FieldDraft.isInWebArea(element) { return .notPossible }
+
         // Readable value is the precondition for verification; without it we cannot
         // prove the insert landed, so we fall to paste rather than risk a double.
         guard let before = stringValue(of: element) else { return .notPossible }
@@ -232,16 +239,15 @@ public enum AXInserter {
         var settable = DarwinBoolean(false)
         AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
         guard settable.boolValue else { return .notPossible }
-        guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef) == .success else {
-            return .notPossible
-        }
+        guard stillWanted() else { return .focusElsewhere }
+        let write = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
+        guard write == .success || write == .cannotComplete else { return .notPossible }
 
         var after = stringValue(of: element)
         var landed = after != nil && after != before
         if !landed {
             // Some apps (web content, async editors) update the AX value a beat
-            // late; re-check before falling to paste — a false negative here
-            // would DOUBLE-insert (AX landed + ⌘V lands again; audit #9). Poll
+            // late. Never fall through to a second write (audit #9). Poll
             // rather than sleep the full budget: most apps answer on the first
             // step, and only the slow ones pay the rest.
             for _ in 0..<3 {
@@ -252,9 +258,9 @@ public enum AXInserter {
             }
         }
         if !landed {
-            Log.insertion.info("AXInserter: set reported success but value unchanged after re-check — falling to paste")
+            Log.insertion.info("AXInserter: write unconfirmed; not sending a second copy")
         }
-        return landed ? .landed : .notPossible
+        return landed ? .landed : .unconfirmed
     }
 
     public static func focusedField(targetPID: pid_t?, bundleID: String?) -> FieldSnapshot? {

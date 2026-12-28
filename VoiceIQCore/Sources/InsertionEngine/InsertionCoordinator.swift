@@ -94,8 +94,21 @@ public struct InsertionCoordinator: TextInserting {
         // waits: Return goes only to this field.
         let returnTarget = ReturnAfterPaste.isWanted(for: context) ? ReturnAfterPaste.focusedElement() : nil
 
+        // The user can move the cursor while recording. After Stop, never
+        // replace a new selection or follow focus to a different field.
+        func sameTarget() -> Bool {
+            guard stillWanted() else { return false }
+            guard let target = context.focusedField?.stoppedIn else { return true }
+            guard let current = AXInserter.focusedElement(targetPID: context.targetPID),
+                  CFEqual(current, target.element) else { return false }
+            let now = PasteCheck.reading(of: current)
+            return Self.canInsert(stopped: target.reading, current: now)
+        }
         // Tier 1: AX direct insertion.
-        switch await AXInserter.insert(text, context: context, isDraft: isDraft) {
+        switch await AXInserter.insert(text, context: context, isDraft: isDraft, stillWanted: sameTarget) {
+        case .unconfirmed:
+            // A draft has its own longer read-back and ledger.
+            return (isDraft ? .inserted : .unconfirmed, true)
         case .landed:
             Log.insertion.info("inserted via AX")
             // The write doesn't scroll the field to the new text as typing does.
@@ -145,6 +158,11 @@ public struct InsertionCoordinator: TextInserting {
             return (.frontmostChanged, false)
         }
 
+        guard sameTarget() else {
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
+            copy(text)
+            return (.fellBackToClipboard, false)
+        }
         // Tier 2a: apps where ⌘V fails get the text typed instead.
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         if let mode = TypingInserter.mode(bundleID: context.targetAppBundleID, bundleURL: bundleURL) {
@@ -175,7 +193,7 @@ public struct InsertionCoordinator: TextInserting {
         // the clipboard, so only a dictation's waits for the read.
         let expected = context.targetPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
         if await paster.paste(text, waitsForRead: !isDraft, stillSelected: {
-            stillWanted() && expected != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == expected
+            sameTarget() && expected != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == expected
                 && !PasswordField.isFocused
         }) {
             Log.insertion.info("⌘V posted")
@@ -224,6 +242,11 @@ public struct InsertionCoordinator: TextInserting {
         }
         copy(text)
         return (.fellBackToClipboard, false)
+    }
+
+    static func canInsert(stopped: PasteCheck.Reading?, current: PasteCheck.Reading?) -> Bool {
+        guard let current else { return stopped == nil }
+        return current.selectionLength == 0 || current == stopped
     }
 }
 #endif

@@ -122,13 +122,17 @@ public final class FieldDraft: TextDraft {
         // value, or a caret the text marker puts on an empty line before a
         // line break, can't be swapped exactly: the written text goes in once
         // (#245).
-        if BrowserPageURL.isBrowser(bundleID), PasteCheck.offsetsAreAmbiguous(element, reading) {
+        let web = isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
+            || BrowserPageURL.isBrowser(bundleID) || isInWebArea(element)
+        var selectable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &selectable) == .success,
+              selectable.boolValue else { return nil }
+        if web, PasteCheck.offsetsAreAmbiguous(element, reading) {
             Log.insertion.info("draft: none here — the field's offsets can't place one")
             return nil
         }
         let draft = FieldDraft(element: element, context: context, inserter: inserter, marks: marks,
-                               usesPasteOnly: isChromiumOrElectron(bundleID: bundleID, bundleURL: bundleURL)
-                                   || bundleID?.hasPrefix("com.apple.Safari") == true || isInWebArea(element),
+                               usesPasteOnly: web,
                                place: place)
         if let caret = caretRect(in: element, at: reading.caret, of: reading.value),
            let clip = visibleFrame(of: element), let spot = spinnerSpot(for: caret, in: clip) {
@@ -323,7 +327,7 @@ public final class FieldDraft: TextDraft {
         }
         // The user may have typed paragraphs since `begin` checked the
         // offsets (#245).
-        if BrowserPageURL.isBrowser(context.targetAppBundleID), PasteCheck.offsetsAreAmbiguous(element, before) {
+        if usesPasteOnly, PasteCheck.offsetsAreAmbiguous(element, before) {
             Log.insertion.info("draft: none here — the field's offsets can't place one")
             marks.clear()
             return .notInserted
@@ -341,7 +345,10 @@ public final class FieldDraft: TextDraft {
         attemptStartedAt = Date()
         let insert = await inserter.insertReportingTier(fitted, context: context, isDraft: true,
                                                         stillWanted: { [weak self] in
-                                                            self.map { !$0.stopped && !$0.ended } ?? false
+                                                            guard let self, !self.stopped, !self.ended,
+                                                                  let current = Self.focusedTarget(context: self.context),
+                                                                  CFEqual(current, self.element) else { return false }
+                                                            return PasteCheck.reading(of: current) == before
                                                         })
         guard insert.outcome == .inserted else {
             marks.clear()
@@ -367,8 +374,12 @@ public final class FieldDraft: TextDraft {
             if let now = PasteCheck.reading(of: element), now.value != field.ledger.value {
                 changed = true
                 readBack = now.value.utf16.count - before.value.utf16.count
-                if let span = field.ledger.add(id, text: fitted, at: before.caret, over: before.selectionLength,
-                                               landedIn: now.value) {
+                // AX may expose a partial write before the complete one.
+                // Compare each sample to the same pre-write ledger.
+                var candidate = field.ledger
+                if let span = candidate.add(id, text: fitted, at: before.caret, over: before.selectionLength,
+                                            landedIn: now.value) {
+                    field.ledger = candidate
                     landed = span.text
                     break
                 }
@@ -386,27 +397,22 @@ public final class FieldDraft: TextDraft {
                 if failureIsTheField { MacDraftPlaces.shared.misread(place) }
                 Log.insertion.debug("draft: inserted \(fitted.utf16.count, privacy: .public) units, the field grew by \(readBack, privacy: .public)")
                 Log.insertion.info("draft: went in but not as one exact insert — it stays")
+                _ = field.sync()
+                keptDraftInField = false
                 keptReason = "the draft couldn't be followed in the field"
                 return .lost
             }
             // Nothing showed. Let the paste's own read-back finish (quiet for
             // a draft, so the raw text is never offered). Either way the place
-            // gets no more drafts. A field still exactly as before after an
-            // Accessibility write never took it, so the written text goes in
-            // by the usual ladder; after a ⌘V, or a field that changed, the
-            // paste may be there, so the written text never goes in beside it.
+            // gets no more drafts. A delayed write can still appear.
             await inserter.finishPendingPaste()
             if let now = PasteCheck.reading(of: element), now.value == before.value {
                 refusedByApp()
                 // A field can take a paste and still read as before (a
                 // terminal clears its input box once it passes the text on):
                 // after a ⌘V the written text never goes in beside it.
-                guard insert.byAccessibility else {
-                    Log.insertion.info("draft: the field never showed the paste — it may be there; no more drafts in this place")
-                    return .unseen
-                }
                 Log.insertion.info("draft: the field never showed the write — no more drafts in this place")
-                return .notInserted
+                return .unseen
             }
             Log.insertion.info("draft: not seen in the field in time — the written text is in Paste last")
             keptReason = "the draft didn't show in time"
@@ -580,8 +586,14 @@ public final class FieldDraft: TextDraft {
             Log.insertion.info("draft: the field didn't take the selection — kept as it was")
             return false
         }
-        if !usesPasteOnly,
-           AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, written as CFTypeRef) == .success {
+        guard stillSelected() else {
+            await restoreIfStillSelected()
+            keptReason = "the selection changed before the swap"
+            return false
+        }
+        let write = usesPasteOnly ? AXError.attributeUnsupported
+            : AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, written as CFTypeRef)
+        if write == .success || write == .cannotComplete {
             // An app that took the write may show it late; a ⌘V now could
             // put the text in twice. Wait for it, and never paste after it.
             let deadline = Date().addingTimeInterval(Self.landingWait)
@@ -659,7 +671,7 @@ public final class FieldDraft: TextDraft {
               Self.focusedTarget(context: context).map({ CFEqual($0, element) }) == true,
               let reading = PasteCheck.reading(of: element),
               DraftSpan(location: location, text: landed).isIntact(in: reading.value) else { return false }
-        let lines = visibleLines(location: location, length: landed.utf16.count)
+        let lines = visibleLines(location: location, text: landed)
         guard !lines.isEmpty else { return false }
         marks.highlight(lines)
         return true
@@ -692,12 +704,12 @@ public final class FieldDraft: TextDraft {
 
     private func drawUnderline() {
         guard let span = field?.ledger.draft(id) else { return marks.underline([]) }
-        marks.underline(visibleLines(location: span.location, length: span.length))
+        marks.underline(visibleLines(location: span.location, text: span.text))
     }
 
-    private func visibleLines(location: Int, length: Int) -> [CGRect] {
+    private func visibleLines(location: Int, text: String) -> [CGRect] {
         guard let clip = Self.visibleFrame(of: element) else { return [] }
-        return Self.lineRects(in: element, location: location, length: length)
+        return Self.lineRects(in: element, location: location, text: text)
             .compactMap { Self.clipped($0, to: clip) }
     }
 
@@ -890,8 +902,14 @@ public final class FieldDraft: TextDraft {
     /// One rect per line the range covers, from the field's line ranges;
     /// a single rect when the field has no line attributes and the range
     /// fits on one line; none otherwise.
-    static func lineRects(in element: AXUIElement, location: Int, length: Int) -> [CGRect] {
-        guard length > 0, let oneLine = bounds(in: element, location: location, length: 1) else { return [] }
+    static func lineRects(in element: AXUIElement, location: Int, text: String) -> [CGRect] {
+        // A fitted leading space can wrap with zero width. Asking for one
+        // UTF-16 unit can also split an emoji. Measure a whole visible glyph.
+        let leading = text.prefix(while: \.isWhitespace)
+        guard let glyph = text[leading.endIndex...].first,
+              let oneLine = bounds(in: element, location: location + leading.utf16.count, length: glyph.utf16.count)
+        else { return [] }
+        let length = text.utf16.count
         let field = frame(of: element)
         let end = location + length
         if let first = line(in: element, at: location), let last = line(in: element, at: end - 1), last >= first {
