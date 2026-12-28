@@ -298,7 +298,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // Compare the same span on both sides. A restart may already
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
-                if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
+                // A restart can hide the first verb of “Call Priya, no wait,
+                // call Arun”. Restore only the spoken prefix for comparison.
+                let restore = expected != prose && prose.hasSuffix(expected) && DictationBoundaries.correcting(prose) != prose
+                let comparison = restore ? String(prose.dropLast(expected.count)) + unechoed : unechoed
+                if !DictationBoundaries.accepts(comparison, heard: restore ? prose : expected, questionContinues: questionContinues) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.
                     if style == .lists, expected != prose {

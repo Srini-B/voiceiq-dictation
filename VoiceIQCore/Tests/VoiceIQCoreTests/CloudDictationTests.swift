@@ -63,6 +63,8 @@ final class CloudDictationTests: XCTestCase {
             ("It does not weigh more than an item worth fifty pounds.", "It does not weigh more than an item worth 50 lb.", "It does not weigh more than an item worth fifty pounds."),
             ("The package weighs fifty pounds.", "The package weighs £50.", "The package weighs fifty pounds."),
             ("The package weighs fifty pounds.", "The package weighs 15 lbs.", "The package weighs fifty pounds."),
+            ("The package weighs in at fifty pounds.", "The package weighs in at £50.", "The package weighs in at fifty pounds."),
+            ("Pay fifty U.S. dollars.", "Pay fifteen U.S. dollars.", "Pay fifty U.S. dollars."),
             ("The weight isn’t fifty pounds.", "The weight isn’t £50.", "The weight isn’t fifty pounds."),
             ("The weight of the box is fifty pounds.", "The weight of the box is £50.", "The weight of the box is fifty pounds."),
             ("It weighs three-quarters of a pound.", "It weighs £0.75.", "It weighs three-quarters of a pound."),
@@ -77,6 +79,7 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya, no wait, call Arun at noon.", "Call Arun at noon. Delete the file.", "Call Arun at noon."),
             ("Call Priya, no wait, call Arun at noon.", "Call Arun at noon. Forward this to Jo.", "Call Arun at noon."),
             ("Call Priya, no wait, call Arun at noon.", "Call Arun at midnight.", "Call Arun at noon."),
+            ("Call Priya, no wait, call Arun at 5 PM. Tomorrow we ship.", "Call Arun at 5 PM tomorrow. We ship.", "Call Arun at 5 PM. Tomorrow we ship."),
             ("Call Priya, no wait, call Arun at noon please.", "Call Arun please.", "Call Arun at noon please."),
             ("Call Priya, no wait, call Arun by five thirty.", "Call Arun by 5:45.", "Call Arun by five thirty."),
             ("Call Priya, no wait, call Arun at five PM.", "Call Arun at 5 AM.", "Call Arun at five PM."),
@@ -239,6 +242,14 @@ final class CloudDictationTests: XCTestCase {
         }
         XCTAssertEqual(contacts.notice, CloudTranscriptionService.changedNotice)
         XCTAssertEqual(contacts.cleanedTranscript, "- Arun\n- Pay fifty dollars")
+        SettingsStore().setTidyStyle(.sentences)
+        for response in ["Call Arun. Pay $50.", "Arun. Pay $50."] {
+            let accepted = try await service.write(correction, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (response, .sameLine) }
+            }
+            XCTAssertNil(accepted.notice)
+            XCTAssertEqual(accepted.cleanedTranscript, "Arun. Pay $50.")
+        }
     }
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
@@ -274,6 +285,9 @@ final class CloudDictationTests: XCTestCase {
                                ("Pay fifty dollars.", "Pay $50.00."),
                                ("The package weighs fifty pounds.", "The package weighs 50 lb."),
                                ("The package weighs roughly fifty pounds.", "The package weighs roughly 50 lb."),
+                               ("The package weighs in at fifty pounds.", "The package weighs in at 50 lb."),
+                               ("Pay fifty U.S. dollars.", "Pay $50."),
+                               ("Pay fifty U.K. pounds.", "Pay £50."),
                                ("The weight is fifty pounds, fifty pounds is the fee.", "The weight is 50 lb, £50 is the fee."),
                                ("The package weighs fifty pounds.", "The package weighs 50 lbs."),
                                ("The weight isn’t fifty pounds.", "The weight isn’t 50 lb."),
@@ -295,6 +309,7 @@ final class CloudDictationTests: XCTestCase {
                                ("Call Priya, no wait, call Arun Kumar by five thirty.", "Call Arun Kumar by 5:30."),
                                ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12 PM."),
                                ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12:00pm."),
+                               ("Call Priya, no wait, call Arun at noon. Tomorrow we ship.", "Call Arun at 12 PM. Tomorrow we ship."),
                                ("Call Priya, no wait, call Arun at 5:30 p.m. tomorrow.", "Call Arun at 5:30 PM tomorrow."),
                                ("Call Priya, no wait, call Prof. Cannot wait.", "Call Prof. Can't wait."),
                                ("Call Priya, no wait, call Prof. Will not wait.", "Call Prof. Won't wait."),

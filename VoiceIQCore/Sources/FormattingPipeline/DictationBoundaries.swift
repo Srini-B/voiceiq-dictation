@@ -122,7 +122,7 @@ enum DictationBoundaries {
                 // Keep linked measurements but not unrelated nouns such as
                 // “weight training fee” or “an item worth fifty pounds”.
                 case "s", "is", "isn", "t", "are", "aren", "was", "wasn", "were", "weren", "of", "a",
-                     "and", "or", "not", "but", "to", "between", "from", "than", "less", "more", "over", "under",
+                     "and", "or", "not", "but", "to", "in", "at", "between", "from", "than", "less", "more", "over", "under",
                      "about", "approximately", "roughly", "nearly", "exactly", "around", "only", "just", "point", "half", "quarter", "quarters",
                      "hundred", "thousand", "million", "billion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
@@ -150,7 +150,7 @@ enum DictationBoundaries {
                 .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { String($0.1) + " is" }
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
-                .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
+                .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|(?:british|u\.? ?k\.?) (?=pounds?\b)|(?:american|u\.? ?s\.?) (?=dollars?\b))/#, with: "")
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
@@ -287,9 +287,12 @@ enum DictationBoundaries {
         // uses of “call” as a noun or “add” for money aren't corrections.
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
-                let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
+                // abbreviation before a lowercase continuation loses it.
+                let normalized = text.replacing(#/([aApP])\.[mM]\.(?= [a-z])/#) { String($0.1) + "m" }
+                    .lowercased().replacingOccurrences(of: "’", with: "'")
                     .replacing(#/(\d)(?=[ap]\.? ?m\b)/#) { String($0.1) + " " }
-                    .replacing(#/\b([ap])\.? ?m\b\.?/#) { String($0.1) + "m" }
+                    .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
                     .replacing(#/\bnoon\b/#, with: "12 pm")
                     .replacing(#/\bmidnight\b/#, with: "12 am")
                     .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
