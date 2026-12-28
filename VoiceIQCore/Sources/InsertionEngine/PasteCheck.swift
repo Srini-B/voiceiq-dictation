@@ -161,15 +161,10 @@ import ApplicationServices
 extension PasteCheck {
     /// The focused element and what it holds, or nil when it can't be read.
     @MainActor
-    static func focusedReading() -> (element: AXUIElement, reading: Reading)? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.25)
-        var focusedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
+    static func focusedReading(context: DictationContext, isDraft: Bool) -> (element: AXUIElement, reading: Reading)? {
+        guard let element = AXInserter.focusedElement(context: context, isDraft: isDraft) else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.25)
-        guard !PasswordField.contains(element), let reading = reading(of: element) else { return nil }
+        guard let reading = reading(of: element) else { return nil }
         return (element, reading)
     }
 
@@ -214,15 +209,15 @@ extension PasteCheck {
     /// after the paste makes the result unknown. `delays`
     /// adds reads after `readDelays`, later than the last.
     @MainActor
-    static func watch(element: AXUIElement, before: Reading, text: String, postedAt: Date,
-                      laterReads delays: [TimeInterval] = []) async -> Verdict {
+    static func watch(before: (element: AXUIElement, reading: Reading), context: DictationContext,
+                      isDraft: Bool, text: String, postedAt: Date, laterReads delays: [TimeInterval] = []) async -> Verdict {
         for delay in readDelays + delays {
             let wait = postedAt.addingTimeInterval(delay).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard !userActed(since: postedAt) else { return .unknown }
-            let current = focusedReading()
-            let sameField = current.map { CFEqual($0.element, element) } ?? false
-            let verdict = PasteCheck.verdict(before: before, after: sameField ? current?.reading : nil, text: text)
+            guard let current = focusedReading(context: context, isDraft: isDraft),
+                  CFEqual(current.element, before.element) else { return .unknown }
+            let verdict = PasteCheck.verdict(before: before.reading, after: current.reading, text: text)
             guard verdict == .missed else { return verdict }
         }
         Log.insertion.warning("⌘V posted but the field never changed")

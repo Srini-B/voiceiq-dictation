@@ -28,8 +28,8 @@ public struct InsertionCoordinator: TextInserting {
     /// cannot be read. Run it before `insert`, so whoever tracks the insert
     /// sees the text that landed.
     @MainActor
-    public static func fitted(_ text: String, context: DictationContext) -> String {
-        guard let element = AXInserter.focusedElement(targetPID: context.targetPID),
+    public static func fitted(_ text: String, context: DictationContext, isDraft: Bool = false) -> String {
+        guard let element = AXInserter.focusedElement(context: context, isDraft: isDraft),
               var surrounding = AXInserter.surroundingText(of: element) else { return LineStart.dropped(from: text) }
         surrounding.kind = AXInserter.fieldKind(of: element, context: context)
         return surrounding.fitted(text)
@@ -104,8 +104,7 @@ public struct InsertionCoordinator: TextInserting {
                 // Stop target couldn't be identified must not follow focus.
                 return context.recordingEndedAt == nil
             }
-            guard let current = AXInserter.focusedElement(targetPID: context.targetPID, allowAppLookup: !isDraft),
-                  CFEqual(current, target.element) else { return false }
+            guard let current = AXInserter.focusedElement(context: context, isDraft: isDraft) else { return false }
             let now = PasteCheck.reading(of: current)
             return Self.canInsert(stopped: target.reading, current: now)
         }
@@ -117,7 +116,7 @@ public struct InsertionCoordinator: TextInserting {
         case .landed:
             Log.insertion.info("inserted via AX")
             // The write doesn't scroll the field to the new text as typing does.
-            if let focused = PasteCheck.focusedReading()?.element {
+            if let focused = AXInserter.focusedElement(context: context, isDraft: isDraft) {
                 await ScrollToCaret.ensureVisible(focused, context: context)
             }
             await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
@@ -170,7 +169,7 @@ public struct InsertionCoordinator: TextInserting {
             return (.fellBackToClipboard, false)
         }
         let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
-        let before = drawsOwnText ? nil : PasteCheck.focusedReading()
+        let before = drawsOwnText ? nil : PasteCheck.focusedReading(context: context, isDraft: isDraft)
         // Tier 2a: apps where ⌘V fails get the text typed instead. Posting
         // every key is no more a receipt than posting a paste.
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
@@ -179,7 +178,7 @@ public struct InsertionCoordinator: TextInserting {
             case .typed:
                 Log.insertion.info("typed instead of pasting (\(String(describing: mode), privacy: .public))")
                 let sent = mode == .paced ? TypingInserter.plain(text) : text
-                guard let before, await PasteCheck.watch(element: before.element, before: before.reading,
+                guard let before, await PasteCheck.watch(before: before, context: context, isDraft: isDraft,
                                                         text: sent, postedAt: Date()) == .landed else {
                     return (.unconfirmed, false)
                 }
@@ -222,8 +221,8 @@ public struct InsertionCoordinator: TextInserting {
             let laterReads = !isDraft
                 ? [PasteInserter.readDeadline + PasteInserter.afterReadDelay + 0.1] : []
             let check = Task { @MainActor () -> PasteCheck.Verdict in
-                await PasteCheck.watch(element: before.element, before: before.reading, text: text,
-                                       postedAt: postedAt, laterReads: laterReads)
+                await PasteCheck.watch(before: before, context: context, isDraft: isDraft,
+                                       text: text, postedAt: postedAt, laterReads: laterReads)
             }
             paster.pasteCheck = check
             // Drafts have a stricter read-back in FieldDraft. For a final,

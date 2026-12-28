@@ -332,7 +332,7 @@ public final class FieldDraft: TextDraft {
             marks.clear()
             return .notInserted
         }
-        let fitted = InsertionCoordinator.fitted(text, context: context)
+        let fitted = InsertionCoordinator.fitted(text, context: context, isDraft: true)
         replaced = Self.slice(before.value, before.caret, before.selectionLength)
         // Nothing to show (a lone mark fitted away), or a selection of the
         // same text, which a paste would leave as it is and so can't be told

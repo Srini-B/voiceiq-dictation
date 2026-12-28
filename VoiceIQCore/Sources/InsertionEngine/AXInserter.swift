@@ -116,6 +116,14 @@ public enum AXInserter {
         return element
     }
 
+    /// Fit, guard and verify a write against the same control. The PID is
+    /// already checked by the lookup; at Stop we also pinned the element.
+    static func focusedElement(context: DictationContext, isDraft: Bool) -> AXUIElement? {
+        guard let element = focusedElement(targetPID: context.targetPID, allowAppLookup: !isDraft),
+              acceptsFocus(element, pid: context.targetPID, context: context, isDraft: isDraft) else { return nil }
+        return element
+    }
+
     /// What a line break does in `element` (`FieldKind`): a text area is a
     /// document unless its app is a chat, a terminal or a code editor, or
     /// VoiceiQ presses Return after the text there; a text field, search

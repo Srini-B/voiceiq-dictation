@@ -73,6 +73,24 @@ separates three cases:
   and cleared stale Undo before verification. Cost: 235,774 input, 48,855
   output (45,317 thinking), 2,261,284 cache reads. Weekly remaining 95% to
   94%, five-hour remaining 81% to 75%.
+- On `cbd9045d`, both new regressions failed on the previous code and
+  passed with the fixes. The Mac mini passed both builds, the plist check,
+  853 Core tests, the separate clipboard check and 142 Release keyboard
+  tests. The runs excluded language fixtures under the test policy. One
+  layout test and one optional keyboard test skipped. The installed,
+  signed and notarized Mac build launched in test mode. The runner put
+  back build 100 and the original preferences. A separate in-process
+  `NSTextView` probe returned “One. + Two. mine” after out-of-order
+  replacements and a manual edit. With simulated Spark offsets it wrote
+  only “Sent.” and with identical words it confirmed “Same.” without
+  another write. This exercised the coordinator and ledger, not external
+  Accessibility. An offscreen signed probe also rendered the Mac pill.
+- Third Neon pass on `cbd9045d`: 93/100, no open High or Medium. One Low:
+  the insertion guard could see a field the app identified but fitting
+  and read-back could not. Use the same identity check for all three,
+  keeping app-only lookup off for drafts. Cost: 166,603 input, 44,550
+  output (42,109 thinking), 703,344 cache reads. Weekly remaining 92% to
+  91%, five-hour remaining 69% to 65%.
 
 The release owner handles rollout. Roll back the PR as a unit if needed:
 the bridge additions are optional and no stored History migration is required.
