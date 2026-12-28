@@ -180,6 +180,7 @@ enum DictationBoundaries {
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
                 .replacing(#/\ban? (?=(?:dollar|pound|euro|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
+                .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
             // from an ambiguous scale such as “one to two million”.
@@ -214,7 +215,7 @@ enum DictationBoundaries {
             let ranged = normalized.replacing(#/ (to|and) /#) { match in
                 guard match.range.lowerBound >= rangeEnd else { return String(match.0) }
                 let right = normalized[match.range.upperBound...].prefix(120)
-                guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy)\b/#) else { return String(match.0) }
+                guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|eurocent|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy)\b/#) else { return String(match.0) }
                 let last = end.1.split { $0 == " " || $0 == "-" }.map(String.init)
                 guard endpoint(last[...]) != nil else { return String(match.0) }
                 let prefix = normalized[..<match.range.lowerBound].suffix(120)
@@ -289,14 +290,20 @@ enum DictationBoundaries {
                     }
                     // Combine minor units before comparing either scope or
                     // amounts. This never adds a currency to the insertion.
-                    if ["cent", "cents", "penny", "pence", "paisa", "paise"].contains(word),
-                       let last = result.last, let minor = Int(last), (0...99).contains(minor) {
+                    if ["cent", "cents", "eurocent", "penny", "pence", "paisa", "paise"].contains(word),
+                       let last = result.last, let count = Int(last), count >= 0 {
                         result.removeLast()
-                        let units = ["cent", "cents"].contains(word) ? ["dollars", "euros"]
-                            : (["penny", "pence"].contains(word) ? ["pounds"] : ["rupees"])
-                        var unit = units[0], major = "0"
+                        let units: [String]
+                        switch word {
+                        case "cent", "cents": units = ["dollars", "euros"]
+                        case "eurocent": units = ["euros"]
+                        case "penny", "pence": units = ["pounds"]
+                        default: units = ["rupees"]
+                        }
+                        let minor = count % 100
+                        var unit = units[0], major = String(count / 100)
                         let end = result.count - (result.last == "and" ? 1 : 0)
-                        if end >= 2, let paired = units.first(where: { result[end - 1] == $0 || result[end - 1] == String($0.dropLast()) }),
+                        if count < 100, end >= 2, let paired = units.first(where: { result[end - 1] == $0 || result[end - 1] == String($0.dropLast()) }),
                            Int(result[end - 2]) != nil {
                             major = result[end - 2]
                             unit = paired
