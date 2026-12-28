@@ -91,6 +91,8 @@ final class CloudDictationTests: XCTestCase {
             ("Email Priya, no wait, email Arun at noon.", "Email Arun at noon. Archive the report.", "Email Arun at noon."),
             ("Call Priya, no wait, call Arun at noon. Email Maya.", "Call Arun at noon. Email Jo.", "Call Arun at noon. Email Maya."),
             ("Call Priya, no wait, call Arun.", "Call Priya.", "Call Arun."),
+            ("Email Priya, no wait, email her manager.", "Email her manager.", "Email Priya, no wait, email her manager."),
+            ("Call Arun, no wait, call his assistant.", "Call his assistant.", "Call Arun, no wait, call his assistant."),
             ("Call Priya, no wait, call Arun.", "Call Jo.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Jo. Call Arun.", "Call Arun."),
             ("Call Priya, no wait, call Arun.", "Call Arun, Jo, and Maya.", "Call Arun."),
@@ -250,6 +252,16 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertNil(accepted.notice)
             XCTAssertEqual(accepted.cleanedTranscript, "Arun. Pay $50.")
         }
+        field.set(nil, surroundingText: SurroundingText(before: "Please", after: ""))
+        let request = "Please, call Priya, no wait, call Arun. Pay fifty dollars."
+        let polite = TranscriptionResult(rawTranscript: request, cleanedTranscript: request, modelID: "live")
+        for response in ["Please call Arun. Pay $50.", "call Arun. Pay $50."] {
+            let accepted = try await service.write(polite, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (response, .sameLine) }
+            }
+            XCTAssertNil(accepted.notice)
+            XCTAssertEqual(accepted.cleanedTranscript, "call Arun. Pay $50.")
+        }
     }
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
@@ -311,6 +323,8 @@ final class CloudDictationTests: XCTestCase {
                                ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12:00pm."),
                                ("Call Priya, no wait, call Arun at noon. Tomorrow we ship.", "Call Arun at 12 PM. Tomorrow we ship."),
                                ("Call Priya, no wait, call Arun at 5:30 p.m. tomorrow.", "Call Arun at 5:30 PM tomorrow."),
+                               ("Call Priya, no wait, call Arun at 5:30 p.m., tomorrow.", "Call Arun at 5:30 PM, tomorrow."),
+                               ("Call Priya, no wait, call Arun at 5:30 p. m. tomorrow.", "Call Arun at 5:30 PM tomorrow."),
                                ("Call Priya, no wait, call Prof. Cannot wait.", "Call Prof. Can't wait."),
                                ("Call Priya, no wait, call Prof. Will not wait.", "Call Prof. Won't wait."),
                                ("Call Priya, no wait, call Arun at five thirty p m.", "Call Arun at 5:30 PM."),
@@ -406,6 +420,8 @@ final class CloudDictationTests: XCTestCase {
         for (raw, expected) in [
             ("Call Priya, no wait, call Arun.", "Call Arun."),
             ("Call Priya no wait call Arun.", "Call Arun."),
+            ("Email Priya, no wait, email her manager.", "Email Priya, no wait, email her manager."),
+            ("Notify Jo, no wait, notify their team.", "Notify Jo, no wait, notify their team."),
             ("Call Priya, no wait, call Arun Kumar.", "Call Arun Kumar."),
             ("Call Priya, no wait, call Arun, no wait, call Maya.", "Call Maya."),
             ("Call Priya, no wait, call Arun. Email Priya.", "Call Arun. Email Priya."),

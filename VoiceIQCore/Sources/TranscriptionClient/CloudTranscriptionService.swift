@@ -301,7 +301,15 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // A restart can hide the first verb of “Call Priya, no wait,
                 // call Arun”. Restore only the spoken prefix for comparison.
                 let restore = expected != prose && prose.hasSuffix(expected) && DictationBoundaries.correcting(prose) != prose
-                let comparison = restore ? String(prose.dropLast(expected.count)) + unechoed : unechoed
+                var comparison = unechoed
+                if restore {
+                    let prefix = prose.dropLast(expected.count)
+                    if let last = prefix.last, let first = unechoed.first,
+                       last.isLetter || last.isNumber, first.isLetter || first.isNumber {
+                        comparison = " " + comparison
+                    }
+                    comparison = String(prefix) + comparison
+                }
                 if !DictationBoundaries.accepts(comparison, heard: restore ? prose : expected, questionContinues: questionContinues) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.

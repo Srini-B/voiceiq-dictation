@@ -54,6 +54,10 @@ enum DictationBoundaries {
                 guard step.3.isEmpty || target != step.range.upperBound,
                       let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
                       !Hesitations.removing(from: String(name.0)).isEmpty else { break }
+                // “Email her manager” needs the preceding name. A pronoun
+                // or a reference to the same group isn't a new name.
+                if ["her", "hers", "him", "his", "them", "their", "theirs", "it", "its", "both", "all",
+                    "that", "those", "these", "the", "same", "also", "just", "only", "instead", "not"].contains(name.0.lowercased()) { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
             }
@@ -288,10 +292,10 @@ enum DictationBoundaries {
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 // Keep the stop in “5 PM. Tomorrow we ship.” Only a dotted
-                // abbreviation before a lowercase continuation loses it.
-                let normalized = text.replacing(#/([aApP])\.[mM]\.(?= [a-z])/#) { String($0.1) + "m" }
+                // abbreviation before a continuation loses its final dot.
+                let normalized = text.replacing(#/(\d)(?=[aApP]\.? ?[mM]\b)/#) { String($0.1) + " " }
+                    .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
                     .lowercased().replacingOccurrences(of: "’", with: "'")
-                    .replacing(#/(\d)(?=[ap]\.? ?m\b)/#) { String($0.1) + " " }
                     .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
                     .replacing(#/\bnoon\b/#, with: "12 pm")
                     .replacing(#/\bmidnight\b/#, with: "12 am")
