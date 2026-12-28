@@ -15,7 +15,7 @@ enum DictationBoundaries {
         let joined = text.replacing(
             #/(?i)\b(if|unless|until|whether|only when)\. (the|this|that|they|we|you|he|she|it) (?=\w)/#
         ) { match in
-            if text[..<match.range.lowerBound].suffix(3).lowercased() == "as " { return String(match.0) }
+            if text[..<match.range.lowerBound].suffix(4).contains(#/(?i)\bas $/#) { return String(match.0) }
             return String(match.1) + " " + match.2.lowercased() + " "
         }
         // Require the negative main clause too. A leading “If the tests
@@ -37,7 +37,7 @@ enum DictationBoundaries {
     static func correcting(_ text: String) -> String {
         guard !literal(text) else { return text }
         let reversed = text.replacing(
-            #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait),? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
+            #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait)[.,]? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
         ) { match in
             guard match.2.isEmpty != match.4.isEmpty, match.3.lowercased() == match.5.lowercased() else {
                 return String(match.0)
@@ -71,7 +71,7 @@ enum DictationBoundaries {
 
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
-    static func accepts(_ written: String, heard: String) -> Bool {
+    static func accepts(_ written: String, heard: String, after: String) -> Bool {
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
@@ -84,7 +84,7 @@ enum DictationBoundaries {
             }
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
-            let tokens = expanded.replacingOccurrences(of: "’", with: "'")
+            let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[, ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
@@ -126,15 +126,29 @@ enum DictationBoundaries {
         let corrected = correcting(input)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let questions = SpokenRepairs.askingQuestions(corrected)
-        if questions.hasSuffix("?") && !output.hasSuffix("?") { return false }
-        if questions.filter({ $0 == "?" }).count > output.filter({ $0 == "?" }).count { return false }
+        // The remainder of this sentence can already supply its final mark.
+        let fieldEndsQuestion = questions.hasSuffix("?") && !output.hasSuffix("?")
+            && after.contains(#/^[^.!?\n]*\?/#)
+        if questions.hasSuffix("?") && !output.hasSuffix("?") && !fieldEndsQuestion { return false }
+        if questions.filter({ $0 == "?" }).count > output.filter({ $0 == "?" }).count + (fieldEndsQuestion ? 1 : 0) { return false }
 
-        // A stranded condition may be joined. A new sentence with its own
-        // main clause (“If it fails, call me”) is not a stranded condition.
-        let stranded = #/(?i)\b(?:not|never|cannot|\w+n['’]t)[.!?]\s|[.!?]\s+(?:if|until|unless|only when)\b[^,;.!?\n]*(?=[.!?]|$)/#
-        let leading = #/(?i)[.!?]\s+(?:if|until|unless|only when)\b[^,;.!?\n]+,/#
-        if output.ranges(of: stranded).count > corrected.ranges(of: stranded).count
-            || output.ranges(of: leading).count < corrected.ranges(of: leading).count { return false }
+        // Compare each occurrence, so joining a fragment never buys a
+        // second break after “not” or moves another condition across a stop.
+        let negative = #/(?i)\b(?:no|not|never|cannot|\w+n['’]t)\b([.!?]\s|\n)?/#
+        for (old, new) in zip(corrected.matches(of: negative), output.matches(of: negative)) {
+            if old.1 == nil && new.1 != nil { return false }
+        }
+        let condition = #/(?i)(^|[.!?]\s+|\n\s*)?\b(?:if|until|unless|only when)\b/#
+        func hasRequest(_ tail: Substring) -> Bool {
+            let clause = tail.prefix { !".!?\n".contains($0) }
+            return clause.contains(#/(?i),\s*(?!(?:please|thanks|thank you)\s*$)\w|\s\w+\s+\w+\s+(?:call|send|tell|use|show|notify|give|let|please|do|wait|ship|check)\b/#)
+        }
+        for (old, new) in zip(corrected.matches(of: condition), output.matches(of: condition)) {
+            let ledRequest = old.1 != nil && hasRequest(corrected[old.range.upperBound...])
+            let leadsRequest = new.1 != nil && hasRequest(output[new.range.upperBound...])
+            if ledRequest && !leadsRequest { return false }
+            if old.1 == nil && new.1 != nil && !leadsRequest { return false }
+        }
 
         let source = words(corrected)
         let answer = words(output)
@@ -146,7 +160,7 @@ enum DictationBoundaries {
         let shared = Set(source).intersection(answer)
         if questions.contains("?") && shared.isEmpty { return false }
         if source.starts(with: ["no"]) != answer.starts(with: ["no"]) { return false }
-        let markers: Set<String> = ["not", "never", "cannot", "unless", "until", "if", "only", "without", "neither", "nor"]
+        let markers: Set<String> = ["no", "not", "never", "cannot", "unless", "until", "if", "only", "without", "neither", "nor"]
         func scope(_ tokens: [String]) -> [String] {
             var previous = ""
             var result: [String] = []

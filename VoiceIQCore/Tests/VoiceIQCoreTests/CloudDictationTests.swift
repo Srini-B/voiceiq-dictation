@@ -52,6 +52,13 @@ final class CloudDictationTests: XCTestCase {
             ("Do not publish until I approve.", "Do not. Publish until I approve.", "Do not publish until I approve."),
             ("Send it if I agree.", "Send it. If I agree.", "Send it if I agree."),
             ("Wait. If it fails, call me.", "Wait if it fails. Call me.", "Wait. If it fails, call me."),
+            ("Wait. If it fails call me.", "Wait if it fails. Call me.", "Wait. If it fails call me."),
+            ("Do not ship it. Until Sarah confirms.", "Do not. Ship it until Sarah confirms.", "Do not ship it. Until Sarah confirms."),
+            ("Send it if I agree, please.", "Send it. If I agree, please.", "Send it if I agree, please."),
+            ("Ship it with no changes.", "Ship it with changes.", "Ship it with no changes."),
+            ("Do not pay $1.50.", "Do not pay $1.90.", "Do not pay $1.50."),
+            ("Do not exceed 12.5%.", "Do not exceed 99.5%.", "Do not exceed 12.5%."),
+            ("Um, delete the file.", "I deleted the file.", "Delete the file."),
             ("Ask Jo to call Ann.", "Ask Ann to call Jo.", "Ask Jo to call Ann."),
             ("Call me unless it fails.", "Call me if it fails.", "Call me unless it fails."),
             ("Call me if the tests pass.", "Call me if the tests fail.", "Call me if the tests pass."),
@@ -76,6 +83,20 @@ final class CloudDictationTests: XCTestCase {
             }
             XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, raw)
             XCTAssertEqual(result.cleanedTranscript, expected, raw)
+        }
+    }
+
+    func testContinuousSpeechRespectsQuestionAfterCursor() async throws {
+        let raw = "Can you send"
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        for after in [" the invoice?", " the invoice. Are you there?"] {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: "", after: after))
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (raw, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, after.contains(".") ? "Can you send?" : raw)
+            XCTAssertEqual(result.notice, after.contains(".") ? CloudTranscriptionService.changedNotice : nil)
         }
     }
 
@@ -111,6 +132,7 @@ final class CloudDictationTests: XCTestCase {
                                ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
                                ("Send the file. Call Jo.", "1. Send the file.\n2. Call Jo."),
                                ("Wait. If it fails, call me.", "- Wait.\n- If it fails, call me."),
+                               ("Wait. If it fails, call me.", "- Wait\n- If it fails, call me"),
                                ("Do not sent the invoice.", "Do not send the invoice."),
                                ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
                                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
@@ -142,6 +164,8 @@ final class CloudDictationTests: XCTestCase {
             ("Call Friday, no, make that Monday. Do not email.", "Call Monday. Do not email."),
             ("Call Friday no make that Monday morning, don't email.", "Call Monday morning. Don't email."),
             ("Do not send it. Actually, no, send it.", "Send it."),
+            ("Do not send it. Scratch that. Send it.", "Send it."),
+            ("The question was if. It could work.", "The question was if it could work."),
             ("Send the file actually no do not send the file.", "Do not send the file."),
             ("Do not send it. Actually, no, call me.", "Do not send it. Actually, no, call me."),
             ("Can you check if the job is ready", "Can you check if the job is ready?")

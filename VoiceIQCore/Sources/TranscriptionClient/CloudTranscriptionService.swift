@@ -285,7 +285,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // Compare the same span on both sides. A restart may already
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
-                if !DictationBoundaries.accepts(unechoed, heard: expected) {
+                let after = context.focusedField?.surroundingText?.after ?? ""
+                if !DictationBoundaries.accepts(unechoed, heard: expected, after: after) {
                     return try tidied(notice: Self.changedNotice)
                 }
             }
