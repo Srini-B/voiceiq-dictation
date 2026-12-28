@@ -229,7 +229,9 @@ enum DictationBoundaries {
                 let ends: Set<String> = [
                     "if", "unless", "until", "when", "because", "since", "so", "as", "while", "once",
                     "at", "before", "after", "on", "tomorrow", "today", "tonight", "by", "in", "around",
-                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for", "with"
+                    "now", "then", "later", "instead", "please", "to", "about", "regarding", "for", "with",
+                    "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
+                    "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
                 let mentions = tokens.compactMap { token -> String? in
                     if withdrawn.contains(token) { return token }
@@ -239,11 +241,13 @@ enum DictationBoundaries {
                 }
                 var result = [mentions]
                 for i in tokens.indices where actions.contains(tokens[i]) {
-                    // Match the same clause starts as the correction pass.
-                    guard i == 0 || ".!?,;\n".contains(tokens[i - 1]) else { continue }
+                    // A comma after a leading condition or time is optional.
+                    // Keep the action and recipient on both sides, skipping nouns.
+                    if i > 0, ["a", "an", "the", "my", "your", "his", "her", "our", "their", "this", "that"].contains(tokens[i - 1]) { continue }
                     var end = i + 1
-                    while end < tokens.count, tokens[end].first?.isLetter == true,
-                          end == i + 1 || (!ends.contains(tokens[end]) && !actions.contains(tokens[end])) {
+                    while end < tokens.count, tokens[end].first?.isLetter == true {
+                        if end > i + 1, ends.contains(tokens[end]) || actions.contains(tokens[end])
+                            || ValidationGate.openingNumber([tokens[end]]) != nil { break }
                         end += 1
                     }
                     result.append(Array(tokens[i..<end]))
