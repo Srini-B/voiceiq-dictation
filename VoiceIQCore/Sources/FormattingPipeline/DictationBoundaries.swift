@@ -75,22 +75,40 @@ enum DictationBoundaries {
         func words(_ text: String) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
-            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:,[0-9]{3})*)( (?:million|billion|thousand)\b)?(%?)/#) { match in
+            let expanded = text.lowercased().replacing(#/([$€£₹¥]?)([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = value + String(match.3 ?? "")
                 guard let unit = units[String(match.1)] else { return amount + (match.4.isEmpty ? "" : " percent") }
                 return amount + " " + unit + (amount == "1" || unit == "yen" ? "" : "s")
             }
+            // Separate the fractional part before parsing cardinals: the
+            // five in “one point five million” isn't five million.
             let tokens = expanded.replacingOccurrences(of: "’", with: "'")
+                .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
+                .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
             var result: [String] = []
             var index = 0
             while index < tokens.count {
                 // A bounded lookahead keeps long dictations linear.
-                if let number = ValidationGate.openingNumber(Array(tokens[index...].prefix(24))) {
-                    result.append(String(number.value))
+                let window = tokens[index...].prefix(24).prefix { $0 != "point" }
+                if let number = ValidationGate.openingNumber(Array(window)) {
+                    var value = String(number.value)
                     index += number.count
+                    if index + 1 < tokens.count, tokens[index] == "point" {
+                        var fraction = ""
+                        let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+                        var end = index + 1
+                        while end < tokens.count {
+                            if let digit = digits.firstIndex(of: tokens[end]) { fraction += String(digit) }
+                            else if tokens[end].allSatisfy(\.isNumber) { fraction += tokens[end] }
+                            else { break }
+                            end += 1
+                        }
+                        if !fraction.isEmpty { value += "." + fraction; index = end }
+                    }
+                    result.append(value)
                 } else {
                     // Don't equate an imperative opener with a completion
                     // report ("Delete the file" vs "Deleted the file").
@@ -159,7 +177,14 @@ enum DictationBoundaries {
             let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent"]
             func amounts(_ tokens: [String]) -> [[String]] {
                 tokens.indices.dropFirst().compactMap { i in
-                    units.contains(tokens[i]) && Int(tokens[i - 1]) != nil ? [tokens[i - 1], tokens[i]] : nil
+                    guard units.contains(tokens[i]) else { return nil }
+                    let scaled = ["million", "billion", "thousand", "crore", "lakh"].contains(tokens[i - 1])
+                    let start = i - (scaled ? 2 : 1)
+                    guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
+                    var value = tokens[start]
+                    if !scaled, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
+                       let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
+                    return [value, scaled ? tokens[i - 1] : "", tokens[i]]
                 }
             }
             if amounts(source) != amounts(answer) { return false }
