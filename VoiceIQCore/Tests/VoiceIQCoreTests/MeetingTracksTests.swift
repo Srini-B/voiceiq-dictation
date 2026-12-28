@@ -492,11 +492,15 @@ final class MeetingTracksTests: XCTestCase {
             }
             var confirmed = transcriber
             confirmed.allowReplacingOldWindows = true
-            do {
-                _ = try await confirmed.transcribe(folder: root)
-                XCTFail("Retry still requires provider approval")
-            } catch {
-                XCTAssertEqual(error as? TranscriptionError, .approvalRequired)
+            // A new worker after a transient failure resumes only this
+            // provider's migration. The next provider still stops above.
+            for attempt in [confirmed, transcriber] {
+                do {
+                    _ = try await attempt.transcribe(folder: root)
+                    XCTFail("Retry still requires provider approval")
+                } catch {
+                    XCTAssertEqual(error as? TranscriptionError, .approvalRequired)
+                }
             }
             try FileManager.default.removeItem(at: metaURL)
             let room = try await transcriber.transcribe(folder: root)

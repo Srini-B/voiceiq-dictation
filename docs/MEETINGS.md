@@ -48,8 +48,11 @@ Rooms and separate tracks keep v11 for quiet cuts, otherwise v8 for
 AssemblyAI or v9 for Gemini. If a mixed call needs to replace windows
 from v8–v11, automatic recovery stops before the first new request.
 Press **Retry** after the cost warning to resend audio to the approved
-provider. The provider may charge again. Saved transcripts stay in place
-until processing succeeds.
+provider. The provider may charge again. The v12 cache holds a local
+`replacement-approved` marker for that meeting and provider until all
+windows finish, so a network interruption can resume the same request.
+The marker never replaces provider approval. The warning itself leaves
+the saved transcript intact.
 
 Normally, a 100 ms window must clear the quietest decile by 10 dB and
 exceed −70 dBFS. In a recording with little silence, the quietest decile

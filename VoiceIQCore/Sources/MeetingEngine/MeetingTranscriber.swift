@@ -176,23 +176,32 @@ public struct MeetingTranscriber: Sendable {
     private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
         let windows = self.windows(audio.activeRegions())
+        // Scoped by meeting, provider, window size and cache generation.
+        // A transient failure replaces the warning in the meeting status.
+        let approval = cache.appendingPathComponent("replacement-approved")
+        let fm = FileManager.default
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
             // A queued retry or speaker repair must not silently resend
             // completed audio just because the label format changed.
-            if audio.isOnline && !allowReplacingOldWindows {
+            if audio.isOnline && !fm.fileExists(atPath: approval.path) {
                 let folder = cache.deletingLastPathComponent()
-                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                for name in try fm.contentsOfDirectory(atPath: folder.path)
                 where ["v8", "v9", "v10", "v11"].contains(where: { name.hasPrefix("transcribe-\($0)-") }) {
                     let old = folder.appendingPathComponent(name)
-                    if try FileManager.default.contentsOfDirectory(atPath: old.path).contains(where: {
+                    if try fm.contentsOfDirectory(atPath: old.path).contains(where: {
                         $0.hasSuffix(".json") && Int($0.dropLast(5)) != nil
-                    }) { throw MeetingFailure.incompatibleWindows }
+                    }) {
+                        guard allowReplacingOldWindows else { throw MeetingFailure.incompatibleWindows }
+                        try Data().write(to: approval, options: .atomic)
+                        break
+                    }
                 }
             }
             return try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
                                         label: "window \(index + 1)/\(windows.count)")
         }
         if audio.isOnline {
+            if fm.fileExists(atPath: approval.path) { try fm.removeItem(at: approval) }
             words = Self.markOwner(words, audio: audio)
             words = Self.byTrack(words, audio: audio)
         }
