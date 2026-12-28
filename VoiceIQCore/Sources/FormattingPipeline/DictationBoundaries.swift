@@ -294,11 +294,21 @@ enum DictationBoundaries {
                     var name = Array(tokens[i...i + 1])
                     var end = i + 2
                     while end < tokens.count {
+                        if tokens[end] == ".", end + 1 < tokens.count {
+                            let previous = tokens[end - 1]
+                            if TidyText.endsAbbreviation(Array(previous + "."), at: previous.count),
+                               tokens[end + 1].first?.isLetter == true {
+                                name.append(tokens[end + 1])
+                                end += 2
+                                continue
+                            }
+                        }
                         if tokens[end] == "," || (tokens[end] == "." && tokens[end - 1].count == 1) {
                             end += 1
                             if end < tokens.count {
                                 let opener = tokens[end].prefix { $0 != "'" }
-                                if ["i", "he", "she", "it", "they", "we", "you", "send", "tell", "give", "show", "do", "let"].contains(String(opener)) { break }
+                                if tokens[end].hasSuffix("n't") || ["i", "he", "she", "it", "they", "we", "you", "there",
+                                    "send", "tell", "give", "show", "do", "let", "pay", "check"].contains(String(opener)) { break }
                             }
                         }
                         guard end < tokens.count, tokens[end].first?.isLetter == true else { break }
@@ -400,7 +410,8 @@ enum DictationBoundaries {
                 let start = i - (shift > 0 ? 2 : 1)
                 guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
                 var value = tokens[start]
-                if shift == 0, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
+                if shift == 0, !value.contains("."), ["pound", "pounds"].contains(tokens[i]), i + 1 < tokens.count,
+                   i + 2 == tokens.count || !units.contains(tokens[i + 2]),
                    let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
                 let unit = tokens[i]
                 return [decimal(value, shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
