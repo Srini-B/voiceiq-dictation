@@ -11,3 +11,19 @@ The 0.30.0 release review found that two different fields could share one Access
 The [meeting check](https://github.com/Srini-B/voiceiq-dictation/pull/485#pullrequestreview-6531937450) also reproduced: with dictation exclusion enabled, the saved meeting mic track kept none of 560 post-Stop samples while the main actor was blocked. The mic now masks the dictation interval by input time, before conversion and again on output. This keeps the private samples out of the converter's history without extending silence through the field lookup. Manual mute still wins. Untimed input keeps the conservative drain rule.
 
 The [rerun](https://github.com/Srini-B/voiceiq-dictation/pull/485#issuecomment-8154440600) kept all 560 later samples and silenced all 240 private ones. [Neon](https://github.com/Srini-B/voiceiq-dictation/pull/485#issuecomment-8154675637) closed the retry and handoff findings. Two smaller cases reproduced on the Mac mini: Stop during a device change left a gap at 125 ms even though the new mic never started, and an empty muted buffer started the meeting clock and entered the copy path. Record the gap only on a successful switch and skip empty buffers before starting the clock or copying samples.
+
+## A previous insert could delay the next Stop
+
+The second release review found a delay before the coordinator received the intent. On the Mac mini a previous detached insertion held the main actor in a simulated Accessibility read. A background thread sent the next key-down through `EventTapEngine.handle` without posting a system event. [#487](https://github.com/Srini-B/voiceiq-dictation/pull/487) closes both tracks on the tap thread before enqueueing the UI work. The switch to the neutral clipboard notice also distinguished an unidentified field from a proven focus change. Neither path posted a paste or Return.
+
+| 16 kHz synthetic markers during a 1.5 s stall | Before | With tap cutoff |
+| --- | ---: | ---: |
+| Pre-Stop samples in each dictation output | 8,000 | 8,000 |
+| Later samples on the stream | 24,000 | 0 |
+| Later samples read from the CAF | 22,720 | 0 |
+| Private samples heard in the meeting | 0 | 0 |
+| Later samples the meeting kept | 0 | 24,000 |
+
+The results matched for a second key-down, a key press during a pill-started recording and an unlocked `.finalize` sent to the tap callback. Mac has no key-up recording mode. This probe didn't drive an iPhone, a physical mic or a real editor. Untimed input still depends on callback arrival and the recording cannot guarantee recovery of audio delayed beyond the 160 ms drain wait.
+
+The [refused-start regression](https://github.com/Srini-B/voiceiq-dictation/pull/487#discussion_r5078916680) also reproduced: a press during finalization left its ID behind. The next ⌘Esc missed the recording and the fake inserter received text. A refusal now retires only the matching pending ID. A queued or denied start leaves the earlier job in the foreground.

@@ -218,9 +218,19 @@ public final class DictationCoordinator: ObservableObject {
         inputBoundary.presses(from: engine)
     }
 
+    /// The app can refuse a press before the coordinator sees it, for
+    /// example while the screen is locked or the mic is unavailable.
+    public func refuseHotkey(_ press: DictationHotkey) {
+        inputBoundary.refuse(press)
+    }
+
     @discardableResult
     public func handle(_ press: DictationHotkey) -> Bool {
-        if press.intent == .begin { return beginSession(keyID: press.sessionID) }
+        if press.intent == .begin {
+            let accepted = beginSession(keyID: press.sessionID)
+            if !accepted { refuseHotkey(press) }
+            return accepted
+        }
         // The pill or a voice stop may have got there first. Never apply an
         // old key to the recording that replaced it while the stream waited.
         guard !press.asksToCancel, press.sessionID == session?.id else { return false }
@@ -275,10 +285,8 @@ public final class DictationCoordinator: ObservableObject {
 
     @discardableResult
     private func beginSession(keyID: UUID? = nil) -> Bool {
-        // The previous field can still be checking the write. Its insert
-        // ticket stays with the job, not with the microphone.
-        if state == .transcribing || state == .inserting { detachInFlightSession() }
-        guard state == .idle || state.isTerminal else {
+        let overlaps = state == .transcribing || state == .inserting
+        guard state == .idle || state.isTerminal || overlaps else {
             Log.session.info("begin ignored: session already active (\(String(describing: self.state), privacy: .public))")
             return false
         }
@@ -296,6 +304,9 @@ public final class DictationCoordinator: ObservableObject {
         // newer press already waiting in the stream.
         guard inputBoundary.begin(id: id, fromKey: keyID != nil, at: startedAt) else { return true }
         #endif
+        // Only an accepted recording takes the foreground away from a job
+        // still transcribing or checking the write in the previous field.
+        if overlaps { detachInFlightSession() }
         state = .idle
         coachingHint = nil
         insertedNotice = nil

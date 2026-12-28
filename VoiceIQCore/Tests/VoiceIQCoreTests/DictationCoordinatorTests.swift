@@ -319,6 +319,30 @@ final class DictationCoordinatorTests: XCTestCase {
         await waitUntil { c.capturesInFlight == 0 }
     }
 
+    func testRefusedHotkeyDuringFinalizeDoesNotSwallowEscape() async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        let drain = HeldCall()
+        capture.stopping = drain
+        defer { drain.finish() }
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { drain.started }
+        engine.onIntent?(.begin, true)
+        let busy = await presses.next()
+        XCTAssertFalse(c.handle(try XCTUnwrap(busy)))
+        engine.resetGrammar()
+        engine.onIntent?(.cancel, false)
+        let escape = await presses.next()
+        c.handle(try XCTUnwrap(escape))
+        XCTAssertEqual(c.state, .cancelled)
+        drain.finish()
+        await waitUntil { c.capturesInFlight == 0 && c.state.isTerminal }
+        XCTAssertNil(inserter.insertedText)
+    }
+
     func testPressAndStopQueuedTogetherCannotStartTheMicAfterStop() async throws {
         let c = makeCoordinator()
         let engine = EventTapEngine()

@@ -67,6 +67,14 @@ struct DictationInputBoundary: Sendable {
         return stream
     }
 
+    /// A refused begin never owns a later ⌘Esc. The tap may already have
+    /// received Stop and a new begin while the old one waited for the UI.
+    func refuse(_ press: DictationHotkey) {
+        state.withLock { input in
+            if input.pendingBegin == press.sessionID { input.pendingBegin = nil }
+        }
+    }
+
     /// A start queued behind a slow insert can already have its Stop in the
     /// queue. Don't start a mic for it, even if the password check took time.
     func begin(id: UUID, fromKey: Bool, at start: Date) -> Bool {

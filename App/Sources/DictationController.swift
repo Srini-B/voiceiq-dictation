@@ -139,6 +139,7 @@ final class DictationController {
                 // dictation there would record the room behind a locked Mac
                 // (FluidVoice ignores it too, altic-dev/FluidVoice).
                 if intent == .begin, Self.screenIsLocked {
+                    self.coordinator.refuseHotkey(press)
                     self.engine.resetGrammar()
                     continue
                 }
@@ -174,6 +175,7 @@ final class DictationController {
                     }
                 }
                 if intent == .begin, !capturing, let notice = Self.microphoneBlocker {
+                    self.coordinator.refuseHotkey(press)
                     if press.fromModifier {
                         // .begin comes at modifier-down, before the grammar can
                         // tell a dictation press from ⌥-letter: no recording now,
