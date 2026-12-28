@@ -1040,7 +1040,7 @@ public enum ValidationGate {
     /// the number ("nine one one", "twenty first", "15 hundred thousand",
     /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
     /// ordinal that can't join it ends it ("one second").
-    private static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
+    static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
         let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {

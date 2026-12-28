@@ -51,9 +51,13 @@ final class CloudDictationTests: XCTestCase {
             ("Do not publish until I approve.", "Publish until I approve.", "Do not publish until I approve."),
             ("Do not publish until I approve.", "Do not. Publish until I approve.", "Do not publish until I approve."),
             ("Send it if I agree.", "Send it. If I agree.", "Send it if I agree."),
+            ("Wait. If it fails, call me.", "Wait if it fails. Call me.", "Wait. If it fails, call me."),
+            ("Ask Jo to call Ann.", "Ask Ann to call Jo.", "Ask Jo to call Ann."),
             ("Call me unless it fails.", "Call me if it fails.", "Call me unless it fails."),
             ("Do not call Ann. Call Jo.", "Call Ann. Do not call Jo.", "Do not call Ann. Call Jo."),
             ("Send it now.", "Do not send it now.", "Send it now."),
+            ("Do not pay fifty dollars.", "Do not pay $15.", "Do not pay fifty dollars."),
+            ("Do not pay $50.", "Do not pay €50.", "Do not pay $50."),
             ("What is the date?", "The date is Monday.", "What is the date?"),
             ("Delete the file.", "I deleted the file.", "Delete the file."),
             ("Send it Tuesday no make that Wednesday do not attach it.", "Send it Tuesday. Do not attach it.",
@@ -68,12 +72,45 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
+        for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
+                               ("Can you send five hundred dollars?", "Can you send $500?"),
+                               ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (written, .sameLine) }
+            }
+            XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, written)
+        }
+    }
+
     func testContinuousSpeechKeepsLiteralsAndLeadingConditions() throws {
         for raw in ["If the tests pass send it.", "Do not ship. Until it passes, use the old build.",
+                    "Don't call. Unless it fails send the email.",
                     "Do not ship.\n\nUntil it passes.", "She said “Do not ship. Until it passes.”"] {
             let result = try CloudTranscriptionService.smartResult(
                 .init(text: raw, words: [], model: "smart", audioSeconds: 4), context: DictationContext(), replacements: [])
             XCTAssertEqual(result.cleanedTranscript, raw)
+        }
+    }
+
+    func testContinuousSpeechAcceptsExplicitCorrectionsAndQuestions() async throws {
+        for (raw, expected) in [
+            ("Check whether. The invoice is ready. Tell me if. It is late.",
+             "Check whether the invoice is ready. Tell me if it is late."),
+            ("Call Friday no make that Monday do not email.", "Call Monday. Do not email."),
+            ("Call Friday, no, make that Monday. Do not email.", "Call Monday. Do not email."),
+            ("Can you check if the job is ready", "Can you check if the job is ready?")
+        ] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (expected, .sameLine) }
+            }
+            XCTAssertNil(result.notice, raw)
+            XCTAssertEqual(result.cleanedTranscript, expected)
+            let fallback = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(fallback.cleanedTranscript, expected)
         }
     }
 
