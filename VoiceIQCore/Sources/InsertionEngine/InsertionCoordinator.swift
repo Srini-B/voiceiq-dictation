@@ -98,7 +98,11 @@ public struct InsertionCoordinator: TextInserting {
         // replace a new selection or follow focus to a different field.
         func sameTarget() -> Bool {
             guard stillWanted() else { return false }
-            guard let target = context.focusedField?.stoppedIn else { return true }
+            guard let target = context.focusedField?.stoppedIn else {
+                // Manual Paste last has no recording. A dictation whose
+                // Stop target couldn't be identified must not follow focus.
+                return context.recordingEndedAt == nil || context.focusedField == nil
+            }
             guard let current = AXInserter.focusedElement(targetPID: context.targetPID),
                   CFEqual(current, target.element) else { return false }
             let now = PasteCheck.reading(of: current)
@@ -124,7 +128,8 @@ public struct InsertionCoordinator: TextInserting {
             if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.frontmostChanged, false)
-        case .notATextField:
+        case .targetChanged, .notATextField:
+            if PasswordField.isFocused { return (.blockedSecureField, false) }
             copy(text)
             return (.fellBackToClipboard, false)
         case .passwordField:
@@ -200,9 +205,7 @@ public struct InsertionCoordinator: TextInserting {
             guard let before else {
                 // Where the field never shows the paste, nothing proves it
                 // landed, so no Return goes in after it.
-                if drawsOwnText { return (.inserted, false) }
-                await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
-                return (.inserted, false)
+                return (isDraft ? .inserted : .unconfirmed, false)
             }
             let postedAt = Date()
             // A dictation's paste may be offered lazily, and an app may read
@@ -211,27 +214,26 @@ public struct InsertionCoordinator: TextInserting {
             // the clipboard the read is about to restore) before it lands.
             let laterReads = !isDraft
                 ? [PasteInserter.readDeadline + PasteInserter.afterReadDelay + 0.1] : []
-            let check = Task { @MainActor [paster] () -> PasteCheck.Verdict in
+            let check = Task { @MainActor () -> PasteCheck.Verdict in
                 await PasteCheck.watch(element: before.element, before: before.reading, text: text,
-                                       postedAt: postedAt, laterReads: laterReads) {
-                    guard !isDraft else { return }
-                    Log.insertion.info("paste missed — text copied instead")
-                    copy(text)
-                    NotificationCenter.default.post(name: .voiceIQPasteMissed, object: text)
-                }
+                                       postedAt: postedAt, laterReads: laterReads)
             }
             paster.pasteCheck = check
-            // A readable field must show the text before Return goes in: a
-            // paste the app ignored would otherwise send whatever draft or
-            // command was already in the field.
-            if ReturnAfterPaste.isWanted(for: context) {
-                if await check.value == .landed {
-                    await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
-                } else {
-                    Log.insertion.info("paste not seen in the field — no Return")
-                }
+            // Drafts have a stricter read-back in FieldDraft. For a final,
+            // do not flash success, track a user edit or press Return just
+            // because the event was posted. Never replay an uncertain paste.
+            if isDraft { return (.inserted, false) }
+            switch await check.value {
+            case .landed:
+                await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
+                return (.inserted, false)
+            case .unknown:
+                return (.unconfirmed, false)
+            case .missed:
+                if PasswordField.isFocused { return (.blockedSecureField, false) }
+                copy(text)
+                return (.fellBackToClipboard, false)
             }
-            return (.inserted, false)
         }
 
         // Tier 3: clipboard floor.

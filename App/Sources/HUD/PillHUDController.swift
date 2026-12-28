@@ -83,6 +83,9 @@ final class PillHUDController {
         case .final(let text):
             model.previews.removeAll { $0.id == id }
             showDraftNotice("✓ Final: " + text.prefix(160), final: true)
+        case .saved(let text):
+            model.previews.removeAll { $0.id == id }
+            showDraftNotice("In History: " + text.prefix(160), final: true)
         case .clear:
             model.previews.removeAll { $0.id == id }
         }

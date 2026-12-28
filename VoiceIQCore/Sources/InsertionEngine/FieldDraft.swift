@@ -737,8 +737,7 @@ public final class FieldDraft: TextDraft {
         return false
     }
 
-    /// The focused element when it belongs to the frontmost target app and
-    /// is the field the dictation started in.
+    /// Both the app and the system must still point to the field at Stop.
     static func focusedTarget(context: DictationContext) -> AXUIElement? {
         guard let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
             return nil
@@ -750,7 +749,9 @@ public final class FieldDraft: TextDraft {
               let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
         let element = unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, 0.25)
-        if let start = context.focusedField?.element, !CFEqual(start as CFTypeRef, element) { return nil }
+        if let stop = context.focusedField?.stoppedIn {
+            guard sameFocus(stop.element, app: element, system: AXInserter.focusedElement(targetPID: pid)) else { return nil }
+        } else if let start = context.focusedField?.element, !CFEqual(start as CFTypeRef, element) { return nil }
         return element
     }
 

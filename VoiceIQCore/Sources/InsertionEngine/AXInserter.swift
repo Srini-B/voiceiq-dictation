@@ -18,6 +18,8 @@ public enum AXInserter {
         case notPossible
         /// Another app owns focus, or a draft would go to another field.
         case focusElsewhere
+        /// The original field is still focused, but its selection changed.
+        case targetChanged
         /// Focus is on a control that never takes text (a button, a menu, a
         /// slider), so a ⌘V would do nothing and the words would look pasted.
         case notATextField
@@ -172,7 +174,9 @@ public enum AXInserter {
     }
 
     static func acceptsFocus(_ element: AnyObject, pid: pid_t?, context: DictationContext, isDraft: Bool) -> Bool {
-        if let stopped = context.focusedField?.stoppedIn, !CFEqual(stopped.element, element) { return false }
+        if let stopped = context.focusedField?.stoppedIn {
+            return CFEqual(stopped.element, element) && pid == context.targetPID
+        }
         if let target = context.targetPID, let pid {
             guard pid == target else { return false }
             if !isDraft { return true }
@@ -234,17 +238,19 @@ public enum AXInserter {
 
         // Readable value is the precondition for verification; without it we cannot
         // prove the insert landed, so we fall to paste rather than risk a double.
-        guard let before = stringValue(of: element) else { return .notPossible }
+        guard let before = PasteCheck.reading(of: element) else { return .notPossible }
 
         var settable = DarwinBoolean(false)
         AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable)
         guard settable.boolValue else { return .notPossible }
-        guard stillWanted() else { return .focusElsewhere }
+        guard stillWanted() else { return .targetChanged }
         let write = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
         guard write == .success || write == .cannotComplete else { return .notPossible }
 
-        var after = stringValue(of: element)
-        var landed = after != nil && after != before
+        func confirmed() -> Bool {
+            PasteCheck.verdict(before: before, after: PasteCheck.reading(of: element), text: text) == .landed
+        }
+        var landed = confirmed()
         if !landed {
             // Some apps (web content, async editors) update the AX value a beat
             // late. Never fall through to a second write (audit #9). Poll
@@ -252,8 +258,7 @@ public enum AXInserter {
             // step, and only the slow ones pay the rest.
             for _ in 0..<3 {
                 try? await Task.sleep(nanoseconds: 40_000_000)
-                after = stringValue(of: element)
-                landed = after != nil && after != before
+                landed = confirmed()
                 if landed { break }
             }
         }
@@ -277,14 +282,6 @@ public enum AXInserter {
               !PasswordField.contains(element),
               fieldText(of: element) != nil else { return nil }
         return FieldSnapshot(element: element, pid: pid, bundleID: bundleID)
-    }
-
-    nonisolated static func stringValue(of element: AXUIElement) -> String? {
-        var valueRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success else {
-            return nil
-        }
-        return valueRef as? String
     }
 
     /// The field's text for auto-learn. WhatsApp's message box reports no

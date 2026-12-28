@@ -214,12 +214,6 @@ final class DictationController {
             }
         }
 
-        NotificationCenter.default.addObserver(forName: .voiceIQPasteMissed, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.showBackgroundNotice("The text didn't go in — copied, press ⌘V to paste", for: 5.0, sound: nil)
-            }
-        }
-
         NotificationCenter.default.addObserver(forName: .voiceIQDraftKept, object: nil, queue: .main) { [weak self] note in
             let message = note.object as? String ?? DictationCoordinator.withdrawKeptNotice
             Task { @MainActor in

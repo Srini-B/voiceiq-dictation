@@ -25,9 +25,9 @@ public final class DictationCoordinator: ObservableObject {
     @Published public private(set) var capturesInFlight = 0
     @Published public private(set) var lastResult: String?
     private var lastResultTurn = 0
-    /// Writing continues through delivery, including in final-only fields.
+    /// Writing continues through delivery, including in preview-only fields.
     @Published public private(set) var writingDraft = false
-    private var drafting: [UUID: ContinuousClock.Instant] = [:] {
+    private var drafting: [UUID: (start: ContinuousClock.Instant, stage: DraftStage?)] = [:] {
         didSet { if writingDraft != !drafting.isEmpty { writingDraft = !drafting.isEmpty } }
     }
     /// The pill's note when the field may not hold the transcript
@@ -75,7 +75,7 @@ public final class DictationCoordinator: ObservableObject {
     /// The Mac pill mirrors drafts where the host can't draw a reliable
     /// underline. Match by job, never by text or by the current recording.
     public enum Preview: Equatable, Sendable {
-        case draft(String), final(String), clear
+        case draft(String), final(String), saved(String), clear
     }
     public var onPreview: ((UUID, Preview) -> Void)?
     /// Published so the sleep guard holds the Mac awake until they finish.
@@ -257,7 +257,9 @@ public final class DictationCoordinator: ObservableObject {
 
     @discardableResult
     private func beginSession() -> Bool {
-        if state == .transcribing { detachInFlightSession() }
+        // The previous field can still be checking the write. Its insert
+        // ticket stays with the job, not with the microphone.
+        if state == .transcribing || state == .inserting { detachInFlightSession() }
         guard state == .idle || state.isTerminal else {
             Log.session.info("begin ignored: session already active (\(String(describing: self.state), privacy: .public))")
             return false
@@ -366,7 +368,7 @@ public final class DictationCoordinator: ObservableObject {
         inFlightTask = nil
         session = nil
         state = .idle
-        Log.session.info("new dictation while \(current.id.uuidString, privacy: .public) is transcribing — it finishes in the background")
+        Log.session.info("new dictation while \(current.id.uuidString, privacy: .public) finishes in the background")
     }
 
     /// The deferred half of beginSession. The session may already be gone by
@@ -685,7 +687,7 @@ public final class DictationCoordinator: ObservableObject {
             let heard: @MainActor @Sendable (String) -> Void = { [weak self, stage] text in
                 guard let self, !Task.isCancelled, self.job(sessionID) != nil, !text.isEmpty,
                       self.drafting[sessionID] == nil else { return }
-                self.drafting[sessionID] = .now
+                self.drafting[sessionID] = (.now, stage)
                 self.onPreview?(sessionID, .draft(text))
                 stage?.show(text)
             }
@@ -751,7 +753,8 @@ public final class DictationCoordinator: ObservableObject {
         // A one-step provider can finish on the very same run-loop turn.
         // Give the underline a frame the user can actually see. A slower
         // writer has already spent this time, so adds no extra wait.
-        if let start = drafting[sessionID] {
+        // A queued keyboard offer may have started later than the transcript.
+        if let start = draft?.offeredAt ?? drafting[sessionID]?.start {
             try? await Task.sleep(until: start + .milliseconds(300), clock: .continuous)
         }
         if shown == .notInserted || shown == .pending { await waiting.turn?.waitForPrevious() }
@@ -817,7 +820,10 @@ public final class DictationCoordinator: ObservableObject {
             lastResult = outcome.cleanedTranscript
         }
         if drafting.removeValue(forKey: sessionID) != nil {
-            onPreview?(sessionID, kept == nil && insertionOutcome == .inserted ? .final(outcome.cleanedTranscript) : .clear)
+            let preview: Preview = if insertionOutcome == .blockedSecureField { .clear }
+                else if kept == nil && insertionOutcome == .inserted { .final(outcome.cleanedTranscript) }
+                else { .saved(outcome.cleanedTranscript) }
+            onPreview?(sessionID, preview)
         }
         if session?.id == sessionID {
             // Set before the state changes, so observers of the state read it.
@@ -995,6 +1001,12 @@ public final class DictationCoordinator: ObservableObject {
         guard apply(startTimedOut ? .engineFailed(.noAudio) : .cancel) else {
             coachingHint = nil
             return
+        }
+        // A job waiting for the previous insert cannot unwind until that
+        // ticket opens. Retire only the cancelled preview immediately.
+        if let id = session?.id, let preview = drafting.removeValue(forKey: id) {
+            preview.stage?.stopShowing()
+            onPreview?(id, .clear)
         }
         screenContextCollector?.cancel()
         screenContextCollector = nil

@@ -44,6 +44,7 @@ public final class SharedStore: @unchecked Sendable {
         static let declinedDraftID = "bridge.declinedDraftID"
         static let draftPlaces = "bridge.draftPlaces"
         static let fieldVisits = "bridge.fieldVisits"
+        static let actionField = "bridge.actionField"
         static let keyboardSeenAt = "bridge.keyboardSeenAt"
         static let activityRequest = "bridge.activityRequest"
         static let keyboardLog = "bridge.keyboardLog"
@@ -151,6 +152,18 @@ public final class SharedStore: @unchecked Sendable {
     /// the keyboard since a result was ready. No text. Writer: keyboard.
     public var fieldVisits: [FieldVisit] {
         decode([FieldVisit].self, forKey: Key.fieldVisits) ?? []
+    }
+
+    /// Only a keyboard already in a prose field when an Action button
+    /// recording started can address it. No surrounding text is shared.
+    public func noteActionField(host: String?, session: UUID, entered: Date, recordingStartedAt: Date) {
+        guard entered <= recordingStartedAt, actionField(for: recordingStartedAt) == nil else { return }
+        encode(FieldVisit(hostBundleID: host, documentID: session, at: recordingStartedAt), forKey: Key.actionField)
+    }
+
+    public func actionField(for recordingStartedAt: Date) -> FieldIdentity? {
+        guard let visit = decode(FieldVisit.self, forKey: Key.actionField), visit.at == recordingStartedAt else { return nil }
+        return FieldIdentity(hostBundleID: visit.hostBundleID, documentID: visit.documentID)
     }
 
     /// Called by the keyboard when it finds itself in a new input session,

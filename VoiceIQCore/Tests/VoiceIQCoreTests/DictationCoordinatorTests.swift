@@ -136,11 +136,13 @@ final class DictationCoordinatorTests: XCTestCase {
 
     final class FakeInserter: TextInserting {
         var outcome: InsertionOutcome = .inserted
+        var checking: HeldCall?
         private(set) var insertedText: String?
         private(set) var insertedTexts: [String] = []
         func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
             insertedText = text
             insertedTexts.append(text)
+            await checking?.hold()
             return outcome
         }
     }
@@ -1066,6 +1068,27 @@ final class DictationCoordinatorTests: XCTestCase {
         first.finish()
         await lastInserts.value
         XCTAssertEqual(log.order, ["first", "last"])
+    }
+
+    func testAStartDuringDeliveryDoesNotLoseThePressOrReplayTheWrite() async {
+        let c = makeCoordinator(transcription: SequencedTranscription(["first", "second"]))
+        let checking = HeldCall()
+        defer { checking.finish() }
+        inserter.checking = checking
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { checking.started }
+        XCTAssertEqual(c.state, .inserting)
+        XCTAssertTrue(c.handle(.begin))
+        await recording(c)
+        checking.finish()
+        await waitUntil { !c.hasBackgroundJobs }
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["first", "second"])
+        XCTAssertEqual(c.lastResult, "second")
     }
 
     func testCancelDuringInsertingRejectedCleanly() async {

@@ -170,8 +170,6 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
         /// dictation was stopped. A guess: nothing tells two empty fields of
         /// one app apart.
         case firstEmptyReturn = "first return to an empty field"
-        /// The result has no destination, and this is the first keyboard up.
-        case unaddressed = "no destination"
     }
 
     /// What the keyboard on screen does with a result.
@@ -191,8 +189,8 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
     /// Looking something up takes minutes; later than this the result is
     /// only offered.
     public static let emptyReturnWindow: TimeInterval = 600
-    /// A result with no destination is typed by the first keyboard on screen
-    /// within this, when the app has not copied it first.
+    /// A result with no destination is waiting for the app's clipboard
+    /// fallback. A keyboard that appears later cannot claim it.
     public static let unaddressedWindow: TimeInterval = 120
 
     /// The one rule for where a result lands. `handledID` is
@@ -205,12 +203,12 @@ public struct Delivery: Codable, Equatable, Sendable, Identifiable {
                       takesProse: Bool = true, now: Date = Date()) -> Route {
         guard id != handledID else { return .leave }
         let age = now.timeIntervalSince(createdAt)
-        guard let destination else { return age < Self.unaddressedWindow ? .type(.unaddressed) : .leave }
+        guard let destination else { return .leave }
         guard age < Self.pendingWindow else { return .leave }
         if let session = destination.documentID, session == field.documentID { return .type(.sameSession) }
-        // A result tied to a draft may already be in its original field.
-        // Never replay it into a lookalike, even another empty composer.
-        if replacesDraft != nil { return .offer }
+        // A live dictation has a stop time, even if it couldn't offer a
+        // draft. Never replay it into a lookalike, even an empty composer.
+        if stoppedAt != nil || replacesDraft != nil { return .offer }
         // Past this point the field is judged by what it looks like, which
         // only means anything inside the same app.
         guard takesProse, let host = destination.hostBundleID, host == field.hostBundleID else { return .offer }

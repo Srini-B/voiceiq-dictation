@@ -183,11 +183,27 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertFalse(result.isPending(handledID: nil, now: made.addingTimeInterval(3600)))
     }
 
-    func testWithNoDestinationTheFirstKeyboardTypesItForTwoMinutes() {
-        XCTAssertEqual(route(to: nil, in: field(safari), after: 119), .type(.unaddressed))
-        XCTAssertEqual(route(to: nil, in: field(safari), after: 120), .leave)
+    func testAnUnaddressedResultCannotTypeIntoTheNextKeyboard() {
+        XCTAssertEqual(route(to: nil, in: field(messages), after: 0), .leave)
+        XCTAssertEqual(route(to: nil, in: field(messages), after: 119), .leave)
         XCTAssertFalse(Delivery(text: "x", createdAt: made, destination: nil)
             .isPending(handledID: nil, now: made.addingTimeInterval(120)))
+    }
+
+    func testActionButtonUsesOnlyTheSessionAlreadyOpenForThisRecording() throws {
+        let suite = "action-field-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        let origin = UUID()
+        store.noteActionField(host: messages, session: UUID(), entered: made.addingTimeInterval(1), recordingStartedAt: made)
+        XCTAssertNil(store.actionField(for: made))
+        store.noteActionField(host: messages, session: origin, entered: made.addingTimeInterval(-1), recordingStartedAt: made)
+        XCTAssertEqual(store.actionField(for: made), field(messages, session: origin))
+        XCTAssertNil(store.actionField(for: made.addingTimeInterval(1)))
+        let result = Delivery(text: "x", createdAt: made, destination: store.actionField(for: made), stoppedAt: made)
+        XCTAssertEqual(result.route(in: field(messages, session: origin), handledID: nil, firstReturn: false, now: made), .type(.sameSession))
+        XCTAssertEqual(result.route(in: field(messages), handledID: nil, firstReturn: true, now: made), .offer)
     }
 
     // MARK: - Drafts and commands

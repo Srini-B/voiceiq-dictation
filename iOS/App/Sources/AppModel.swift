@@ -376,7 +376,7 @@ final class AppModel: ObservableObject {
         if let missing = setupBlocker() { return missing }
         if meetings.isRecording { return "Notes are recording" }
         switch coordinator.state {
-        case .idle, .done, .cancelled, .failed, .transcribing: return nil
+        case .idle, .done, .cancelled, .failed, .transcribing, .inserting: return nil
         case .recording, .warming: return nil
         default: return "Still working on the last one"
         }
@@ -611,6 +611,14 @@ final class AppModel: ObservableObject {
                 session.dictationPhase = .starting
             }
         case .finalizing, .transcribing, .inserting:
+            // Also covers a voice stop or an interruption. A keyboard Stop
+            // and a keyboard start both take precedence over the button.
+            if state == .finalizing, target.destination == nil, let startedAt = session.recordingStartedAt {
+                store.reloadFromDisk()
+                target.fields.origin = store.actionField(for: startedAt)
+                target.capture(nil)
+                session.dictationField = target.destination
+            }
             session.recordingStartedAt = nil
             session.dictationPhase = .processing
             if processingSince == nil { processingSince = Date() }
@@ -698,8 +706,7 @@ final class AppModel: ObservableObject {
     }
 
     /// A result no keyboard took part in (the Action button with no keyboard
-    /// on screen): the first keyboard on screen types it. When none has
-    /// shortly after, it goes on the clipboard.
+    /// on screen) goes on the clipboard unless it was pasted explicitly.
     private func copyIfNotTyped(_ delivery: Delivery) {
         var task = UIBackgroundTaskIdentifier.invalid
         task = UIApplication.shared.beginBackgroundTask(withName: "Copy result") {

@@ -318,7 +318,7 @@ private struct DraftFeedbackLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if feedback.document != nil {
+            if feedback.confirmed {
                 Image(systemName: "checkmark").foregroundStyle(KeyboardPalette.accent)
             }
             Text(feedback.document == nil ? feedback.text : "Final: \(feedback.text)")

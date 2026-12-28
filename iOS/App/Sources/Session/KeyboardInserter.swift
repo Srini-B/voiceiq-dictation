@@ -113,7 +113,7 @@ final class KeyboardInserter: TextInserting {
     /// typed once, as a plain result.
     func draft(context: DictationContext) async -> TextDraft? {
         guard Self.offersDrafts, let address = context.focusedField?.element as? DictationTarget.Address,
-              address.field != nil else { return nil }
+              address.field?.documentID != nil else { return nil }
         return KeyboardTextDraft(inserter: self, context: context)
     }
 }
@@ -180,10 +180,11 @@ private final class KeyboardTextDraft: TextDraft {
         return true
     }
 
-    /// The keyboard types a draft on its own once offered; nothing to stop here.
-    func stopShowing() {}
+    /// Retract the offer immediately, before another keyboard poll takes it.
+    func stopShowing() { end() }
 
     func end() {
+        guard !ended else { return }
         ended = true
         withdraw()
         if let draftID { inserter.onWriting?(draftID, false) }

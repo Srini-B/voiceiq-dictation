@@ -1,11 +1,5 @@
 import Foundation
 
-public extension Notification.Name {
-    /// A ⌘V was posted but the field it aimed at never changed; `object` is
-    /// the text, now on the clipboard.
-    static let voiceIQPasteMissed = Notification.Name("io.blue.voiceiq.paste-missed")
-}
-
 /// Whether a posted ⌘V actually put the text in the field. A synthetic paste
 /// has no delivery receipt, so the field is read before the paste and again
 /// at about 0.15, 0.5 and 1.5 s (a dictation's, once more at about 2.35 s,
@@ -216,13 +210,12 @@ extension PasteCheck {
     }
 
     /// Reads the field back after the paste, returning as soon as the text is
-    /// seen, and calls `missed` only on a certain miss. A key press or click
-    /// after the paste makes the result unknown, so nothing is said. `delays`
+    /// seen, and returning `missed` only on a certain miss. A key press or click
+    /// after the paste makes the result unknown. `delays`
     /// adds reads after `readDelays`, later than the last.
     @MainActor
     static func watch(element: AXUIElement, before: Reading, text: String, postedAt: Date,
-                      laterReads delays: [TimeInterval] = [],
-                      missed: @MainActor () -> Void) async -> Verdict {
+                      laterReads delays: [TimeInterval] = []) async -> Verdict {
         for delay in readDelays + delays {
             let wait = postedAt.addingTimeInterval(delay).timeIntervalSinceNow
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
@@ -233,7 +226,6 @@ extension PasteCheck {
             guard verdict == .missed else { return verdict }
         }
         Log.insertion.warning("⌘V posted but the field never changed")
-        missed()
         return .missed
     }
 

@@ -39,6 +39,18 @@ final class DraftCheckTests: XCTestCase {
         }
     }
 
+    func testAPlainInsertWhoseContextDisappearsRestoresTheCursorOnTimeout() {
+        let hidden = DraftCheck.Reading(before: "", after: "", marked: nil)
+        var check = DraftCheck(before: "", after: "", typed: "Ship it.", draft: "", ending: .plain)
+        XCTAssertEqual(check.start(), .write(.move(-1)))
+        _ = check.wrote(prior: hidden)
+        XCTAssertEqual(check.owedMove, 1)
+        XCTAssertEqual(check.elapsed(hidden), .write(.move(1)))
+        _ = check.wrote(prior: hidden)
+        XCTAssertEqual(check.owedMove, 0)
+        guard case .done(.stopped) = check.elapsed(hidden) else { return XCTFail("Unverified write") }
+    }
+
     /// Types `heard` as a draft, swaps in `written`, and runs the check.
     /// `meanwhile` runs before the check's write number `at`.
     private func dictate(_ heard: String, written: String, into field: HostField,
