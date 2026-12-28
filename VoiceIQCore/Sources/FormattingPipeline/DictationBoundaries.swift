@@ -43,14 +43,15 @@ enum DictationBoundaries {
             var next = start.range.upperBound
             var withdrawn: [String] = []
             // Leave the new name in the input: it may itself be withdrawn.
-            while let step = text[next...].prefixMatch(of: #/(?i)(\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (?=\p{L}+(?:[-'’]\p{L}+)*(?:$|[.!?,;\s]))/#),
+            while let step = text[next...].prefixMatch(of: #/(?i)(\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+)(,?)[ \t]+/#),
                   step.2.lowercased() == action {
                 var target = step.range.upperBound
-                while let filler = text[target...].prefixMatch(of: #/(\p{L}+)(?:,|…)?[ \t]+/#),
+                while let filler = text[target...].prefixMatch(of: #/(\p{L}+)[,.…]*[ \t]+/#),
                       Hesitations.removing(from: String(filler.1)).isEmpty {
                     target = filler.range.upperBound
                 }
-                guard let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
+                guard step.3.isEmpty || target != step.range.upperBound,
+                      let name = text[target...].prefixMatch(of: #/\p{L}+(?:[-'’]\p{L}+)*(?=$|[.!?,;\s])/#),
                       !Hesitations.removing(from: String(name.0)).isEmpty else { break }
                 withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = target
@@ -108,9 +109,17 @@ enum DictationBoundaries {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
             // Resolve explicit weight cues before expanding £ to “pounds”.
-            let measured = text.lowercased().replacing(#/\b(?:weighs?|weighed|weighing|weight)\b(?:[ -]+(?!(?:pay|costs?|price|paid|spend|spent|charge|charged)\b)(?:[0-9]+(?:[.,][0-9]+)*|[a-z]+)){1,10}?\s+pounds?\b/#) {
-                $0.0.replacing(#/pounds?$/#, with: "lb")
-            }.replacing(#/\blbs\b/#, with: "lb")
+            var weight = false
+            let measured = text.lowercased().replacing(#/\b(?:weighs?|weighed|weighing|weights?|lbs?|pounds?|pay|paying|costs?|prices?|paid|spend|spent|charges?|charged|sterling|british|dollars?|euros?|rupees?|yen)\b|[£$€¥₹!?;\n]|\.(?!\d)/#) { match in
+                let word = String(match.0)
+                switch word {
+                case "weigh", "weighs", "weighed", "weighing", "weight", "weights": weight = true
+                case "lb", "lbs": weight = true; return "lb"
+                case "pound", "pounds": return weight ? "lb" : word
+                default: weight = false
+                }
+                return word
+            }
             let expanded = measured.replacing(#/([$€£₹¥]?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
@@ -132,6 +141,12 @@ enum DictationBoundaries {
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
+                // Use the existing decimal parser, keeping the whole part in
+                // “one and a half” but not the article in “half a million”.
+                .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)(?: of)?(?: a)?(?= (?:million|billion|thousand|crore|lakh|dollars?|euros?|rupees?|pounds?|yen|lb|percent)\b)/#) { match in
+                    let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
+                    return (match.1 == nil ? "zero point " : "point ") + digits
+                }
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
             var result: [String] = []
             var index = 0
@@ -251,9 +266,15 @@ enum DictationBoundaries {
                 ]
                 // An extra “Call Jo” must not pass alongside “Call Arun”.
                 let tracked = withdrawn.union(recipients.keys)
+                let contactForms = ["texts": "text", "texted": "text", "texting": "text",
+                                    "messages": "message", "messaged": "message", "messaging": "message",
+                                    "asks": "ask", "asked": "ask", "asking": "ask",
+                                    "notifies": "notify", "notified": "notify", "notifying": "notify",
+                                    "invites": "invite", "invited": "invite", "inviting": "invite",
+                                    "adds": "add", "added": "add", "adding": "add"]
                 let mentions = tokens.compactMap { token -> String? in
                     if tracked.contains(token) { return token }
-                    if let verb = actionForms[token], recipients[verb] != nil { return verb }
+                    if let verb = actionForms[token] ?? contactForms[token], recipients[verb] != nil { return verb }
                     guard token.hasSuffix("'s") else { return nil }
                     let stem = String(token.dropLast(2))
                     return tracked.contains(stem) ? stem : nil
@@ -330,6 +351,13 @@ enum DictationBoundaries {
         // Explicit amounts matter in affirmative statements too. Ignore
         // unrelated digits, such as a time rewritten elsewhere in the text.
         let units: Set<String> = ["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]
+        func decimal(_ number: String) -> String {
+            guard number.contains(".") else { return number }
+            var value = number
+            while value.last == "0" { value.removeLast() }
+            if value.last == "." { value.removeLast() }
+            return value
+        }
         func amounts(_ tokens: [String]) -> [[String]] {
             tokens.indices.dropFirst().compactMap { i in
                 guard units.contains(tokens[i]) else { return nil }
@@ -339,12 +367,8 @@ enum DictationBoundaries {
                 var value = tokens[start]
                 if !scaled, !value.contains("."), tokens[i] == "pounds", i + 1 < tokens.count,
                    let pence = Int(tokens[i + 1]), (10...99).contains(pence) { value += "." + String(pence) }
-                if value.contains(".") {
-                    while value.last == "0" { value.removeLast() }
-                    if value.last == "." { value.removeLast() }
-                }
                 let unit = tokens[i]
-                return [value, scaled ? tokens[i - 1] : "", unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
+                return [decimal(value), scaled ? tokens[i - 1] : "", unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
         }
         if amounts(source) != amounts(answer) { return false }
@@ -352,9 +376,10 @@ enum DictationBoundaries {
             let days = SpokenRepairs.weekdays
             if source.filter(days.contains) != answer.filter(days.contains) { return false }
             if resolved != fluent {
-                let numbers = source.filter { $0.first?.isNumber == true }
-                if words(fluent).filter({ $0.first?.isNumber == true }) != numbers,
-                   answer.filter({ $0.first?.isNumber == true }) != numbers { return false }
+                func numbers(_ tokens: [String]) -> [String] {
+                    tokens.filter { $0.first?.isNumber == true }.map(decimal)
+                }
+                if numbers(words(fluent)) != numbers(source), numbers(answer) != numbers(source) { return false }
             }
         }
         // A completion report is not a transcription of an imperative.
