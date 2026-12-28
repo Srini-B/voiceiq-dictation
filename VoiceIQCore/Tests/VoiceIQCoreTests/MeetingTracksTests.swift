@@ -15,9 +15,9 @@ final class MeetingTracksTests: XCTestCase {
 
     func testQuietFirstSpeakerIsNotMistakenForRoomTone() throws {
         // With no long silence the quiet voice fills the bottom decile.
-        enum Opening { case voice, broadband, fan, lightWind, hum }
+        enum Opening { case voice, broadband, fan, lightWind, hum, lowHum }
         for (opening, gap) in [(Opening.voice, 0), (.voice, 19_200), (.voice, 40_000), (.broadband, 0),
-                               (.fan, 0), (.lightWind, 0), (.hum, 0)] {
+                               (.fan, 0), (.lightWind, 0), (.hum, 0), (.lowHum, 0)] {
             let url = root.appendingPathComponent("meeting.caf")
             var seed: UInt32 = 42
             var wind = [Double](repeating: 0, count: 12)
@@ -30,8 +30,9 @@ final class MeetingTracksTests: XCTestCase {
                         let noise = Double(seed) / Double(UInt32.max) * 2 - 1
                         if opening == .broadband { return Int16(1_426 * noise) }
                         wind[i % wind.count] = noise
-                        let hum = 0.3 * sin(2 * .pi * 120 * Double(i) / 16_000)
-                        if opening == .hum { return Int16(3_880 * hum) }
+                        let hz = opening == .lowHum ? 100.0 : 120.0
+                        let hum = 0.3 * sin(2 * .pi * hz * Double(i) / 16_000)
+                        if opening == .hum || opening == .lowHum { return Int16(3_880 * hum) }
                         if opening == .lightWind { return Int16(3_610 * (wind.reduce(0, +) / 24 + hum)) }
                         return Int16(3_050 * (wind.reduce(0, +) / 12 + hum))
                     }
@@ -161,12 +162,14 @@ final class MeetingTracksTests: XCTestCase {
         for partials in [(120.0, 0.5, 0.25), (120, 0.30, 0.10), (116, 0.35, 0.20)] {
             let sustained = try voice("sustained.caf", quiet: 1_164, harmonics: partials)
             XCTAssertEqual(sustained.activeRegions(pad: 0), [0...10], "\(partials)")
+            let vowel = CallAudio(mic: sustained, system: try track("silent.caf", duration: 10, loud: []))
+            XCTAssertEqual(vowel.sources(0...3.9).mic, 40, "\(partials)")
         }
     }
 
     func testQuieterOwnerDoesNotPromoteRemoteEcho() throws {
         func recording(_ name: String, levels: [Double], noise: Range<Int> = 0..<0,
-                       addedNoise: Double? = nil, muted: Bool = false, harmonics: [Double] = []) throws -> TrackAudio {
+                       addedNoise: Double? = nil, mute: Range<Int> = 0..<0, harmonics: [Double] = []) throws -> TrackAudio {
             let url = root.appendingPathComponent(name)
             let amplitudes = levels.map { 32_768 * sqrt(2.0) * pow(10, $0 / 20) }
             let openingFrames = levels.prefix(while: { $0 == levels[0] }).count * 1_600
@@ -192,33 +195,34 @@ final class MeetingTracksTests: XCTestCase {
                         wave = sin((i < openingFrames ? 220.0 : 300.0) * phase)
                     }
                     let value = amplitudes[i / 1_600] * wave + (noisePeak > 0 ? noisePeak * sampleNoise() : 0)
-                    return muted && i / 1_600 == 100 ? 0 : Int16(value)
+                    return mute.contains(i / 1_600) ? 0 : Int16(value)
                 }
             }, to: url)
             return try TrackAudio(url: url)
         }
-        func check(system: (Double, Double), mic: (Double, Double), owner: Double,
+        func check(system: (Double, Double), mic: (Double, Double), owner: Double?,
                    noise: Double? = nil, tail: Double = -80, broadbandTail: Bool = false,
-                   muted: Bool = false, harmonics: [Double] = [],
+                   mute: Range<Int> = 0..<0, pause: Int = 0, harmonics: [Double] = [],
                    remote: Bool = true, line: UInt = #line) throws {
             let far = try recording("system.caf", levels: Array(repeating: system.0, count: 80)
-                + Array(repeating: system.1, count: 102) + Array(repeating: -80, count: 18))
+                + Array(repeating: system.1, count: 102) + Array(repeating: -80, count: 18 + pause))
             let near = try recording("mic.caf", levels: Array(repeating: mic.0, count: 80)
                 + Array(repeating: mic.1, count: 102) + Array(repeating: tail, count: 3)
-                + Array(repeating: owner, count: 15), noise: broadbandTail ? 182..<185 : 0..<0,
-                addedNoise: noise, muted: muted, harmonics: harmonics)
+                + Array(repeating: owner ?? -120, count: 15) + Array(repeating: -120, count: pause),
+                noise: broadbandTail ? 182..<185 : 0..<0, addedNoise: noise, mute: mute, harmonics: harmonics)
             let call = CallAudio(mic: near, system: far, detectedCall: true)
-            let label = "owner \(owner), noise \(String(describing: noise))"
+            let label = "\(system)/\(mic) owner \(String(describing: owner)), noise \(String(describing: noise)), mute \(mute), pause \(pause), tones \(harmonics)"
             XCTAssertTrue(call.isOnline, label, line: line)
             XCTAssertEqual(call.sources(0...7.9).system, remote ? 80 : 0, label, line: line)
             XCTAssertEqual(call.sources(0...7.9).mic, remote ? 0 : 80, label, line: line)
-            XCTAssertEqual(call.sources(18.5...19.9).mic, 15, label, line: line)
+            XCTAssertEqual(call.sources(18.5...19.9).mic, owner == nil ? 0 : 15, label, line: line)
         }
-        for owner in [-22.0, -18.0] {
-            for noise in [nil, -50.0] {
+        for owner in [-22.0, -18.0, -16.0] {
+            for noise in [nil, -50.0, -45, -42] {
                 try check(system: (-28, -12), mic: (-34, -18), owner: owner, noise: noise)
             }
         }
+        try check(system: (-28, -12), mic: (-34, -18), owner: -22, noise: -50, mute: 100..<101)
         try check(system: (-30, -12), mic: (-38, -20), owner: -20, noise: -42)
         for owner in [-12.0, -16.0] {
             try check(system: (-34, -18), mic: (-28, -12), owner: owner, noise: -50)
@@ -228,10 +232,150 @@ final class MeetingTracksTests: XCTestCase {
         try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -30, remote: false)
         try check(system: (-34, -18), mic: (-26.5, -12), owner: -12, tail: -31, broadbandTail: true, remote: false)
         try check(system: (-41, -18), mic: (-34.5, -12), owner: -12, tail: -43, remote: false)
-        for muted in [false, true] {
-            try check(system: (-28, -12), mic: (-28.5, -12.5), owner: -12.5, noise: -36, muted: muted)
-            try check(system: (-34, -18), mic: (-28, -12), owner: -10.9, noise: -32, muted: muted)
+        for mute in [0..<0, 100..<101, 80..<101] {
+            for pause in [0, 25, 75] {
+                try check(system: (-28, -12), mic: (-28.5, -12.5), owner: -12.5, noise: -36, mute: mute, pause: pause)
+                try check(system: (-34, -18), mic: (-28, -12), owner: -10.9, noise: -32, mute: mute, pause: pause)
+                try check(system: (-28, -12), mic: (-34, -18), owner: nil, noise: -32, tail: -120, mute: mute, pause: pause)
+            }
         }
+        for noise in [-29.0, -28, -27] {
+            for mute in [0..<0, 80..<101] {
+                try check(system: (-28, -12), mic: (-34, -18), owner: nil, noise: noise, tail: -120, mute: mute)
+            }
+        }
+        // A long noise-only pause should not set the lift for the opening.
+        let distant = try recording("system.caf", levels: Array(repeating: -40, count: 50)
+            + Array(repeating: -18, count: 100) + Array(repeating: -48, count: 150))
+        let pickup = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
+            + Array(repeating: -12, count: 175) + Array(repeating: -120, count: 75), addedNoise: -40)
+        let paused = CallAudio(mic: pickup, system: distant, detectedCall: true)
+        XCTAssertEqual(paused.sources(0...4.9).system, 50)
+        XCTAssertEqual(paused.sources(15...22.4).mic, 75)
+
+        // Noise alone after a mute isn't an owner, even without quiet words.
+        let loudOnly = try recording("system.caf", levels: Array(repeating: -12, count: 179)
+            + Array(repeating: -80, count: 21))
+        let muted = try recording("mic.caf", levels: Array(repeating: -18, count: 179)
+            + Array(repeating: -120, count: 21), addedNoise: -32, mute: 80..<101)
+        let listening = CallAudio(mic: muted, system: loudOnly, detectedCall: true)
+        XCTAssertTrue(listening.isOnline)
+        XCTAssertEqual(listening.sources(17.9...19.9).mic, 0)
+
+        // The same noisy mic opening is echo under remote speech, but
+        // owner evidence when the other track is silent or echo-free.
+        let faint = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+            + Array(repeating: -11, count: 99) + Array(repeating: -120, count: 21),
+            addedNoise: -32, mute: 80..<101)
+        for opening in [-31.0, -80] {
+            let source = try recording("system.caf", levels: Array(repeating: opening, count: 80)
+                + Array(repeating: -8, count: 99) + Array(repeating: -80, count: 21))
+            let mixed = CallAudio(mic: faint, system: source, detectedCall: true)
+            XCTAssertEqual(mixed.sources(0...7.9).system, opening == -31 ? 80 : 0)
+            XCTAssertEqual(mixed.sources(0...7.9).mic, opening == -31 ? 0 : 80)
+            let clean = CallAudio(mic: faint, system: source, micIsEchoFree: true, detectedCall: true)
+            XCTAssertEqual(clean.sources(0...7.9).mic, 80)
+        }
+        // Move the remote word through the call detector's 15 dB cutoff.
+        // The weaker echo must not win on either side of it.
+        for loud in [-12.0, -13, -14, -16] {
+            let source = try recording("system.caf", levels: Array(repeating: -28, count: 80)
+                + Array(repeating: loud, count: 99) + Array(repeating: -80, count: 21))
+            for noise in [-45.0, -36, -32] {
+                for mute in [0..<0, 80..<101] {
+                    let echo = try recording("mic.caf", levels: Array(repeating: -34, count: 80)
+                        + Array(repeating: loud - 6, count: 99) + Array(repeating: -120, count: 21),
+                        addedNoise: noise, mute: mute)
+                    let call = CallAudio(mic: echo, system: source, detectedCall: true)
+                    let label = "\(loud), noise \(noise), mute \(mute)"
+                    XCTAssertTrue(call.isOnline, label)
+                    XCTAssertEqual(call.sources(0...7.9).system, 80, label)
+                    XCTAssertEqual(call.sources(0...7.9).mic, 0, label)
+                    if !mute.isEmpty {
+                        let clean = CallAudio(mic: echo, system: source, micIsEchoFree: true, detectedCall: true)
+                        XCTAssertEqual(clean.sources(0...7.9).system, 80, label)
+                        XCTAssertEqual(clean.sources(0...7.9).mic, 80, label)
+                    }
+                }
+            }
+            for pause in [3, 25] {
+                try check(system: (-28, loud), mic: (-28.5, loud - 0.5), owner: loud - 0.5,
+                          noise: -36, mute: 80..<101, pause: pause)
+                try check(system: (-28, loud), mic: (-25, loud - 0.5), owner: loud - 0.5,
+                          noise: -36, mute: 80..<101, pause: pause, remote: false)
+            }
+            for noise in [-36.0, -35] {
+                for pause in [0, 3] {
+                    try check(system: (-28, loud), mic: (-34, loud - 6), owner: loud - 6,
+                              noise: noise, mute: 80..<101, pause: pause)
+                }
+            }
+            // Listen-only calls have no solo mic reference for gain.
+            for gain in [-0.5, 2.0] {
+                for mute in [0..<0, 80..<101] {
+                    let echo = try recording("mic.caf", levels: Array(repeating: -28 + gain, count: 80)
+                        + Array(repeating: loud + gain, count: 99) + Array(repeating: -120, count: 21),
+                        addedNoise: -36, mute: mute)
+                    let call = CallAudio(mic: echo, system: source, detectedCall: true)
+                    let label = "listen-only \(loud), gain \(gain), mute \(mute)"
+                    XCTAssertEqual(call.sources(0...7.9).system, 80, label)
+                    XCTAssertEqual(call.sources(0...7.9).mic, 0, label)
+                }
+            }
+        }
+        // Without a pause, the quiet echo can set the mic floor so high
+        // that even the loud passage supplies no usable speech reference.
+        for (opening, pickup, loud, noise) in [(-22.2, -28.2, -18.0, -39.0), (-24.04, -30.06, -21.04, -60.0)] {
+            let source = try recording("system.caf", levels: Array(repeating: opening, count: 40)
+                + Array(repeating: -12, count: 60))
+            let echo = try recording("mic.caf", levels: Array(repeating: pickup, count: 40)
+                + Array(repeating: loud, count: 60), addedNoise: noise)
+            let call = CallAudio(mic: echo, system: source, detectedCall: true)
+            XCTAssertEqual(call.sources(0...3.9).system, 40, "opening \(opening)")
+            XCTAssertEqual(call.sources(0...3.9).mic, 0, "opening \(opening)")
+        }
+        // No separate owner sample: the opening mic voice is 5 dB above
+        // the expected echo even though the system track is louder.
+        let other = try recording("system.caf", levels: Array(repeating: -28, count: 80)
+            + Array(repeating: -14, count: 99) + Array(repeating: -80, count: 21))
+        let stronger = try recording("mic.caf", levels: Array(repeating: -29, count: 80)
+            + Array(repeating: -20, count: 99) + Array(repeating: -120, count: 21),
+            addedNoise: -36, mute: 80..<101)
+        let lead = CallAudio(mic: stronger, system: other, detectedCall: true)
+        XCTAssertEqual(lead.sources(0...7.9).mic, 80)
+        XCTAssertEqual(lead.sources(0...7.9).system, 0)
+        for noise in [-71.0, -65] {
+            try check(system: (-28, -14), mic: (-33.2, -20), owner: -20,
+                      noise: noise, pause: 25, remote: false)
+        }
+        let soft = try recording("mic.caf", levels: Array(repeating: -34, count: 50)
+            + Array(repeating: -18, count: 150), addedNoise: -32, mute: 50..<75)
+        let silent = try recording("system.caf", levels: Array(repeating: -120, count: 50)
+            + Array(repeating: -12, count: 150))
+        XCTAssertEqual(CallAudio(mic: soft, system: silent, detectedCall: true).sources(0...4.9).mic, 50)
+
+        // Echo-free overlap keeps both speakers across the pitch gap.
+        let quiet = try recording("system.caf", levels: Array(repeating: -34, count: 50)
+            + Array(repeating: -18, count: 100) + Array(repeating: -80, count: 50))
+        for overlap in [false, true] {
+            let local = try recording("mic.caf", levels: Array(repeating: overlap ? -24 : -120, count: 50)
+                + Array(repeating: -120, count: 150))
+            let clean = CallAudio(mic: local, system: quiet, micIsEchoFree: true, detectedCall: true)
+            XCTAssertTrue(clean.isOnline)
+            XCTAssertEqual(clean.sources(0...4.9).system, 50)
+            XCTAssertEqual(clean.sources(0...4.9).mic, overlap ? 50 : 0)
+        }
+
+        // The louder owner should win after the first 25 quiet echo windows.
+        let background = try recording("system.caf", levels: Array(repeating: -34, count: 80)
+            + Array(repeating: -18, count: 102) + Array(repeating: -80, count: 18))
+        let changing = try recording("mic.caf", levels: Array(repeating: -35, count: 25)
+            + Array(repeating: -26.5, count: 55) + Array(repeating: -12, count: 102)
+            + Array(repeating: -120, count: 3) + Array(repeating: -12, count: 15), addedNoise: -39)
+        let switched = CallAudio(mic: changing, system: background, detectedCall: true)
+        XCTAssertEqual(switched.sources(0...2.4).system, 25)
+        XCTAssertEqual(switched.sources(2.5...7.9).mic, 55)
+        XCTAssertEqual(switched.sources(18.5...19.9).mic, 15)
         for tones in [[2_800.0], [6_000.0], [3_400.0, 4_600.0]] {
             try check(system: (-34, -18), mic: (-27.75, -12), owner: -12, tail: -31,
                       broadbandTail: true, harmonics: tones, remote: false)
