@@ -129,11 +129,12 @@ enum DictationBoundaries {
                 }
                 return word
             }
-            let expanded = measured.replacing(#/([$€£₹¥]?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
-                let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen"]
+            let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
+                         "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
+            let expanded = measured.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
                 let amount = (value.hasPrefix(".") ? "0" : "") + value + String(match.3 ?? "")
-                guard let unit = units[String(match.1)] else { return amount + (match.4.isEmpty ? "" : " percent") }
+                guard let unit = units[match.1.trimmingCharacters(in: .whitespaces)] else { return amount + (match.4.isEmpty ? "" : " percent") }
                 return amount + " " + unit + (amount == "1" || unit == "yen" ? "" : "s")
             }
             // Separate the fractional part before parsing cardinals: the
@@ -199,6 +200,12 @@ enum DictationBoundaries {
                     // Don't equate an imperative opener with a completion
                     // report ("Delete the file" vs "Deleted the file").
                     let word = tokens[index]
+                    // A trailing code (“50 USD”) also follows spoken numbers.
+                    if let unit = units[word], let last = result.last, last.first?.isNumber == true || places[last] != nil {
+                        result.append(unit + (last == "1" || unit == "yen" ? "" : "s"))
+                        index += 1
+                        continue
+                    }
                     // Combine minor units before comparing either scope or
                     // amounts. This never adds a currency to the insertion.
                     if ["cent", "cents", "penny", "pence", "paisa", "paise"].contains(word),
@@ -281,10 +288,11 @@ enum DictationBoundaries {
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
-                    .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
+                    .replacing(#/(\d)(?=[ap]\.? ?m\b)/#) { String($0.1) + " " }
+                    .replacing(#/\b([ap])\.? ?m\b\.?/#) { String($0.1) + "m" }
                     .replacing(#/\bnoon\b/#, with: "12 pm")
                     .replacing(#/\bmidnight\b/#, with: "12 am")
-                    .replacing(#/\b(\d{1,2}):00(?=\b|[ap]m\b)/#) { String($0.1) }
+                    .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
                 let timing = SpokenRepairs.weekdays.union(["at", "before", "after", "on", "by", "in", "around", "until",
                     "now", "later", "next", "this", "morning", "afternoon", "evening", "night", "am", "pm", "o'clock",
@@ -328,6 +336,9 @@ enum DictationBoundaries {
                             end += 1
                             if end < tokens.count {
                                 let opener = tokens[end].prefix { $0 != "'" }
+                                if tokens[end] == "cannot" || (end + 1 < tokens.count && tokens[end + 1] == "not" &&
+                                    ["can", "could", "will", "would", "shall", "should", "may", "might", "must", "need",
+                                     "is", "are", "was", "were", "have", "has", "had", "does", "did"].contains(tokens[end])) { break }
                                 if tokens[end].hasSuffix("n't") || ["i", "he", "she", "it", "they", "we", "you", "there",
                                     "send", "tell", "give", "show", "do", "let", "pay", "check"].contains(String(opener)) { break }
                             }

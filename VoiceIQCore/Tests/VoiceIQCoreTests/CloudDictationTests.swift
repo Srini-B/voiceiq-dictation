@@ -69,6 +69,8 @@ final class CloudDictationTests: XCTestCase {
             ("It weighs fifteen pounds, not fifty pounds.", "It weighs 15 lb, not £50.", "It weighs fifteen pounds, not fifty pounds."),
             ("The increase is five percent.", "The increase is 50%.", "The increase is five percent."),
             ("The interest is five per cent.", "The interest is fifty per cent.", "The interest is five per cent."),
+            ("Pay 50 USD.", "Pay 50 GBP.", "Pay 50 USD."),
+            ("Pay EUR 50.", "Pay EUR 15.", "Pay EUR 50."),
             ("Quote in euros 50 per seat.", "Quote in euros: $0.50 per seat.", "Quote in euros 50 per seat."),
             ("Quote 2 million euros 50 per seat.", "Quote €2,000,000.50 per seat.", "Quote 2 million euros 50 per seat."),
             ("Call Priya, no wait, call Arun at noon.", "Call Arun at noon. Send Jo the invoice.", "Call Arun at noon."),
@@ -229,11 +231,24 @@ final class CloudDictationTests: XCTestCase {
         }
         XCTAssertEqual(list.notice, CloudTranscriptionService.changedNotice)
         XCTAssertEqual(list.cleanedTranscript, "- Fifty dollars\n- Keep the receipt")
+        field.set(nil, surroundingText: SurroundingText(before: "Call", after: ""))
+        let call = "Call Priya, no wait, call Arun. Pay fifty dollars."
+        let correction = TranscriptionResult(rawTranscript: call, cleanedTranscript: call, modelID: "live")
+        let contacts = try await service.write(correction, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("Call Arun. Pay €50.", .sameLine) }
+        }
+        XCTAssertEqual(contacts.notice, CloudTranscriptionService.changedNotice)
+        XCTAssertEqual(contacts.cleanedTranscript, "- Arun\n- Pay fifty dollars")
     }
 
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
                                ("Pay fifty dollars.", "Pay $50."),
+                               ("Pay 50 USD.", "Pay $50."),
+                               ("The fee is 50 GBP.", "The fee is £50."),
+                               ("Pay EUR 50.", "Pay €50."),
+                               ("Pay 50 INR.", "Pay ₹50."),
+                               ("Pay 50 JPY.", "Pay ¥50."),
                                ("Pay one point five dollars.", "Pay $1.50."),
                                ("Pay a dollar and fifty cents.", "Pay $1.50."),
                                ("Pay a pound and fifty pence.", "Pay £1.50."),
@@ -279,6 +294,10 @@ final class CloudDictationTests: XCTestCase {
                                ("Email Priya, no wait, email Arun. The email is late.", "Email Arun. The email’s late."),
                                ("Call Priya, no wait, call Arun Kumar by five thirty.", "Call Arun Kumar by 5:30."),
                                ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12 PM."),
+                               ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12:00pm."),
+                               ("Call Priya, no wait, call Arun at 5:30 p.m. tomorrow.", "Call Arun at 5:30 PM tomorrow."),
+                               ("Call Priya, no wait, call Prof. Cannot wait.", "Call Prof. Can't wait."),
+                               ("Call Priya, no wait, call Prof. Will not wait.", "Call Prof. Won't wait."),
                                ("Call Priya, no wait, call Arun at five thirty p m.", "Call Arun at 5:30 PM."),
                                ("Call Priya, no wait, call Arun about the fifty dollars.", "Call Arun about the $50."),
                                ("Call Priya, no wait, call Arun. Priya is late.", "Call Arun. Priya’s late."),

@@ -231,7 +231,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(continuation ?? prose) : raw)
+            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? continuation ?? DictationBoundaries.correcting(prose) : raw)
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -299,8 +299,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // have been shortened by the writer or by droppingEcho.
                 let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
                 if !DictationBoundaries.accepts(unechoed, heard: expected, questionContinues: questionContinues) {
-                    // Once styled, the first bullet hides the repeated prefix.
-                    if style == .lists { return try tidied(notice: Self.changedNotice, continuation: expected) }
+                    // The repeated verb can identify a correction. Remove it
+                    // after resolving the name but before adding bullets.
+                    if style == .lists, expected != prose {
+                        let continuation = ValidationGate.droppingEcho(DictationBoundaries.correcting(prose), before: before,
+                                                                       transcript: raw, start: start)
+                        return try tidied(notice: Self.changedNotice, continuation: continuation)
+                    }
                     var fallback = try tidied(notice: Self.changedNotice)
                     if expected != prose {
                         fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,

@@ -8,7 +8,7 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 “Call Priya, no wait, call Arun” becomes “Call Arun”. The correction starts at a clause boundary and requires a repeated contact instruction. An adjacent condition or negative instruction stays in place. The writer can separate “No, thanks” into “No. Thanks”, but cannot split “No changes” in the same way. The amount check also covers affirmative statements: “Pay fifty dollars” can become “Pay $50”, but not “Pay $15” or “Pay €50”.
 
-Each “no wait” can withdraw one single-word name, including a hyphenated name. “Call Priya no wait call Arun no wait call Maya Kumar” keeps “Call Maya Kumar”. The check compares the recipient words before a condition, time cue or punctuation and guards against adding withdrawn names back. It can keep the original grammar when the boundary of a name is unclear.
+Each “no wait” can withdraw one single-word name, including a hyphenated name. “Call Priya no wait call Arun no wait call Maya Kumar” keeps “Call Maya Kumar”. After a contact correction the check compares the recipient, the attached time and the surrounding instructions. “At noon” can become “at 12 PM”, but “at midnight” or an extra instruction triggers fallback. This stricter comparison can keep the original wording instead of a legitimate rewrite.
 
 For comparison, “one and a half million dollars” and “$1,500,000” have the same value. Explicit weighing phrases distinguish “50 lb” from “£50”. Ambiguous uses of “pounds” may keep the transcript. If the field already ends in “Please pay” and the speaker restarts with “Please pay fifty dollars”, rejecting a changed currency keeps just the continuation when the restart matches.
 
