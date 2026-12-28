@@ -34,20 +34,23 @@ enum DictationBoundaries {
     /// A repeated contact instruction can replace its recipient. Start at a
     /// clause boundary so “Do not call Priya” never loses its negation, and
     /// stop at the replacement so a condition after the name survives.
-    private static func correctingRecipient(_ text: String, withdrawn: (String, String) -> Void) -> String {
+    private static func correctingRecipient(_ text: String, onCorrection: (String, [String], String) -> Void) -> String {
         var result = ""
         var cursor = text.startIndex
         for start in text.matches(of: #/(?i)(?:^|[.!?,;]\s+|\n\s*)(call|email|text|message|ask|notify|invite|add) /#) {
             guard start.range.lowerBound >= cursor else { continue }
             let action = start.1.lowercased()
             var next = start.range.upperBound
+            var withdrawn: [String] = []
             // Leave the new name in the input: it may itself be withdrawn.
             while let step = text[next...].prefixMatch(of: #/(?i)(\p{L}+(?:[-'’]\p{L}+)*)[.,]? no,? wait[.,]? (\p{L}+) (?=\p{L}+(?:[-'’]\p{L}+)*(?:$|[.!?,;\s]))/#),
                   step.2.lowercased() == action {
-                withdrawn(action, step.1.lowercased())
+                withdrawn.append(step.1.lowercased().replacingOccurrences(of: "’", with: "'"))
                 next = step.range.upperBound
             }
-            if next != start.range.upperBound {
+            if !withdrawn.isEmpty {
+                let name = text[next...].prefix { $0.isLetter || "-'’".contains($0) }
+                onCorrection(action, withdrawn, name.lowercased().replacingOccurrences(of: "’", with: "'"))
                 result += text[cursor..<start.range.upperBound]
                 cursor = next
             }
@@ -56,9 +59,9 @@ enum DictationBoundaries {
     }
 
     /// A change to a different action may be a second instruction, so retain both.
-    static func correcting(_ text: String, withdrawn: (String, String) -> Void = { _, _ in }) -> String {
+    static func correcting(_ text: String, onCorrection: (String, [String], String) -> Void = { _, _, _ in }) -> String {
         guard !literal(text) else { return text }
-        let reversed = correctingRecipient(text, withdrawn: withdrawn).replacing(
+        let reversed = correctingRecipient(text, onCorrection: onCorrection).replacing(
             #/(?i)(^|[.!?] )((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7}?)[.,]? (?:actually,? no|scratch that|no,? wait)[.,]? ((?:do not |don['’]t )?)([a-z]+(?: [a-z]+){1,7})(?=[.!?]|$)/#
         ) { match in
             guard match.2.isEmpty != match.4.isEmpty, match.3.lowercased() == match.5.lowercased() else {
@@ -176,10 +179,11 @@ enum DictationBoundaries {
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         // Follow Tidy's order: resolve correction cues before removing false starts.
-        var actions = Set<String>(), withdrawn = Set<String>()
-        let correction = correcting(input) { action, name in
-            actions.insert(action)
-            withdrawn.insert(name.replacingOccurrences(of: "’", with: "'"))
+        var recipients: [String: Set<String>] = [:]
+        var withdrawn = Set<String>()
+        let correction = correcting(input) { action, names, replacement in
+            recipients[action, default: []].insert(replacement)
+            withdrawn.formUnion(names)
         }
         let marked = Tidy.renderingMarks(correction, language: "en")
         let fluent = Hesitations.removing(from: marked)
@@ -221,8 +225,9 @@ enum DictationBoundaries {
         let source = words(corrected)
         let answer = words(output)
         // Preserve name punctuation before words() folds hyphens and verbs.
-        // Only inspect corrected actions, not nouns such as “the calls”.
-        if !actions.isEmpty {
+        // Only the corrected action/name pairs identify recipients. Later
+        // uses of “call” as a noun or “add” for money aren't corrections.
+        if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 let tokens = text.lowercased().replacingOccurrences(of: "’", with: "'")
                     .matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
@@ -233,21 +238,21 @@ enum DictationBoundaries {
                     "that", "whether", "what", "where", "why", "how", "which", "but", "thanks", "thank",
                     "the", "a", "an", "this", "these", "those", "my", "your", "his", "her", "our", "their"
                 ]
+                // An extra “Call Jo” must not pass alongside “Call Arun”.
+                let tracked = withdrawn.union(recipients.keys)
                 let mentions = tokens.compactMap { token -> String? in
-                    if withdrawn.contains(token) { return token }
+                    if tracked.contains(token) { return token }
                     guard token.hasSuffix("'s") else { return nil }
                     let stem = String(token.dropLast(2))
-                    return withdrawn.contains(stem) ? stem : nil
+                    return tracked.contains(stem) ? stem : nil
                 }
                 var result = [mentions]
-                for i in tokens.indices where actions.contains(tokens[i]) {
-                    // A comma after a leading condition or time is optional.
-                    // Keep the action and recipient on both sides, skipping nouns.
-                    if i > 0, ["a", "an", "the", "my", "your", "his", "her", "our", "their", "this", "that"].contains(tokens[i - 1]) { continue }
-                    var end = i + 1
+                for i in tokens.indices.dropLast() where recipients[tokens[i]]?.contains(tokens[i + 1]) == true {
+                    var end = i + 2
                     while end < tokens.count, tokens[end].first?.isLetter == true {
-                        if end > i + 1, ends.contains(tokens[end]) || actions.contains(tokens[end])
-                            || ValidationGate.openingNumber([tokens[end]]) != nil { break }
+                        let word = tokens[end]
+                        if ends.contains(word) || recipients[word] != nil { break }
+                        if word.split(separator: "-").allSatisfy({ ValidationGate.openingNumber([String($0)]) != nil }) { break }
                         end += 1
                     }
                     result.append(Array(tokens[i..<end]))
