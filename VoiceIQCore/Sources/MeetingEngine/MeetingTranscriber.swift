@@ -27,6 +27,7 @@ public struct MeetingTranscriber: Sendable {
     private let client: any CloudSpeechClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let diarizeFarSide: FarSideDiarizer?
+    var allowReplacingOldWindows = false
 
     /// Who spoke when in a recording (16 kHz mono), and each voice, from the
     /// on-device speaker model: the far side alone, the owner's mic, or a
@@ -176,8 +177,20 @@ public struct MeetingTranscriber: Sendable {
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
         let windows = self.windows(audio.activeRegions())
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
-            try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
-                                 label: "window \(index + 1)/\(windows.count)")
+            // A queued retry or speaker repair must not silently resend
+            // completed audio just because the label format changed.
+            if audio.isOnline && !allowReplacingOldWindows {
+                let folder = cache.deletingLastPathComponent()
+                for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                where ["v8", "v9", "v10", "v11"].contains(where: { name.hasPrefix("transcribe-\($0)-") }) {
+                    let old = folder.appendingPathComponent(name)
+                    if try FileManager.default.contentsOfDirectory(atPath: old.path).contains(where: {
+                        $0.hasSuffix(".json") && Int($0.dropLast(5)) != nil
+                    }) { throw MeetingFailure.incompatibleWindows }
+                }
+            }
+            return try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
+                                        label: "window \(index + 1)/\(windows.count)")
         }
         if audio.isOnline {
             words = Self.markOwner(words, audio: audio)
@@ -558,11 +571,11 @@ public struct PlaybackTracks: Sendable {
             // Outside calls, quiet background playback must not displace a
             // room speaker on the mic. Still play a lone quiet system voice.
             let raw = system.hasQuietSpeech ? try? MeetingTranscriber.rawAudio(folder: folder, system: system) : nil
-            let roomMic = raw?.isOnline == false ? raw?.micSpeech : nil
+            let room = raw?.isOnline == false ? raw : nil
             return system.levels.indices.map { index in
                 guard system.hasSound(at: index) else { return false }
-                if system.quietSpeech[index], let roomMic, index < roomMic.count {
-                    return !roomMic[index]
+                if system.quietSpeech[index], let room, index < room.micSpeech.count {
+                    return !room.micSpeech[index] && !room.mic.quietSpeech[index]
                 }
                 return true
             }

@@ -481,6 +481,23 @@ final class MeetingTracksTests: XCTestCase {
             try JSONEncoder().encode(meta).write(to: metaURL)
             let mixed = try await transcriber.transcribe(folder: root)
             XCTAssertEqual(mixed.map(\.text), ["v12"])
+            let current = root.appendingPathComponent("transcribe-v12-\(client.provider.rawValue)-\(Int(client.meetingWindowSpeech))/0.json")
+            try FileManager.default.removeItem(at: current)
+            do {
+                _ = try await transcriber.transcribe(folder: root)
+                XCTFail("An incompatible cache cannot repair a speaker split")
+            } catch {
+                XCTAssertFalse(MeetingFailure.waitsForService(error))
+                XCTAssertEqual(error as? MeetingFailure, .incompatibleWindows)
+            }
+            var confirmed = transcriber
+            confirmed.allowReplacingOldWindows = true
+            do {
+                _ = try await confirmed.transcribe(folder: root)
+                XCTFail("Retry still requires provider approval")
+            } catch {
+                XCTAssertEqual(error as? TranscriptionError, .approvalRequired)
+            }
             try FileManager.default.removeItem(at: metaURL)
             let room = try await transcriber.transcribe(folder: root)
             XCTAssertEqual(room.map(\.text), [client.provider == .gemini ? "v9" : "v8"])

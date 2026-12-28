@@ -45,9 +45,11 @@ are cached beside the audio for retries. Mixed calls use v12 for both
 providers, even without quiet speech. Earlier windows can contain owner
 labels that would select the wrong reference clips for later requests.
 Rooms and separate tracks keep v11 for quiet cuts, otherwise v8 for
-AssemblyAI or v9 for Gemini. Retrying an unfinished mixed call after an
-upgrade can send and bill audio again with the approved provider. The
-upgrade itself sends nothing and does not rewrite saved transcripts.
+AssemblyAI or v9 for Gemini. If a mixed call needs to replace windows
+from v8–v11, automatic recovery stops before the first new request.
+Press **Retry** after the cost warning to resend audio to the approved
+provider. The provider may charge again. Saved transcripts stay in place
+until processing succeeds.
 
 Normally, a 100 ms window must clear the quietest decile by 10 dB and
 exceed −70 dBFS. In a recording with little silence, the quietest decile
@@ -154,7 +156,8 @@ prediction using ML Program"), the model runs again after 2 s, then after
 far side keeps AssemblyAI's labels and the meeting is marked
 (`MeetingMeta.speakersUnsplit`): the Mac and iPhone say some people may be
 shown as one speaker and offer **Split speakers again**, a Retry that reuses
-the cached transcription. Both ask first, since the run replaces transcript
+compatible transcription windows. If older mixed labels cannot be reused,
+the split stops at the same cost warning. Both ask first, since the run replaces transcript
 edits. Only the Mac that recorded the meeting has its audio, so a synced copy
 says to split it there
 ([activities/2026-11-28-speaker-model-retry.md](../activities/2026-11-28-speaker-model-retry.md)).
