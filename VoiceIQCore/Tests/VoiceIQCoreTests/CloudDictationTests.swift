@@ -156,6 +156,8 @@ final class CloudDictationTests: XCTestCase {
                                ("Can you tell me where is the invoice?", "Can you tell me where the invoice is?"),
                                ("Can we meet Tuesday, no wait, Wednesday?", "Can we meet Wednesday?"),
                                ("If if the tests pass, send me the logs.", "If the tests pass, send me the logs."),
+                               ("The files is not ready.", "The files are not ready."),
+                               ("He do not send invoices.", "He does not send invoices."),
                                ("Do not pay. Until I get the check.", "Do not pay until I get the check."),
                                ("The budget is 15,000, I mean, 50,000 dollars.", "The budget is $50,000."),
                                ("Do not pay. Until I can check it.", "Do not pay until I can check it."),

@@ -182,8 +182,10 @@ enum DictationBoundaries {
                 if markers.contains(token) || token.hasSuffix("n't") {
                     // “Can't” can expand to “cannot”, not to “will not”.
                     let auxiliary = index > 0 ? tokens[index - 1] : ""
-                    if token == "not", ["can", "will", "would", "could", "should", "must", "might", "may", "do", "does", "did", "is", "are", "was", "were", "has", "have", "had"].contains(auxiliary) {
-                        result += [shared.contains(auxiliary) ? prior : previous, auxiliary]
+                    let agreement = ["does": "do", "is": "are", "am": "are", "was": "were", "has": "have"]
+                    let family = agreement[auxiliary] ?? auxiliary
+                    if token == "not", ["can", "will", "would", "could", "should", "must", "might", "may", "do", "did", "are", "were", "have", "had"].contains(family) {
+                        result += [shared.contains(auxiliary) ? prior : previous, family]
                     } else { result.append(previous) }
                     result.append(token)
                     // The subject alone won't distinguish “if tests pass”
