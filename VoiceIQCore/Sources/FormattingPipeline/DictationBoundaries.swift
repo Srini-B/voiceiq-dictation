@@ -85,6 +85,9 @@ enum DictationBoundaries {
             // Separate the fractional part before parsing cardinals: the
             // five in “one point five million” isn't five million.
             let tokens = expanded.replacing(#/^(?:(?:um+|uh+)[, ]+)+/#, with: "").replacingOccurrences(of: "’", with: "'")
+                .replacing(#/\b(?:can't|cannot)\b/#, with: "can not")
+                .replacing(#/\bwon't\b/#, with: "will not")
+                .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|british (?=pounds?\b)|us (?=dollars?\b))/#, with: "")
                 .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
@@ -160,14 +163,17 @@ enum DictationBoundaries {
         let shared = Set(source).intersection(answer)
         if questions.contains("?") && shared.isEmpty { return false }
         if source.starts(with: ["no"]) != answer.starts(with: ["no"]) { return false }
-        let markers: Set<String> = ["no", "not", "never", "cannot", "unless", "until", "if", "only", "without", "neither", "nor"]
+        let markers: Set<String> = ["no", "not", "never", "unless", "until", "if", "only", "without", "neither", "nor"]
         func scope(_ tokens: [String]) -> [String] {
             var previous = ""
             var result: [String] = []
             var needsNext = false
             for (index, token) in tokens.enumerated() {
                 if markers.contains(token) || token.hasSuffix("n't") {
-                    result += [previous, token]
+                    // “Can't” can expand to “cannot”, not to “will not”.
+                    let auxiliary = index > 0 ? tokens[index - 1] : ""
+                    let modal = token == "not" && ["can", "will", "would", "could", "should", "must", "might", "may"].contains(auxiliary)
+                    result += [modal ? auxiliary : previous, token]
                     // The subject alone won't distinguish “if tests pass”
                     // from “if tests fail”. Compare the local outcome too.
                     if ["if", "until", "unless", "only"].contains(token) {

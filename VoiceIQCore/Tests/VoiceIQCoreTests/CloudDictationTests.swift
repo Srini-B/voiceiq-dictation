@@ -56,6 +56,7 @@ final class CloudDictationTests: XCTestCase {
             ("Do not ship it. Until Sarah confirms.", "Do not. Ship it until Sarah confirms.", "Do not ship it. Until Sarah confirms."),
             ("Send it if I agree, please.", "Send it. If I agree, please.", "Send it if I agree, please."),
             ("Ship it with no changes.", "Ship it with changes.", "Ship it with no changes."),
+            ("I can't send it.", "I will not send it.", "I can't send it."),
             ("Do not pay $1.50.", "Do not pay $1.90.", "Do not pay $1.50."),
             ("Do not exceed 12.5%.", "Do not exceed 99.5%.", "Do not exceed 12.5%."),
             ("Um, delete the file.", "I deleted the file.", "Delete the file."),
@@ -134,6 +135,9 @@ final class CloudDictationTests: XCTestCase {
                                ("Wait. If it fails, call me.", "- Wait.\n- If it fails, call me."),
                                ("Wait. If it fails, call me.", "- Wait\n- If it fails, call me"),
                                ("Do not sent the invoice.", "Do not send the invoice."),
+                               ("I can't send it.", "I cannot send it."),
+                               ("We won’t ship until the tests pass.", "We will not ship until the tests pass."),
+                               ("Do not delete it.", "Don't delete it."),
                                ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
                                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
