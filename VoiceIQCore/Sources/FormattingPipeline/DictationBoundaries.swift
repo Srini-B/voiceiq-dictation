@@ -148,6 +148,7 @@ enum DictationBoundaries {
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
             let signed = measured
+                .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
                 .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
             let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:million|billion|thousand|crore|lakh)\b)?(%?)/#) { match in
@@ -508,7 +509,22 @@ enum DictationBoundaries {
                 return result
             }
             let expected = contacts(corrected)
-            guard expected.count > 2, expected == contacts(output) else { return false }
+            let actual = contacts(output)
+            guard expected.count > 2, expected.dropFirst() == actual.dropFirst() else { return false }
+            // Only allow insertions. Keep the independently checked names
+            // and schedules exact, and never skip an object or conjunction.
+            var remaining = expected[0][...]
+            let writtenWords = actual[0]
+            for (i, word) in writtenWords.enumerated() {
+                if remaining.first == word { remaining = remaining.dropFirst(); continue }
+                guard i > 0, let next = remaining.first, i + 1 < writtenWords.count,
+                      writtenWords[i + 1] == next else { return false }
+                if word == "is", ["due", "ready", "late", "available", "complete", "missing", "pending"].contains(next) { continue }
+                if ["a", "an", "the"].contains(word), ["send", "attach", "forward", "check", "review", "share"].contains(writtenWords[i - 1]),
+                   !withdrawn.contains(next), !timing.contains(next), next.first?.isLetter == true { continue }
+                return false
+            }
+            guard remaining.isEmpty else { return false }
         }
         if source == answer { return true }
         if source.count == answer.count && source.sorted() == answer.sorted() {
