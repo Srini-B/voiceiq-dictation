@@ -52,9 +52,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private var isPrewarmed = false
     /// Parked while stop() waits for the HAL's in-flight buffer to land.
     private var tailWaiter: CheckedContinuation<Void, Never>?
-    /// Host time (ns) of key-up: the waiter resumes once audio up to here is
-    /// written. Guarded by `stateLock`.
-    private var tailUntil: UInt64?
+    /// Host time (ns) of Stop. Set even if start hasn't returned. Keep it
+    /// through the last queued buffer, independently of the drain timeout.
+    /// Guarded by `stateLock`.
+    private var inputCutoff: UInt64?
     private var writer: CAFWriter?
     /// The default input at session start — used to DETECT changes, never to pin.
     private var sessionDevice: AudioDeviceID?
@@ -64,9 +65,6 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private let stateLock = NSLock()
     private var framesWritten: Int64 = 0
     private var stopped = false
-    /// From the start of `stop()`: no rebuild may start a graph that stop
-    /// would no longer tear down. Guarded by `stateLock`.
-    private var stopping = false
     private var startedAt: Date?
     private var gapMarkers: [Double] = []
     /// Circuit breaker: a config-change storm must never eat a session
@@ -162,7 +160,6 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         stateLock.lock()
         framesWritten = 0
         stopped = false
-        stopping = false
         gapMarkers = []
         startedAt = Date()
         peakLevel = 0
@@ -212,14 +209,22 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         armFirstBufferWatchdog(generation: generation)
     }
 
+    public func endInput(at time: UInt64) {
+        withStateLock {
+            if inputCutoff == nil { inputCutoff = time }
+        }
+    }
+
     public func stop() async -> AudioCaptureResult {
-        let alreadyStopped = withStateLock { () -> Bool in
+        let keyUp = withStateLock { () -> UInt64? in
+            guard !stopped else { return nil }
             startGeneration += 1 // disarms the first-buffer watchdog
-            stopping = true
-            return stopped
+            // Standalone users such as onboarding call stop() directly.
+            if inputCutoff == nil { inputCutoff = DispatchTime.now().uptimeNanoseconds }
+            return inputCutoff
         }
 
-        if !alreadyStopped {
+        if let keyUp {
             // Audio arrives in whole I/O buffers (~10 ms at 512 frames/48 kHz)
             // after the input's own latency, so tearing the engine down here
             // discards the end of the user's last word (never-lose-words).
@@ -227,7 +232,6 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             // not a sleep, capped so a dead engine can never stall finalize.
             // Rebuilds run on the write queue, so the engine is read there.
             if queue.sync(execute: { engine?.isRunning == true }) {
-                let keyUp = DispatchTime.now().uptimeNanoseconds
                 let before = withStateLock { framesWritten }
                 await awaitTail(through: keyUp, timeoutSeconds: 0.16)
                 let recovered = withStateLock { framesWritten } - before
@@ -248,7 +252,10 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             }
             // Only NOW refuse further buffers: setting this before the barrier is
             // what made the barrier a no-op for the tail it was meant to save.
-            withStateLock { stopped = true }
+            withStateLock {
+                stopped = true
+                inputCutoff = nil
+            }
             writer?.close()
         }
 
@@ -282,16 +289,15 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     private func awaitTail(through keyUp: UInt64, timeoutSeconds: Double) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             stateLock.lock()
-            guard !stopped, tailWaiter == nil else {
+            guard !stopped, tailWaiter == nil, (capturedThrough ?? 0) < keyUp else {
                 stateLock.unlock()
                 continuation.resume()
                 return
             }
             tailWaiter = continuation
-            tailUntil = keyUp
             stateLock.unlock()
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeoutSeconds) { [weak self] in
-                self?.resumeTailWaiter()
+                self?.resumeTailWaiter(for: keyUp)
             }
         }
     }
@@ -304,30 +310,11 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         return body()
     }
 
-    private func resumeTailWaiter() {
+    private func resumeTailWaiter(for cutoff: UInt64? = nil) {
         stateLock.lock()
-        let waiter = tailWaiter
-        tailWaiter = nil
-        tailUntil = nil
-        stateLock.unlock()
-        waiter?.resume()
-    }
-
-    /// Write queue, after each write: resumes the waiter once the audio
-    /// written reaches key-up.
-    private func resumeTailWaiterIfCaughtUp() {
-        stateLock.lock()
-        let caughtUp: Bool
-        if let tailUntil, let capturedThrough {
-            caughtUp = capturedThrough >= tailUntil
-        } else {
-            caughtUp = true
-        }
-        let waiter = caughtUp ? tailWaiter : nil
-        if caughtUp {
-            tailWaiter = nil
-            tailUntil = nil
-        }
+        // A timeout belonging to an earlier drain cannot wake a later one.
+        let waiter = cutoff == nil || cutoff == inputCutoff ? tailWaiter : nil
+        if waiter != nil { tailWaiter = nil }
         stateLock.unlock()
         waiter?.resume()
     }
@@ -358,7 +345,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
     /// Runs on the write queue, like the configuration-change rebuild.
     private func checkFirstBuffer(generation: Int, waited: TimeInterval) {
         stateLock.lock()
-        let current = generation == startGeneration && !stopped
+        let current = generation == startGeneration && !stopped && inputCutoff == nil
         let delivered = firstBufferLogged
         let rebuilds = noBufferRebuilds
         if current, !delivered { noBufferRebuilds += 1 }
@@ -393,7 +380,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         guard transport.hasPrefix("bluetooth") else { return }
         queue.asyncAfter(deadline: .now() + StartToneGate.cap) { [weak self] in
             guard let self else { return }
-            let current = self.withStateLock { graph == self.graphGeneration && !self.stopped && !self.stopping }
+            let current = self.withStateLock { graph == self.graphGeneration && !self.stopped && self.inputCutoff == nil }
             if current, self.toneGate.timeout() { self.onToneReady?() }
         }
     }
@@ -524,7 +511,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
 
     private func handleConfigurationChange(of changed: AVAudioEngine?) {
         stateLock.lock()
-        let isStopped = stopped || stopping
+        let isStopped = stopped || inputCutoff != nil
         let frames = framesWritten
         stateLock.unlock()
         guard !isStopped else { return }
@@ -534,7 +521,7 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             guard let self else { return }
             // stop() may have completed while this rebuild was queued (audit L2).
             self.stateLock.lock()
-            let stoppedNow = self.stopped || self.stopping
+            let stoppedNow = self.stopped || self.inputCutoff != nil
             self.stateLock.unlock()
             guard !stoppedNow else { return }
             // The notification means "the engine stopped because its
@@ -594,10 +581,20 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         return Int((gap * sampleRate).rounded())
     }
 
+    /// A delayed buffer can straddle Stop. Keep complete input frames only,
+    /// before resampling can mix later speech into the last output sample.
+    static func framesBeforeStop(_ frames: AVAudioFrameCount, sampleRate: Double, capturedAt start: UInt64?,
+                                 receivedAt receipt: UInt64, cutoff: UInt64) -> AVAudioFrameCount {
+        guard let start else { return receipt < cutoff ? frames : 0 }
+        guard start < cutoff else { return 0 }
+        return AVAudioFrameCount(min(Double(frames), Double(cutoff - start) * sampleRate / 1e9))
+    }
+
     /// Runs on the real-time I/O thread: copy the buffer and leave. Everything
     /// else happens on the write queue.
     private func receive(_ audio: UnsafePointer<AudioBufferList>, frames: AVAudioFrameCount,
                          at timestamp: AudioTimeStamp, format: AVAudioFormat, graph: Int) {
+        let receipt = DispatchTime.now().uptimeNanoseconds
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         buffer.frameLength = frames
         let source = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: audio))
@@ -611,22 +608,32 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
         // here; only the write queue reads it from now on.
         nonisolated(unsafe) let copy = buffer
         queue.async { [weak self] in
-            self?.ingest(copy, capturedAt: hostTime, graph: graph)
+            self?.ingest(copy, capturedAt: hostTime, receivedAt: receipt, graph: graph)
         }
     }
 
     /// Write queue.
-    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?, graph: Int) {
+    private func ingest(_ buffer: AVAudioPCMBuffer, capturedAt hostTime: UInt64?, receivedAt receipt: UInt64, graph: Int) {
         let hwRate = buffer.format.sampleRate
-        let (isStopped, previousEnd) = withStateLock { () -> (Bool, UInt64?) in
-            guard graph == graphGeneration else { return (true, nil) }
-            let previous = capturedThrough
-            if let hostTime {
-                capturedThrough = hostTime + UInt64(Double(buffer.frameLength) / hwRate * 1e9)
-            }
-            return (stopped, previous)
+        let end = hostTime.map { $0 + UInt64(Double(buffer.frameLength) / hwRate * 1e9) }
+        stateLock.lock()
+        guard !stopped, graph == graphGeneration else { stateLock.unlock(); return }
+        let previousEnd = capturedThrough
+        capturedThrough = end
+        let cutoff = inputCutoff
+        stateLock.unlock()
+
+        // Account for the whole buffer when draining, even when none of it
+        // belongs in the recording. Only the prefix reaches either sink.
+        defer {
+            if let cutoff, (end ?? receipt) >= cutoff { resumeTailWaiter(for: cutoff) }
         }
-        guard !isStopped else { return }
+        if let cutoff {
+            let keep = Self.framesBeforeStop(buffer.frameLength, sampleRate: hwRate, capturedAt: hostTime,
+                                             receivedAt: receipt, cutoff: cutoff)
+            guard keep > 0 else { return }
+            buffer.frameLength = keep
+        }
         logFirstBufferIfNeeded(buffer)
         guard let converter, let writer else { return }
         let converted = converter.convert(buffer, meter: meterLevel)
@@ -658,9 +665,6 @@ public final class AudioCaptureEngine: AudioCapturing, @unchecked Sendable {
             if let onSamples, let samples = out.int16ChannelData?[0] {
                 onSamples(Array(UnsafeBufferPointer(start: samples, count: Int(out.frameLength))))
             }
-            // A stop() waiting on the tail can finish once this buffer reaches
-            // key-up.
-            resumeTailWaiterIfCaughtUp()
         } catch {
             Log.audio.error("AudioCaptureEngine: CAF write failed: \(error)")
             stateLock.lock()

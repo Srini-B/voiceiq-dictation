@@ -30,6 +30,7 @@ final class DictationCoordinatorTests: XCTestCase {
         private var _startError: Error?
         private var _started = false
         private var _stopCount = 0
+        private var _cutoff: UInt64?
         private var _stoppedWhileStarting = false
         private var inStart = false
         private var _gate: DispatchSemaphore?
@@ -88,6 +89,8 @@ final class DictationCoordinatorTests: XCTestCase {
             if let error { throw error }
             locked { _started = true }
         }
+        var cutoff: UInt64? { locked { _cutoff } }
+        func endInput(at time: UInt64) { locked { _cutoff = time } }
         func stop() async -> AudioCaptureResult {
             locked {
                 if inStart { _stoppedWhileStarting = true }
@@ -255,7 +258,10 @@ final class DictationCoordinatorTests: XCTestCase {
         await recording(c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.9)) // loud speech at the moment of release
         await heard(0.9, c)
+        let release = DispatchTime.now().uptimeNanoseconds
         c.handle(.finalize)
+        let returned = DispatchTime.now().uptimeNanoseconds
+        XCTAssertTrue((release...returned).contains(capture.cutoff ?? 0), "Stop must cut off input before yielding")
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         await settle()
@@ -427,6 +433,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .warming, "the stop comes mid-start")
         fakeNow = fakeNow.addingTimeInterval(0.4)
         c.handle(.finalize)
+        XCTAssertNotNil(capture.cutoff, "A late engine start cannot extend the recording")
         // The fake clock stands still, so let it move as a real one would
         // while the stop waits for the start.
         fakeNow = fakeNow.addingTimeInterval(1.0)
@@ -981,6 +988,7 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         c.handle(.cancel)
         XCTAssertEqual(c.state, .cancelled, "feedback is immediate, teardown is not")
+        XCTAssertNotNil(capture.cutoff)
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertNil(inserter.insertedText)

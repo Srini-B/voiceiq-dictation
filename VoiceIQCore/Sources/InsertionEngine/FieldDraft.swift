@@ -102,16 +102,13 @@ public final class FieldDraft: TextDraft {
               let reading = PasteCheck.reading(of: element), reading.value.utf16.count <= maxFieldLength else {
             return nil
         }
-        var role: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
-           let role = role as? String, AXInserter.rolesWithoutText.contains(role) {
-            return nil
-        }
+        let role = AXInserter.role(of: element)
+        guard AXInserter.isTextControl(role) else { return nil }
         // A place where a swap failed for the field's own reason takes the
         // written text alone (`MacDraftPlaces`).
         let place = DraftPlace(bundleID: bundleID, pid: context.targetPID, isBrowser: BrowserPageURL.isBrowser(bundleID),
                                page: context.focusedField?.pageURL,
-                               kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role as? String)
+                               kind: AXInserter.fieldKind(of: element, context: context)?.rawValue ?? role)
         if MacDraftPlaces.shared.skips(place) || PasteCheck.drawsOwnText(page: context.focusedField?.pageURL) { return nil }
         // Monaco (VS Code for the web) in Safari ignores a selection set by
         // Accessibility, so the swap's ⌘V lands at Monaco's own cursor and

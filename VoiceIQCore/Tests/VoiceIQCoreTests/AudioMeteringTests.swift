@@ -308,6 +308,25 @@ final class AudioMeteringTests: XCTestCase {
         XCTAssertNil(window.flush(minimumFrames: 2_400))
     }
 
+    func testKeyUpKeepsOnlyTheBufferedAudioFromBeforeStop() {
+        let stop: UInt64 = 5_000_000_000
+        func kept(_ start: UInt64?, received: UInt64) -> AVAudioFrameCount {
+            AudioCaptureEngine.framesBeforeStop(480, sampleRate: 48_000, capturedAt: start,
+                                                receivedAt: received, cutoff: stop)
+        }
+        // The write queue can see all three buffers long after the key came up.
+        let late = stop + 500_000_000
+        XCTAssertEqual(kept(stop - 10_000_000, received: late), 480)
+        XCTAssertEqual(kept(stop - 3_000_000, received: late), 144)
+        XCTAssertEqual(kept(stop - 2_999_999, received: late), 143)
+        XCTAssertEqual(kept(stop, received: late), 0)
+        XCTAssertEqual(kept(stop + 1, received: late), 0)
+        // Without a hardware clock only buffers already delivered are safe.
+        XCTAssertEqual(kept(nil, received: stop - 1), 480)
+        XCTAssertEqual(kept(nil, received: stop), 0)
+        XCTAssertEqual(kept(nil, received: late), 0)
+    }
+
     /// Include the 285 ms gap when Bluetooth restarts in call mode.
     func testOnlyShortDropoutsArePadded() {
         let ms: UInt64 = 1_000_000

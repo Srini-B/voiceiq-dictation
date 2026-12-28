@@ -556,11 +556,11 @@ public final class DictationCoordinator: ObservableObject {
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
         let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
-        let stop = Task { @MainActor [weak self] in
+        // Drain and close the mic even while the main actor is waiting for AX.
+        let stop = Task.detached(priority: .userInitiated) {
             await prior?.value
             let startError = await start?.value ?? nil
             let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
-            if engine != nil { self?.capturesInFlight -= 1 }
             // The tail is streamed; a warm engine reused later must not feed this stream.
             engine?.onSamples = nil
             return (result, startError)
@@ -575,6 +575,7 @@ public final class DictationCoordinator: ObservableObject {
         #endif
         Task { @MainActor [weak self] in
             let (result, startError) = await stop.value
+            if engine != nil { self?.capturesInFlight -= 1 }
             // A cancel while the engine was stopping took the result over.
             guard let self, self.pendingStop == stop else { return }
             self.pendingStop = nil
@@ -1097,6 +1098,11 @@ public final class DictationCoordinator: ObservableObject {
         guard let next = DictationStateMachine.transition(state, on: event) else {
             Log.session.debug("ignored event \(String(describing: event), privacy: .public) in \(String(describing: self.state), privacy: .public)")
             return false
+        }
+        // Only an accepted Stop ends capture. Publish *after* setting the
+        // boundary: observers, writer warm-up and the field read can all block.
+        if next == .finalizing || next == .cancelled {
+            capture?.endInput(at: DispatchTime.now().uptimeNanoseconds)
         }
         state = next
         Log.session.info("state → \(String(describing: next), privacy: .public)")
