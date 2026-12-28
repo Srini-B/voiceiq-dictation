@@ -163,7 +163,7 @@ enum DictationBoundaries {
                      "hundred", "thousand", "million", "billion", "trillion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
                 }
-                return metric[word.hasSuffix("s") ? String(word.dropLast()) : word] ?? word
+                return word
             }
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
@@ -219,7 +219,17 @@ enum DictationBoundaries {
                     }
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
-                .replacing(#/\ban? (?=(?:trillion|crore|lakh|dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa|mg|g|kg|mcg|ml|l|mm|cm|km)\b)/#, with: "one ")
+                // Resolve fractions first, then articles, then shorten units.
+                // “Half a liter” isn't “half one liter”; “an L” is a letter.
+                .replacing(#/\ban? ([a-z]+)\b/#) { match in
+                    let unit = String(match.1)
+                    guard metric[unit] != nil || ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule"].contains(unit) else { return String(match.0) }
+                    return "one " + unit
+                }
+                .replacing(#/\b[a-z]+\b/#) { match in
+                    let unit = String(match.0)
+                    return metric[unit.hasSuffix("s") ? String(unit.dropLast()) : unit] ?? unit
+                }
                 .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
@@ -398,7 +408,16 @@ enum DictationBoundaries {
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let years = Set([input, output].flatMap { text in text.matches(of: #/\b(?:19|20)\d\d\b/#).map { String($0.0) } })
-        let explicitPeriod = [input, output].contains { $0.contains(#/(?i)\b(?:midnight|noon)\b|(?:\b|\d)[ap]\.? ?m\b/#) }
+        // Convert only a matching clock. “I am” and “the PM” aren't
+        // clocks, and a second appointment can use a different format.
+        func explicitClocks(_ text: String) -> Set<Int> {
+            let clocks = text.lowercased().replacing(#/\bnoon\b/#, with: "12 pm").replacing(#/\bmidnight\b/#, with: "12 am")
+            return Set(clocks.matches(of: #/\b(0?[1-9]|1[0-2])(?::([0-5]\d))? ?([ap])\.? ?m\b/#).compactMap { match in
+                guard let hour = Int(match.1) else { return nil }
+                return (hour % 12 + (match.3 == "p" ? 12 : 0)) * 60 + (Int(match.2 ?? "00") ?? 0)
+            })
+        }
+        let conversions = explicitClocks(input).symmetricDifference(explicitClocks(output))
         func numericContent(_ content: [String]) -> [String] {
             content.indices.compactMap { i in
                 let token = content[i]
@@ -539,11 +558,12 @@ enum DictationBoundaries {
                 // Don't supply a period for a bare hour. Only compare a
                 // complete 24-hour clock against an explicit AM/PM reading.
                 .replacing(#/\b([01]\d|2[0-3]):([0-5]\d)\b(?! [ap]m\b)/#) { match in
-                    guard explicitPeriod, let hour = Int(match.1) else { return String(match.0) }
+                    guard let hour = Int(match.1), let minute = Int(match.2),
+                          conversions.contains(hour * 60 + minute) else { return String(match.0) }
                     return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.2) " + (hour < 12 ? "am" : "pm")
                 }
+                .replacing(#/\b([1-9]|1[0-2]):00\b/#) { String($0.1) }
                 .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
-                .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
                     let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
                     guard let year = ValidationGate.openingNumber(parts), year.count == parts.count,
@@ -780,10 +800,11 @@ enum DictationBoundaries {
         if amounts(source) != amounts(answer) { return false }
         // Compare standalone values too, keeping AM/PM with their hour.
         func numbers(_ tokens: [String]) -> [String] {
+            let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count else { return nil }
                 if tokens[i] == "second", i > 0, i + 1 < tokens.count,
-                   ValidationGate.openingNumber([tokens[i - 1]]) != nil,
+                   tokens[i - 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i - 1]]) != nil,
                    ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"].contains(tokens[i + 1]) { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
             }
@@ -804,6 +825,8 @@ enum DictationBoundaries {
                 let next = i + 1 < tokens.count ? tokens[i + 1] : ""
                 if let unit = ordinal(at: i + 1), unit < 10, let tens = Int(value),
                    (20...90).contains(tens), tens % 10 == 0 { return nil }
+                if i > 0, months.contains(tokens[i - 1]), let day = Int(value), (1...31).contains(day), sign.isEmpty,
+                   !amountUnits.contains(next), places[next] == nil, next != "am", next != "pm" { return "ordinal\(day)" }
                 let period = next == "am" || next == "pm" ? next : ""
                 let label = i > 0 && identifiers.contains(tokens[i - 1]) ? tokens[i - 1] : ""
                 return label + sign + decimal(value, shift: places[next] ?? 0) + period
