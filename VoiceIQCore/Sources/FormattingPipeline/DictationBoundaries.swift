@@ -158,7 +158,7 @@ enum DictationBoundaries {
                      "hundred", "thousand", "million", "billion", "trillion", "lakh", "crore": break
                 default: if weight && ValidationGate.openingNumber([word]) == nil { weight = false }
                 }
-                return word
+                return metric[word.hasSuffix("s") ? String(word.dropLast()) : word] ?? word
             }
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
@@ -177,7 +177,7 @@ enum DictationBoundaries {
                     amountUnits.contains(String(match.2)) ? String(match.1) + " " + match.2 : String(match.0)
                 }
                 .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
-                .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
+                .replacing(#/(\d(?:%| (?:mg|g|kg|mcg|ml|l|mm|cm|km))?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
             let expanded = signed.replacing(#/([$€£₹¥]?|\b(?:usd|eur|gbp|inr|jpy) ?)([0-9]+(?:(?:,[0-9]{2})+,[0-9]{3}|(?:,[0-9]{3})*)(?:\.[0-9]+)?|\.[0-9]+)( (?:hundred|million|billion|trillion|thousand|crore|lakh)\b)?(%?)/#) { match in
                 let value = String(match.2).replacingOccurrences(of: ",", with: "")
@@ -211,7 +211,7 @@ enum DictationBoundaries {
                     }
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
-                .replacing(#/\ban? (?=(?:trillion|crore|lakh|dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
+                .replacing(#/\ban? (?=(?:trillion|crore|lakh|dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa|mg|g|kg|mcg|ml|l|mm|cm|km)\b)/#, with: "one ")
                 .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
             // before “cents” becomes dollars. Never infer a bare dollar
@@ -247,7 +247,7 @@ enum DictationBoundaries {
             let ranged = normalized.replacing(#/ (to|and) /#) { match in
                 guard match.range.lowerBound >= rangeEnd else { return String(match.0) }
                 let right = normalized[match.range.upperBound...].prefix(120)
-                guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|eurocent|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy)\b/#) else { return String(match.0) }
+                guard let end = right.prefixMatch(of: #/([a-z0-9]+(?:[ -][a-z0-9]+){0,15}?) (dollars?|euros?|pounds?|rupees?|yen|percent|lb|cents?|eurocent|penny|pence|paisa|paise|usd|eur|gbp|inr|jpy|mg|g|kg|mcg|ml|l|mm|cm|km)\b/#) else { return String(match.0) }
                 let last = end.1.split { $0 == " " || $0 == "-" }.map(String.init)
                 guard endpoint(last[...]) != nil else { return String(match.0) }
                 let prefix = normalized[..<match.range.lowerBound].suffix(120)
@@ -364,8 +364,6 @@ enum DictationBoundaries {
             }
             return result.indices.map { i in
                 let token = result[i]
-                if i > 0, result[i - 1].first?.isNumber == true || places[result[i - 1]] != nil,
-                   let abbreviation = metric[token.hasSuffix("s") ? String(token.dropLast()) : token] { return abbreviation }
                 if token == "negative", i + 1 < result.count, result[i + 1].first?.isNumber == true {
                     return "minus"
                 } else if amountUnits.contains(token), token.hasSuffix("s"), i > 0,
@@ -392,6 +390,17 @@ enum DictationBoundaries {
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let years = Set([input, output].flatMap { text in text.matches(of: #/\b(?:19|20)\d\d\b/#).map { String($0.0) } })
+        let explicitPeriod = [input, output].contains { $0.contains(#/(?i)\b(?:midnight|noon)\b|(?:\b|\d)[ap]\.? ?m\b/#) }
+        func numericContent(_ content: [String]) -> [String] {
+            content.indices.compactMap { i in
+                let token = content[i]
+                if token.first?.isNumber == true {
+                    return decimal(token, shift: i + 1 < content.count ? places[content[i + 1]] ?? 0 : 0)
+                }
+                if places[token] != nil, i > 0, content[i - 1].first?.isNumber == true { return nil }
+                return token
+            }
+        }
         // Only the writer can propose dropping a whole instruction. Require
         // two complete, affirmative frames and exactly the spoken replacement,
         // before folding verbs ("archive" must not match "archived").
@@ -433,11 +442,12 @@ enum DictationBoundaries {
                 // Keep tense, stops and message boundaries. Numeric spelling
                 // and the optional comma before “please” can change.
                 func tail(_ text: Substring) -> [String] {
-                    let marked = datesAndTimes(plain(text))
+                    let body = text.last == "." || text.last == "!" ? text.dropLast() : text
+                    let marked = datesAndTimes(Hesitations.removing(from: String(body)))
                         .replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
                         .replacing(#/,(?= please\b)/#, with: "")
                         .replacing(#/[!?;\n]|[.,](?!\d)/#) { " boundary\($0.0.utf8.first ?? 0) " }
-                    return words(marked, preserveTense: true).map { token in
+                    return numericContent(words(marked, preserveTense: true)).map { token in
                         ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                     }
                 }
@@ -507,7 +517,8 @@ enum DictationBoundaries {
                 // A clock names the minutes first in “ten past five”. A
                 // bare “five to ten” can be a range, so require a time cue.
                 .replacing(#/\b(?:a )?(half|quarter|twenty[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z0-9]+) (past|to) ([a-z0-9]+)\b/#) { match in
-                    guard match.2 == "past" || match.1 == "quarter" || match.0.base[..<match.range.lowerBound].suffix(12).contains(#/\b(?:at|by|around) $/#),
+                    let clockTail = match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:$|[,.!?;\n]| (?:am|pm|today|tomorrow|tonight|please|on|this|in the)\b)/#) != nil
+                    guard match.2 == "past" || match.1 == "quarter" || clockTail && match.0.base[..<match.range.lowerBound].suffix(12).contains(#/\b(?:at|by|around) $/#),
                           let hour = ValidationGate.openingNumber([String(match.3)])?.value, (1...12).contains(hour) else { return String(match.0) }
                     let parts = match.1.split { $0 == " " || $0 == "-" }.map(String.init)
                     let minutes = match.1 == "half" ? 30 : match.1 == "quarter" ? 15 : ValidationGate.openingNumber(parts)?.value ?? 0
@@ -517,6 +528,12 @@ enum DictationBoundaries {
                 }
                 .replacing(#/\bnoon\b/#, with: "12 pm")
                 .replacing(#/\bmidnight\b/#, with: "12 am")
+                // Don't supply a period for a bare hour. Only compare a
+                // complete 24-hour clock against an explicit AM/PM reading.
+                .replacing(#/\b([01]\d|2[0-3]):([0-5]\d)\b(?! [ap]m\b)/#) { match in
+                    guard explicitPeriod, let hour = Int(match.1) else { return String(match.0) }
+                    return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.2) " + (hour < 12 ? "am" : "pm")
+                }
                 .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
                 .replacing(#/\b(\d{1,2}):00\b/#) { String($0.1) }
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
@@ -558,17 +575,10 @@ enum DictationBoundaries {
                     // “Jo’s late” can expand to “Jo is late”. “Jo’s sent”
                     // can mean “Jo has sent”, so keep the contraction.
                     .replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")
-                let content = words(message, preserveTense: true)
-                let mentions = content.indices.flatMap { i -> [String] in
-                    let token = content[i]
-                    if token.first?.isNumber == true {
-                        return [decimal(token, shift: i + 1 < content.count ? places[content[i + 1]] ?? 0 : 0)]
-                    }
-                    if places[token] != nil, i > 0, content[i - 1].first?.isNumber == true { return [] }
-                    if withdrawn.contains(token) { return [token] }
-                    if token == "are" { return ["is"] }
-                    if let number = ValidationGate.openingNumber([token]) { return [String(number.value)] }
-                    return [token]
+                let mentions = numericContent(words(message, preserveTense: true)).map { token in
+                    if withdrawn.contains(token) { return token }
+                    if token == "are" { return "is" }
+                    return ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                 }
                 // A following day must stay on the same side of the stop,
                 // even for another instruction after the corrected one.
@@ -764,7 +774,7 @@ enum DictationBoundaries {
         func numbers(_ tokens: [String]) -> [String] {
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count else { return nil }
-                if tokens[i] == "second", i + 1 < tokens.count,
+                if tokens[i] == "second", i > 0, tokens[i - 1].first?.isNumber == true, i + 1 < tokens.count,
                    ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"].contains(tokens[i + 1]) { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
             }
