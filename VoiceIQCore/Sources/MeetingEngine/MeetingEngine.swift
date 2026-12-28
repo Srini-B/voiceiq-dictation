@@ -563,7 +563,13 @@ import VoiceIQSpeech
             try mark(&meta, .transcribing)
             guard hasKey() else { throw MeetingFailure.noKey }
             let speakerModel = localMeeting.map(Self.farSideDiarizer)
-            let heard = try await MeetingTranscriber(client: clients.active, diarizeFarSide: speakerModel).transcribe(folder: folder)
+            let client = clients.active
+            var transcriber = MeetingTranscriber(client: client, diarizeFarSide: speakerModel)
+            // Only Retry after the explicit cost warning. Waiting jobs and
+            // Split speakers again (a completed meeting) never opt in.
+            transcriber.allowReplacingOldWindows = original.waitsForService == nil
+                && original.status == .failed(MeetingFailure.replacementWarning(client.provider))
+            let heard = try await transcriber.transcribe(folder: folder)
             meta.speakersUnsplit = MeetingTranscriber.farSideFailed(folder: folder) ? true : nil
             let room = try await SpeakerVoices.keep(heard, folder: folder, model: speakerModel)
             // Reads every meeting's voices, so off the main actor.
@@ -674,6 +680,7 @@ import VoiceIQSpeech
         if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry(online: online) }
         let failure = (error as? TranscriptionError) == .approvalRequired ? MeetingFailure.noKey : error as? MeetingFailure
         switch failure {
+        case .incompatibleWindows: onNotice?(reason)
         case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
         case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")
         case nil where step == .notes: onNotice?("\(MeetingFailure.noun) notes failed — see \(MeetingFailure.listName)")
@@ -781,6 +788,11 @@ import VoiceIQSpeech
 public enum MeetingFailure: Error, Equatable {
     /// The chosen provider has no key in use.
     case noKey
+    case incompatibleWindows
+
+    static func replacementWarning(_ provider: CloudProvider) -> String {
+        "The old speaker labels can’t be reused. Press Retry to send the recording to \(provider.displayName) again. You may be charged again."
+    }
 
     static let fixHint = "The recording is saved. Press Retry after fixing this."
     /// Where keys live and what the list is called on each platform.
@@ -817,6 +829,7 @@ public enum MeetingFailure: Error, Equatable {
         let saved = notes ? "The transcript is saved and the notes are written" : "The recording is saved and is transcribed"
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
+        case MeetingFailure.incompatibleWindows: return replacementWarning(provider)
         case MeetingFailure.noKey:
             return "\(listName) use your own \(name) account. Add or approve your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is approved."
         case let error as TranscriptionError:

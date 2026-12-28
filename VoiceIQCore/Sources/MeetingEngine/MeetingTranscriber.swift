@@ -12,8 +12,7 @@ import VoiceIQSpeech
 /// speakers already found, which is how a speaker keeps one id across a
 /// two-hour call (`SpeakerLinker`). On a call, the on-device speaker model
 /// then decides who on the far side said each word (`splitFarSide`).
-/// Finished windows are cached beside the audio, so a retry after a rate
-/// limit or a crash never pays for the same audio twice.
+/// Retries reuse finished windows when their cuts and speaker labels are compatible.
 ///
 /// Each request goes to the chosen provider: AssemblyAI's pre-recorded
 /// STT-3.7 (Universal-2 for languages it lacks), or Gemini Transcribe 1 with
@@ -28,6 +27,7 @@ public struct MeetingTranscriber: Sendable {
     private let client: any CloudSpeechClient
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let diarizeFarSide: FarSideDiarizer?
+    var allowReplacingOldWindows = false
 
     /// Who spoke when in a recording (16 kHz mono), and each voice, from the
     /// on-device speaker model: the far side alone, the owner's mic, or a
@@ -53,10 +53,16 @@ public struct MeetingTranscriber: Sendable {
 
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
-        // Cached words are indexed by window number. Don't reuse the old
-        // boundaries when recovering quiet speech, or rebill ordinary retries.
-        let cacheVersion = audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech
-            ? "v11" : (client.provider == .gemini ? "v9" : "v8")
+        // Mixed calls cache owner labels that become anchors in later
+        // windows, even without quiet cuts. Rooms and split tracks don't.
+        let cacheVersion: String
+        if audio.isOnline && !audio.micIsEchoFree {
+            cacheVersion = "v12"
+        } else if audio.mic.hasQuietSpeech || audio.system.hasQuietSpeech {
+            cacheVersion = "v11"
+        } else {
+            cacheVersion = client.provider == .gemini ? "v9" : "v8"
+        }
         let cache = folder.appendingPathComponent(
             "transcribe-\(cacheVersion)-\(client.provider.rawValue)-\(Int(windowSpeech))", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -170,11 +176,32 @@ public struct MeetingTranscriber: Sendable {
     private func transcribeMixed(audio: CallAudio, cache: URL, remote: Int?,
                                  budget: inout TimeInterval) async throws -> [TimedWord] {
         let windows = self.windows(audio.activeRegions())
+        // Scoped by meeting, provider, window size and cache generation.
+        // A transient failure replaces the warning in the meeting status.
+        let approval = cache.appendingPathComponent("replacement-approved")
+        let fm = FileManager.default
         var words = try await cachedWindows(windows, cache: cache, prefix: "") { index, regions, known in
-            try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
-                                 label: "window \(index + 1)/\(windows.count)")
+            // A queued retry or speaker repair must not silently resend
+            // completed audio just because the label format changed.
+            if audio.isOnline && !fm.fileExists(atPath: approval.path) {
+                let folder = cache.deletingLastPathComponent()
+                for name in try fm.contentsOfDirectory(atPath: folder.path)
+                where ["v8", "v9", "v10", "v11"].contains(where: { name.hasPrefix("transcribe-\($0)-") }) {
+                    let old = folder.appendingPathComponent(name)
+                    if try fm.contentsOfDirectory(atPath: old.path).contains(where: {
+                        $0.hasSuffix(".json") && Int($0.dropLast(5)) != nil
+                    }) {
+                        guard allowReplacingOldWindows else { throw MeetingFailure.incompatibleWindows }
+                        try Data().write(to: approval, options: .atomic)
+                        break
+                    }
+                }
+            }
+            return try await transcribe(window: regions, track: .mixed, audio: audio, known: known, remote: remote, budget: &budget,
+                                        label: "window \(index + 1)/\(windows.count)")
         }
         if audio.isOnline {
+            if fm.fileExists(atPath: approval.path) { try fm.removeItem(at: approval) }
             words = Self.markOwner(words, audio: audio)
             words = Self.byTrack(words, audio: audio)
         }
@@ -553,11 +580,11 @@ public struct PlaybackTracks: Sendable {
             // Outside calls, quiet background playback must not displace a
             // room speaker on the mic. Still play a lone quiet system voice.
             let raw = system.hasQuietSpeech ? try? MeetingTranscriber.rawAudio(folder: folder, system: system) : nil
-            let roomMic = raw?.isOnline == false ? raw?.mic : nil
+            let room = raw?.isOnline == false ? raw : nil
             return system.levels.indices.map { index in
                 guard system.hasSound(at: index) else { return false }
-                if system.quietSpeech[index], let roomMic, index < roomMic.levels.count {
-                    return !roomMic.hasSound(at: index)
+                if system.quietSpeech[index], let room, index < room.micSpeech.count {
+                    return !room.micSpeech[index] && !room.mic.quietSpeech[index]
                 }
                 return true
             }
