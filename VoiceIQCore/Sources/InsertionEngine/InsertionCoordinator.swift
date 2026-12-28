@@ -168,12 +168,20 @@ public struct InsertionCoordinator: TextInserting {
             copy(text)
             return (.fellBackToClipboard, false)
         }
-        // Tier 2a: apps where ⌘V fails get the text typed instead.
+        let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
+        let before = drawsOwnText ? nil : PasteCheck.focusedReading()
+        // Tier 2a: apps where ⌘V fails get the text typed instead. Posting
+        // every key is no more a receipt than posting a paste.
         let bundleURL = context.targetPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleURL }
         if let mode = TypingInserter.mode(bundleID: context.targetAppBundleID, bundleURL: bundleURL) {
-            switch await TypingInserter.type(text, mode: mode, targetPID: context.targetPID) {
+            switch await TypingInserter.type(text, mode: mode, targetPID: context.targetPID, stillTarget: sameTarget) {
             case .typed:
                 Log.insertion.info("typed instead of pasting (\(String(describing: mode), privacy: .public))")
+                let sent = mode == .paced ? TypingInserter.plain(text) : text
+                guard let before, await PasteCheck.watch(element: before.element, before: before.reading,
+                                                        text: sent, postedAt: Date()) == .landed else {
+                    return (.unconfirmed, false)
+                }
                 await ReturnAfterPaste.pressIfWanted(context: context, target: returnTarget)
                 return (.inserted, false)
             case .stopped(let rest):
@@ -192,8 +200,6 @@ public struct InsertionCoordinator: TextInserting {
         // Tier 2: guarded paste. "true" means the ⌘V was POSTED — there is no
         // OS-level delivery receipt for synthetic paste, so a readable field is
         // read back afterwards (PasteCheck) and a certain miss is copied.
-        let drawsOwnText = PasteCheck.drawsOwnText(page: context.focusedField?.pageURL)
-        let before = drawsOwnText ? nil : PasteCheck.focusedReading()
         // A draft's paste never leaves its text on
         // the clipboard, so only a dictation's waits for the read.
         let expected = context.targetPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier

@@ -15,8 +15,6 @@ public final class SharedStore: @unchecked Sendable {
     public static let heartbeatTimeout: TimeInterval = 3
     /// Commands kept for the app to read. The keyboard trims to this.
     static let commandLimit = 8
-    /// How many input sessions `fieldVisits` keeps.
-    public static let fieldVisitLimit = 24
 
     private let defaults: UserDefaults
     private let encoder = JSONEncoder()
@@ -43,7 +41,6 @@ public final class SharedStore: @unchecked Sendable {
         static let keptDrafts = "bridge.keptDrafts"
         static let declinedDraftID = "bridge.declinedDraftID"
         static let draftPlaces = "bridge.draftPlaces"
-        static let fieldVisits = "bridge.fieldVisits"
         static let actionField = "bridge.actionField"
         static let keyboardSeenAt = "bridge.keyboardSeenAt"
         static let activityRequest = "bridge.activityRequest"
@@ -147,36 +144,23 @@ public final class SharedStore: @unchecked Sendable {
         DarwinNotifier.post(.keptDraft)
     }
 
-    /// The input sessions the keyboard was last shown in, oldest first, so
-    /// `Delivery.isFirstReturn` can tell whether another field of an app had
-    /// the keyboard since a result was ready. No text. Writer: keyboard.
-    public var fieldVisits: [FieldVisit] {
-        decode([FieldVisit].self, forKey: Key.fieldVisits) ?? []
+    private struct ActionField: Codable {
+        let field: FieldIdentity
+        let recordingStartedAt: Date
     }
 
     /// Only a keyboard already in a prose field when an Action button
     /// recording started can address it. No surrounding text is shared.
     public func noteActionField(host: String?, session: UUID, entered: Date, recordingStartedAt: Date) {
         guard entered <= recordingStartedAt, actionField(for: recordingStartedAt) == nil else { return }
-        encode(FieldVisit(hostBundleID: host, documentID: session, at: recordingStartedAt), forKey: Key.actionField)
+        let field = FieldIdentity(hostBundleID: host, documentID: session)
+        encode(ActionField(field: field, recordingStartedAt: recordingStartedAt), forKey: Key.actionField)
     }
 
     public func actionField(for recordingStartedAt: Date) -> FieldIdentity? {
-        guard let visit = decode(FieldVisit.self, forKey: Key.actionField), visit.at == recordingStartedAt else { return nil }
-        return FieldIdentity(hostBundleID: visit.hostBundleID, documentID: visit.documentID)
-    }
-
-    /// Called by the keyboard when it finds itself in a new input session,
-    /// and again when it learns that session's app.
-    public func noteFieldVisit(host: String?, session: UUID, at: Date = Date()) {
-        var visits = fieldVisits
-        if let last = visits.last, last.documentID == session {
-            guard last.hostBundleID != host else { return }
-            visits[visits.count - 1].hostBundleID = host
-        } else {
-            visits.append(FieldVisit(hostBundleID: host, documentID: session, at: at))
-        }
-        encode(Array(visits.suffix(Self.fieldVisitLimit)), forKey: Key.fieldVisits)
+        guard let address = decode(ActionField.self, forKey: Key.actionField),
+              address.recordingStartedAt == recordingStartedAt else { return nil }
+        return address.field
     }
 
     /// Called by the keyboard that types a result. Pings the app, which shows

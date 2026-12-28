@@ -6,17 +6,14 @@ final class DeliveryRouteTests: XCTestCase {
     private let safari = "com.apple.mobilesafari"
     private let made = Date(timeIntervalSince1970: 1_000_000)
     private let hello = Draft.fingerprint(before: "Hello ", after: nil)
-    private let other = Draft.fingerprint(before: "Dear Sam", after: nil)
 
     private func field(_ host: String?, draft: String? = nil, session: UUID = UUID()) -> FieldIdentity {
         FieldIdentity(hostBundleID: host, documentID: session, draft: draft)
     }
 
-    private func route(to destination: FieldIdentity?, in here: FieldIdentity, firstReturn: Bool = false,
-                       takesProse: Bool = true, after seconds: TimeInterval = 1) -> Delivery.Route {
+    private func route(to destination: FieldIdentity?, in here: FieldIdentity, after seconds: TimeInterval = 1) -> Delivery.Route {
         Delivery(text: "On my way", createdAt: made, destination: destination)
-            .route(in: here, handledID: nil, firstReturn: firstReturn, takesProse: takesProse,
-                   now: made.addingTimeInterval(seconds))
+            .route(in: here, handledID: nil, now: made.addingTimeInterval(seconds))
     }
 
     // MARK: - The keyboard never left
@@ -26,139 +23,24 @@ final class DeliveryRouteTests: XCTestCase {
         let stoppedIn = FieldIdentity(hostBundleID: messages, documentID: session, draft: nil)
         // The host failed to resolve this time, and the user typed meanwhile.
         let now = FieldIdentity(hostBundleID: nil, documentID: session, draft: hello)
-        XCTAssertEqual(route(to: stoppedIn, in: now), .type(.sameSession))
+        XCTAssertEqual(route(to: stoppedIn, in: now), .type)
     }
 
-    // MARK: - Back in a field with text
-
-    func testANamedDraftNeverFollowsFocusToALookalikeComposer() {
+    func testNeitherAReplacementNorARecoveredResultFollowsFocusToALookalikeComposer() {
         for text in [nil, hello] {
             let stopped = field(messages, draft: text)
-            let result = Delivery(text: "On my way", createdAt: made, destination: stopped, replacesDraft: UUID())
-            XCTAssertEqual(result.route(in: stopped, handledID: nil, firstReturn: false, now: made), .type(.sameSession))
-            XCTAssertEqual(result.route(in: field(messages, draft: text), handledID: nil, firstReturn: true, now: made), .offer)
+            for draftID in [nil, UUID()] {
+                let result = Delivery(text: "On my way", createdAt: made, destination: stopped, replacesDraft: draftID)
+                XCTAssertEqual(result.route(in: stopped, handledID: nil, now: made), .type)
+                XCTAssertEqual(result.route(in: field(messages, draft: text), handledID: nil, now: made), .offer)
+                XCTAssertEqual(result.route(in: field(nil, draft: text), handledID: nil, now: made), .offer)
+            }
         }
     }
 
-    func testTheSameDraftInTheSameAppTypesIt() {
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(messages, draft: hello)), .type(.sameDraft))
-    }
-
-    func testAnotherDraftInTheSameAppOnlyOffersIt() {
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(messages, draft: other), firstReturn: true), .offer)
-    }
-
-    func testTheSameDraftInAnotherAppOnlyOffersIt() {
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(safari, draft: hello), firstReturn: true), .offer)
-    }
-
-    func testAnUnresolvedAppOnlyOffersIt() {
-        XCTAssertEqual(route(to: field(nil, draft: hello), in: field(nil, draft: hello), firstReturn: true), .offer)
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(nil, draft: hello), firstReturn: true), .offer)
-    }
-
-    func testADraftThatWasThereIsNotMatchedByAnEmptyField() {
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(messages), firstReturn: true), .offer)
-    }
-
-    // MARK: - Back in an empty field
-
-    func testTheFirstEmptyFieldOfTheAppTypesItForTenMinutes() {
-        XCTAssertEqual(route(to: field(messages), in: field(messages), firstReturn: true, after: 599), .type(.firstEmptyReturn))
-        XCTAssertEqual(route(to: field(messages), in: field(messages), firstReturn: true, after: 600), .offer)
-    }
-
-    func testALaterEmptyFieldOfTheAppOnlyOffersIt() {
-        XCTAssertEqual(route(to: field(messages), in: field(messages), firstReturn: false), .offer)
-    }
-
-    func testAFieldThatGainedTextIsNotTheEmptyOneLeft() {
-        XCTAssertEqual(route(to: field(messages), in: field(messages, draft: hello), firstReturn: true), .offer)
-    }
-
-    // MARK: - Fields that do not take prose
-
-    func testAnAddressOrNumberFieldIsNeverTakenForTheDestination() {
-        XCTAssertEqual(route(to: field(messages, draft: hello), in: field(messages, draft: hello), takesProse: false), .offer)
-        XCTAssertEqual(route(to: field(messages), in: field(messages), firstReturn: true, takesProse: false), .offer)
-    }
-
-    func testStopTappedInAnAddressFieldStillTypesThere() {
-        let session = UUID()
-        XCTAssertEqual(route(to: field(messages, session: session), in: field(messages, session: session), takesProse: false),
-                       .type(.sameSession))
-    }
-
-    // MARK: - First return
-
-    /// Seconds are counted from when the text was ready.
-    private func visit(_ host: String?, _ seconds: TimeInterval, session: UUID = UUID()) -> FieldVisit {
-        FieldVisit(hostBundleID: host, documentID: session, at: made.addingTimeInterval(seconds))
-    }
-
-    private func firstReturn(to back: FieldVisit, visits: [FieldVisit], destinationHost: String? = "com.apple.MobileSMS",
-                             stopped seconds: TimeInterval? = -10) -> Bool {
-        Delivery(text: "x", createdAt: made, destination: field(destinationHost),
-                 stoppedAt: seconds.map(made.addingTimeInterval))
-            .isFirstReturn(to: field(back.hostBundleID, session: back.documentID), visits: visits)
-    }
-
-    func testOtherAppsSinceTheStopDoNotCount() {
-        let back = visit(messages, 90)
-        XCTAssertTrue(firstReturn(to: back, visits: [visit(messages, -30), visit(safari, -5), visit(safari, 20), back]))
-    }
-
-    func testAnotherFieldOfTheAppSinceTheTextWasReadyCounts() {
-        let back = visit(messages, 90)
-        XCTAssertFalse(firstReturn(to: back, visits: [visit(messages, -30), visit(messages, 20), back]))
-    }
-
-    /// Stop in one chat, then another chat's field while the text is still
-    /// being written: the text is not typed into a field opened after that.
-    func testAnotherFieldOfTheAppWhileTheTextWasWrittenCounts() {
-        let back = visit(messages, 90)
-        XCTAssertFalse(firstReturn(to: back, visits: [visit(messages, -30), visit(messages, -5), back]))
-    }
-
-    /// A start that opens the app puts the keyboard back in the field under a
-    /// new session while the dictation records.
-    func testSessionsOfTheAppBeforeTheStopDoNotCount() {
-        let back = visit(messages, 90)
-        XCTAssertTrue(firstReturn(to: back, visits: [visit(messages, -30), visit(messages, -28), visit(messages, -12), back]))
-    }
-
-    /// A call ended the dictation, or the launch recovery wrote it: nobody
-    /// tapped Stop, so sessions count from when the text was ready.
-    func testWithoutAStopSessionsCountFromWhenTheTextWasReady() {
-        let back = visit(messages, 90)
-        XCTAssertTrue(firstReturn(to: back, visits: [visit(messages, -5), back], stopped: nil))
-        XCTAssertFalse(firstReturn(to: back, visits: [visit(messages, 5), back], stopped: nil))
-    }
-
-    /// The limit of the guess: the first field of the app after the stop is
-    /// taken for the one left, whichever field it really is.
-    func testTheFirstFieldOfTheAppAfterTheStopIsTakenForTheOneLeft() {
-        let anotherChat = visit(messages, -5)
-        XCTAssertTrue(firstReturn(to: anotherChat, visits: [visit(messages, -30), anotherChat]))
-    }
-
-    func testASessionInAnAppThatCouldNotBeNamedCounts() {
-        let back = visit(messages, 90)
-        XCTAssertFalse(firstReturn(to: back, visits: [visit(nil, 20), back]))
-    }
-
-    func testAListTooShortToReachBackIsNotAFirstReturn() {
-        let back = visit(messages, 90)
-        let elsewhere = (1..<SharedStore.fieldVisitLimit).map { visit(safari, TimeInterval($0)) }
-        XCTAssertFalse(firstReturn(to: back, visits: elsewhere + [back]))
-        XCTAssertTrue(firstReturn(to: back, visits: [visit(safari, -11)] + elsewhere.dropFirst() + [back]))
-    }
-
-    func testWithoutADestinationAppNothingIsAFirstReturn() {
-        let back = visit(messages, 90)
-        XCTAssertFalse(firstReturn(to: back, visits: [back], destinationHost: nil))
-        XCTAssertFalse(Delivery(text: "x", createdAt: made, destination: nil)
-            .isFirstReturn(to: field(messages, session: back.documentID), visits: [back]))
+    func testTwoMissingInputSessionsNeverMatch() {
+        let unresolved = FieldIdentity(hostBundleID: messages, documentID: nil)
+        XCTAssertEqual(route(to: unresolved, in: unresolved), .offer)
     }
 
     // MARK: - Handled, old, unaddressed
@@ -167,16 +49,16 @@ final class DeliveryRouteTests: XCTestCase {
         let session = UUID()
         let here = field(messages, session: session)
         let result = Delivery(text: "x", createdAt: made, destination: here)
-        XCTAssertEqual(result.route(in: here, handledID: result.id, firstReturn: true, now: made), .leave)
-        XCTAssertEqual(result.route(in: here, handledID: UUID(), firstReturn: true, now: made), .type(.sameSession))
+        XCTAssertEqual(result.route(in: here, handledID: result.id, now: made), .leave)
+        XCTAssertEqual(result.route(in: here, handledID: UUID(), now: made), .type)
         XCTAssertFalse(result.isPending(handledID: result.id, now: made))
     }
 
     func testItWaitsForAnHour() {
         let destination = field(messages, draft: hello)
-        XCTAssertEqual(route(to: destination, in: field(messages, draft: hello), after: 3599), .type(.sameDraft))
+        XCTAssertEqual(route(to: destination, in: destination, after: 3599), .type)
         XCTAssertEqual(route(to: destination, in: field(safari), after: 3599), .offer)
-        XCTAssertEqual(route(to: destination, in: field(messages, draft: hello), after: 3600), .leave)
+        XCTAssertEqual(route(to: destination, in: destination, after: 3600), .leave)
         XCTAssertEqual(route(to: destination, in: field(safari), after: 3600), .leave)
         let result = Delivery(text: "x", createdAt: made, destination: destination)
         XCTAssertTrue(result.isPending(handledID: nil, now: made.addingTimeInterval(3599)))
@@ -202,8 +84,8 @@ final class DeliveryRouteTests: XCTestCase {
         XCTAssertEqual(store.actionField(for: made), field(messages, session: origin))
         XCTAssertNil(store.actionField(for: made.addingTimeInterval(1)))
         let result = Delivery(text: "x", createdAt: made, destination: store.actionField(for: made), stoppedAt: made)
-        XCTAssertEqual(result.route(in: field(messages, session: origin), handledID: nil, firstReturn: false, now: made), .type(.sameSession))
-        XCTAssertEqual(result.route(in: field(messages), handledID: nil, firstReturn: true, now: made), .offer)
+        XCTAssertEqual(result.route(in: field(messages, session: origin), handledID: nil, now: made), .type)
+        XCTAssertEqual(result.route(in: field(messages), handledID: nil, now: made), .offer)
     }
 
     // MARK: - Drafts and commands

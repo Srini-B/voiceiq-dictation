@@ -53,8 +53,8 @@ Keyboard ──command + Darwin ping──▶ App Group ──▶ App (backgroun
   progress is for), written only by the app.
 - `ActivityRequest` (`stopDictation`, `cancelDictation`, `copyResult`,
   `endSession`, `stopMeeting`), written only by the Live Activity buttons.
-- `fieldVisits`, the input sessions the keyboard was last in, written only by
-  the keyboard.
+- `actionField`, the input session already on screen when an Action button
+  recording began, written only by the keyboard.
 - A heartbeat the app writes every second while a session is up.
 
 Every key has one writer, so nothing is locked. Darwin notifications
@@ -99,7 +99,7 @@ start quietly, since there is nothing to transcribe. Adapted from Hex
    spinner and shows "Open VoiceiQ to finish"
    (`KeyboardModel.needsAppToFinish`). A tap opens `BridgeURL.app`. A suspended
    app resumes the dictation. An ended app recovers the saved recording at
-   launch and delivers the text to the field the dictation was for
+   launch and offers the text through Paste last
    (`VoiceSession.orphan`, `AppModel.deliverRecovered`), when the app ended
    less than an hour ago. When a new dictation began before the recovery
    finished, the recovered text stays in History and does not replace the
@@ -138,22 +138,18 @@ and 100 after, nothing from code, number or address fields); it stays in the
 App Group's command list until a later command drops it (commands older than
 30 s go when the next one is sent; at most 8 are kept).
 
-`Delivery.route` decides what the keyboard on screen does with a pending
-result. It checks these rules in order:
+`Delivery.route` binds each live dictation to the input session at Stop,
+even when the keyboard declined the draft. The recording owns its field,
+stop time and writing context. A later recording can't redirect it.
+If a selection is active, leave it alone and offer Paste last. After a
+change of input session, matching text or another empty chat isn't enough
+to type the result automatically.
 
-| The keyboard is in | It |
-| --- | --- |
-| the same input session as the destination | types the text |
-| the same app, and the text around the cursor is the same as at the destination | types the text |
-| the same app, both fields are empty, focus did not move here from another field with the keyboard up, the keyboard has been in no other field of that app since Stop, and the text is less than 10 minutes old | types the text |
-| any other field | shows "Dictation ready. Paste last puts it here." in the shortcut row |
-
-The second and third rules apply only in a field that takes ordinary text
-(`KeyboardModel.fieldTakesProse`). A field for a username, an email address,
-a URL, a password, a one-time code, a card number, a phone number or a postal
-code, and any field with a keyboard type other than the default, receives a
-result only under the first rule. Everywhere else such a field gets the
-offer.
+The rule holds even for results from an older build. A recovery after an
+app restart has no automatic target: the previous process might already
+have typed a draft. After two stable reads of a different field, the strip
+shows “Dictation ready. Paste last puts it here.” A draft already typed
+elsewhere is never followed by another automatic copy.
 
 A keyboard that is in no field does nothing with a result. iOS can leave a
 dismissed keyboard polling with its view still in a window, and its text
@@ -167,40 +163,20 @@ A result is typed once: the keyboard that types it writes
 After one hour the keyboard no longer types or offers the result unasked.
 Paste last and History still have it.
 
-The third rule is a guess. Nothing tells two empty fields of one app apart,
-so the first empty field of that app that a keyboard comes up in receives
-the text, whichever field it is. Two checks narrow the guess:
-
-- `Delivery.isFirstReturn` reads `SharedStore.fieldVisits` and counts the
-  input sessions since the user stopped the dictation (`Delivery.stoppedAt`),
-  not since the text was ready. A field that had the keyboard while the text
-  was being written counts. Without a stop time (a call ended the dictation,
-  or the launch recovery wrote it), sessions count from when the text was
-  ready. The destination's own session does not count.
-- A field that focus moved to while the keyboard stayed up is never the
-  field the result left, so the keyboard does not make the guess there
-  (`InputSession.movedHere`). It offers the text. During such a move the
-  keyboard can read no field for one 0.1 s poll, so it counts less than one
-  second in no field as a move (`KeyboardModel.moveGap`). A keyboard that
-  appears again (`KeyboardModel.appeared`) starts fresh.
-
-An input session in an app that the keyboard could not name counts as a
-session in the destination's app, so an unknown session leads to an offer,
-not to typed text. While it polls, the keyboard asks the host resolver for a
+While it polls, the keyboard asks the host resolver for a
 missing app name at most three times per session
 (`KeyboardModel.hostRetryLimit`). A tap on Dictate or Stop always asks.
 
-The second and third rules compare what the field looks like, so the
-keyboard acts on them only when two polls in a row read the same field. A
-reading taken while the host app is still connecting cannot place a result.
 Only the keyboard instance on screen may type: iOS can keep an earlier
 instance alive in the same process, still polling, with a text connection
 that reaches no field. The keyboard inserts with
 `textDocumentProxy.insertText` and adds a space when the text would run into
 the previous word.
 
-A new dictation replaces the pending result of the one before. The earlier
-text stays in History. When the earlier result still waited for its field,
+One delivery fits in the shared snapshot. Every result waits for the
+previous receipt for up to 2.5 s. When replies arrive out of order,
+`newerResult` keeps Paste last on the most recently spoken result. Each
+dictation stays in History. When the earlier result still waited for its field,
 the keyboard shows "Previous dictation is in History" and the session log
 records "a waiting result was replaced; it is in History".
 
@@ -210,10 +186,11 @@ the hour passed, the app writes the result back without the fingerprint
 (`Delivery.forgettingDraft`, `VoiceSession.resultSettled`). The app does the
 same at launch.
 
-A result with no destination (the Action button with no VoiceiQ keyboard on
-screen) is typed by the first VoiceiQ keyboard on screen within two minutes.
-When no keyboard typed it two seconds after delivery, the app puts it on the
-clipboard and marks it handled.
+For an Action button recording, a VoiceiQ keyboard already in a prose
+field can identify that session by the recording's start time
+(`SharedStore.noteActionField`). A keyboard Stop takes precedence. With
+no destination, the app copies the result after two seconds unless the user
+already pasted it. A keyboard opened later never types it unasked.
 
 Settings › Privacy has
 the same "Keep dictations" picker as the Mac (`transcriptRetentionDays`);
@@ -231,10 +208,11 @@ What a keyboard can rely on, measured in the iOS 27.0 Simulator in Messages, its
 - Delete on marked text removes all of it in the UIKit fields. The Safari textarea lost one character.
 - The proxy's text is a copy the keyboard's process edits call by call. It leaves marked text out of `documentContextBeforeInput`, and after a batch the host applied differently it shows a field that isn't there. Messages sent fresh text after Send (`textDidChange`). A tap in the field while text was marked left it marked and sent the keyboard nothing.
 
-When the keyboard never left the field (the first rule above) and the
-writing model will rewrite the transcript, the keyboard shows the
-transcript first and swaps in the written text about a second later. This
-is the Mac's draft (`TextDraft`), done by the keyboard:
+For each transcript in the same input session, the keyboard shows an
+underlined preview in its strip, including when the field can't hold
+marked text. A one-step provider can supply the same words for both
+stages. The strip distinguishes a final preview from a checkmark for a
+confirmed write. The keyboard implements the shared `TextDraft` flow:
 
 1. The moment the transcript is heard, the app publishes it as
    `SessionSnapshot.draft`, a `Delivery` with the same destination.
@@ -253,8 +231,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    session where a draft already failed, or in a place that skips drafts
    (`DraftPlaces`, below). There it writes the draft's ID to
    `SharedStore.declinedDraftID` (writer: keyboard) at once, and the app
-   stops waiting: the written text goes in once, as a plain result
-   (`DraftShown.notInserted`), with no notice.
+   stops waiting. The preview stays while the writer works. The final
+   names its offer (`DraftShown.pending`) and goes in once if the field
+   still matches. A plain insert checks the host response without trying
+   to repair or replay the insert. If the field hides its text, do not
+   probe by moving the cursor, claim confirmation or enable Undo.
 
    Before a new draft (not one joined to a held draft) the keyboard confirms
    its copy of the field (`DraftCopyCheck`, run by `DraftChecker`; round 8,
@@ -283,7 +264,7 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    polling every 20 ms, then withdraws the draft from the snapshot. Without the ID, the written text
    comes as a plain result that still names the draft, in the dictation's
    insert turn (`DraftShown.pending`): a keyboard whose report was late
-   swaps its draft, and any other keyboard types it as before.
+   swaps its draft, and a different session only offers the result.
 4. The written text comes as a delivery with `replacesDraft` set to the
    draft's ID. The keyboard inserts it with one `insertText`, the only
    call of that turn, which takes the place of the marked draft and of
@@ -372,7 +353,7 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    - No push that answers within 300 ms of the forward step
      (`unconfirmed`, never `clean`): nothing more is written, nothing is
      learned about the place, no more drafts are typed in that input
-     session, and Undo and learning are recorded as before the check. If
+     session, and Undo and learning are disabled for this write. If
      Deletes had already gone in, part of the transcript may be left, and
      the notice line says "Part of what you said may still be in the
      field".
@@ -455,14 +436,14 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    transcript, not after it (Simulator, 2026-12-02).
 
    Whenever a draft stays as heard (the field changed, the keyboard moved
-   or was dismissed, a key was typed, Start was tapped, or no written text
+   or was dismissed, a key was typed, or no written text
    came within 60 s), the keyboard shows the reason for 4 s, even during
    recording or writing. For example, "Kept as heard: you typed in the field"
    takes the place of the waveform while Cancel, the timer and Done stay visible.
    A keyboard can't style another app's committed text. For overlapping drafts
    it highlights the written part in its own strip for 1.2 s, without selecting
-   or rewriting the field. A part that can't yet go into marked text gets no
-   preview while it waits. The keyboard lists the draft with the reason
+   or rewriting the field. A part that can't yet go into marked text keeps
+   its preview until the joint insert. The keyboard lists the draft with the reason
    in `SharedStore.keptDrafts` (writer: keyboard, pinged with
    `DarwinNotifier.Name.keptDraft`); the app, which remembers which
    dictation offered each draft in this process, marks that dictation's
@@ -471,21 +452,17 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    field was cleared or changed around the draft (Send empties a Messages
    field) or the keyboard left it, the report says the transcript may be
    gone (`KeptDraftReport.draftInField`, read as true from an older
-   keyboard), and History says "Went in as heard" instead: the keyboard
-   typed it, but can no longer see it (the Mac says "Couldn't see the
-   text land", because there the draft may never have landed).
+   keyboard), and History says "Delivery unconfirmed". A separate writer
+   warning explains when the final text came from local cleanup instead.
 
    Notes and Mail are stubs in the iOS 27 Simulator and third-party apps
    (WhatsApp, Chrome) cannot be installed there, so they have had no run;
    the check covers them as any other field. The session log names the app
    each draft was typed in and each check's outcome and duration.
-5. The app refuses a new dictation until the last one is delivered
-   (`AppModel.startBlocker`: "Still working on the last one", from the
-   keyboard, the Action button and Control Center alike), so today one draft
-   is held at a time. The keyboard still handles a second draft offered while
-   one is marked, which a later change allowing overlapping dictations on
-   iPhone would produce (the Mac allows them): it joins that draft
-   (`KeyboardDraft.add`): the
+5. A new recording can start during transcription or delivery, including
+   from the mic in the writing strip. Starting it leaves earlier marked
+   text alone. Stop includes it in the writer's surrounding text. The
+   keyboard joins a second draft to the first (`KeyboardDraft.add`): the
    marked text becomes both transcripts, each fitted to the text before
    it, since new marked text replaces the old and a second, separate draft
    would take the first one's place. Each written text takes its own part's
@@ -501,20 +478,11 @@ is the Mac's draft (`TextDraft`), done by the keyboard:
    or given up on, before the offer is withdrawn, until its job ends), and
    the keyboard makes a draft plain as heard once none of its unwritten
    parts is listed or offered and no written text for it waits. The
-   snapshot holds one result, so the app holds a written text that names a
-   draft until the keyboard has handled the one before it that names
-   another draft (up to `Delivery.draftWait`). The keyboard remembers the
+   app waits for the preceding delivery as described above. The keyboard remembers the
    last eight drafts it typed (`KeyboardModel.typedDraftIDs`, in its own
    `UserDefaults`), so a written text for a part of a draft that ended
    early is marked handled, never typed beside its transcript.
 
-   Before overlapping dictations are allowed on iPhone, four gaps must be
-   fixed: a keyboard start makes a held draft plain while its writer still
-   runs, so its written text is marked handled and never typed
-   (`KeyboardModel.start`); Stop sends the text around the cursor without the
-   marked draft (`textForWriter`); the strip shows no "Writing…" outside
-   `.processing` (`KeyboardView.isLive`); and a plain result does not wait,
-   so it overwrites a pending draft-naming result (`KeyboardInserter.insert`).
 6. A written text whose draft this keyboard no longer holds (the keyboard
    was dismissed or moved to another field) is marked handled and never
    typed beside the draft.
@@ -531,7 +499,7 @@ ends in one of three ways, each one kind of call (`KeyboardDraft`):
 | The written text comes | `insertText(written)` | replaced |
 | A key, Delete, a cursor move, Paste last or Undo on this keyboard (`EditController.willEdit`) | `insertText(draft)`, then the edit in the same turn | plain text, as heard, with the edit after it |
 | A switch to another keyboard starts (the globe's touch, or the strip's next keyboard; `KeyboardViewController.handleInputModeList`), before the switch itself | `unmarkText()` | plain text, as heard |
-| The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), another dictation starts, or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
+| The keyboard is dismissed, the field changed without the keyboard (read every 0.1 s and on `textDidChange` and `selectionDidChange`), or no written text comes | `unmarkText()`, and nothing else in that turn | plain text, as heard |
 
 A new draft is marked only in a poll that began with none, or that began
 with a held draft no call of that turn has changed (step 5), and the poll
@@ -712,7 +680,7 @@ stop the dictation in progress, or begin a session with a Live Activity (iOS
 requires one for an audio-recording intent) and start a dictation for whatever
 app is in front. The keyboard follows the shared snapshot like any other
 dictation. When a VoiceiQ keyboard stops it, the text goes to that keyboard's
-field. Otherwise the result has no destination, and
+field. Otherwise a keyboard already present at the start can receive it.
 [Where the text lands](#where-the-text-lands) says what happens to it.
 
 The control is a `ControlWidgetToggle`, on while a dictation starts or
@@ -1798,15 +1766,9 @@ is `false`, so builds skip the export-compliance question.
   the field: iPadOS hides third-party keyboards while a hardware keyboard is
   attached, so nothing can type it in place.
 - The first dictation after a cold start costs one trip to the app.
-- A keyboard cannot recognise a field it has left. After a return, the text
-  is typed only when the app and the field's text match, or into the first
-  empty field of that app that a keyboard comes up in after Stop. In an app
-  with several empty fields (two empty chats), that can be the wrong one:
-  stop in one chat, dismiss the keyboard, and open the other chat first. The
-  text is typed, never sent.
-- After Stop, a visit to another field of the app turns a typed result into
-  an offer, also when the user ends up back in the first empty field. So does
-  a keyboard dismissed and brought back within one second.
+- A keyboard cannot recognise a field it has left. After Stop, a new input
+  session gets an offer, even if the user returned to the original chat.
+  A marked draft left behind is never followed by a second automatic copy.
 - An address, code or number field gets its text typed only when Stop was
   tapped in it and the keyboard never left. After a return it gets the offer.
 - A field that the user edited while the text was being written no longer

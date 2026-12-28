@@ -1,0 +1,51 @@
+# Drafts and final text, 2026-12-28
+
+Cyron saw “Kept as heard” and a disappearing underline when starting the
+next recording. [PR #482](https://github.com/Srini-B/voiceiq-dictation/pull/482)
+separates three cases:
+
+- A writer can change a name or meaning, reject a key, time out or be
+  unavailable. Keep the fidelity checks. The validated answer or locally
+  tidied transcript is the final result. Save the writer warning independently
+  of whether the field took that result. Smart returns one edited transcript;
+  don't request another or bring back speech the user cleared.
+- A fast reply could beat the draft, a newer recording could take its
+  progress indicator, and an older reply could replace Paste last. Give
+  each result its own underlined preview and completion, even if unchanged.
+  Order initial placement and Paste last by speech, swaps by readiness.
+- The field can reject, alter or hide a write. The Mac mirrors the draft
+  above the pill in places such as [Spark](2026-12-03-spark-no-draft.md)
+  where the caret can't locate it for a swap. On iPhone, show the preview
+  in the keyboard even if the field can't take marked text. Keep the final
+  in History rather than risk replaying an uncertain write, replacing an
+  edit or following focus into a lookalike. Recovered results require an
+  explicit Paste last. See [the lifecycle](../docs/design/architecture.md)
+  and [keyboard delivery](../docs/IOS.md#where-the-text-lands).
+
+## Checks before merge
+
+- Controlled responses only. The reverse-order test on main returned the
+  first dictation from Paste last instead of the second. It passed on the
+  branch. The tests also cover identical answers while recording again,
+  writer refusal versus timeout on both providers, Smart, cancellation,
+  selection changes, and the no-swap policy for Spark variants and Slack.
+- On the Mac mini, the signed and notarized build at `9ed0bc4e` passed
+  Gatekeeper and launched in isolated test mode. Virtual display creation
+  failed (mirroring 1001). Finder retained focus, so the test sent no
+  global input. There was no Mac editor or signed-in Spark run. The runner
+  restored the installed build and settings. No Safari or paid writer runs.
+- On the iOS Simulator at `9ed0bc4e`, the app and keyboard in a native
+  FieldZoo input replaced “so this is what i said” with “so this is what
+  I wrote.” The field confirmed the write in 90 ms. The final appeared
+  before Undo. Direct keyboard probes finished in both orders, each with
+  two visible final labels and the same single “Hi First final. Second
+  final.” (69 and 73 ms checks). Hosted Release keyboard tests: 141 passed,
+  one skipped. These are Simulator results, not a physical iPhone.
+- First Neon pass on `a31e2391`: 76/100. Fixed the hidden-context cursor
+  probe, nil input session, selection fallback, refusal reporting, preview
+  whitespace, pill layout and cancellation. Cost: 249,348 input, 77,058
+  output (72,671 thinking), 962,824 cache reads. Weekly remaining 100% to
+  98%, five-hour remaining 98% to 91%.
+
+The release owner handles rollout. Roll back the PR as a unit if needed:
+the bridge additions are optional and no stored History migration is required.

@@ -112,10 +112,6 @@ final class KeyboardModel: ObservableObject {
         /// How often the app could not be named. The resolver logs each
         /// miss, so polling asks it `hostRetryLimit` times and then stops.
         var hostMisses: Int
-        /// Focus came here from another field while the keyboard stayed up.
-        /// The field a result left is never reached that way, so the
-        /// empty-field guess is not made here.
-        let movedHere: Bool
     }
 
     /// Since when this keyboard has been in no field. Focus that moves from
@@ -127,9 +123,7 @@ final class KeyboardModel: ObservableObject {
     private static let hostRetryLimit = 3
     /// Fields for an address, a code or a number, besides `TypingBridge.noAssistance`.
     private static let notProse: Set<UITextContentType> = [.username, .emailAddress, .URL]
-    /// The last poll's reading of the field. A result is typed on what the
-    /// field looks like only when two polls agree, so a reading taken while
-    /// the host is still connecting cannot place it.
+    /// Wait for two stable reads before offering Paste last in another field.
     private var lastReading: FieldIdentity?
 
     /// The session phase, trusting the snapshot only while the app is alive.
@@ -567,8 +561,8 @@ final class KeyboardModel: ObservableObject {
         controller.flatMap { TypingLogTraits.documentIdentifier(of: $0.textDocumentProxy) }
     }
 
-    /// Notes each new input session, so a result can tell whether the keyboard
-    /// has been in another field of its app since (`Delivery.isFirstReturn`).
+    /// The start time binds an Action button recording to the keyboard
+    /// that was already on screen, never a new one that appears later.
     private func trackSession() {
         guard Self.onScreen === self, controller?.viewIfLoaded?.window != nil else {
             session = nil
@@ -583,10 +577,8 @@ final class KeyboardModel: ObservableObject {
         noFieldSince = nil
         guard session?.documentID != documentID else { return }
         let host = controller.flatMap(HostAppResolver.currentHost(for:))
-        session = InputSession(documentID: documentID, host: host, hostMisses: host == nil ? 1 : 0,
-                               movedHere: session != nil)
+        session = InputSession(documentID: documentID, host: host, hostMisses: host == nil ? 1 : 0)
         lastReading = nil
-        store.noteFieldVisit(host: session?.host, session: documentID)
     }
 
     /// The app, the session and the text around the cursor: everything a
@@ -631,7 +623,6 @@ final class KeyboardModel: ObservableObject {
             return
         }
         session?.host = host
-        store.noteFieldVisit(host: host, session: current.documentID)
     }
 
     private static func describe(_ field: FieldIdentity) -> String {
@@ -650,8 +641,7 @@ final class KeyboardModel: ObservableObject {
     /// A result belongs in the field where Stop was tapped, or where Dictate
     /// was when it was stopped from outside a keyboard, and waits for a
     /// keyboard there. iOS does not let a keyboard recognise a field it has
-    /// left, so on return the field is judged by its app and the text around
-    /// the cursor; anywhere that does not fit, the result is only offered.
+    /// left, so a new input session gets an offer, never an automatic write.
     /// Only the keyboard on screen may act (iOS can keep an earlier instance
     /// alive, still polling, with a text connection that reaches no field),
     /// and a result is marked handled only by the keyboard that types it.
@@ -680,16 +670,12 @@ final class KeyboardModel: ObservableObject {
         let here = currentField()
         let settled = here == lastReading
         lastReading = here
-        let route = delivery.route(in: here, handledID: store.insertedDeliveryID,
-                                   firstReturn: session?.movedHere == false
-                                       && delivery.isFirstReturn(to: here, visits: store.fieldVisits),
-                                   takesProse: fieldTakesProse)
-        switch route {
-        case .type(let match):
-            guard match == .sameSession || settled else { return }
+        switch delivery.route(in: here, handledID: store.insertedDeliveryID) {
+        case .type:
             // This is a plain delivery, not the final for any draft still
             // here. It must never commit or replace somebody else's words.
-            guard draft == nil, let documentID, let proxy = controller?.textDocumentProxy else { return }
+            guard draft == nil, let documentID, documentID == here.documentID,
+                  let proxy = controller?.textDocumentProxy else { return }
             guard (proxy.selectedText ?? "").isEmpty, waitingResult?.id != delivery.id else {
                 if waitingResult != delivery { waitingResult = delivery }
                 return
@@ -718,7 +704,7 @@ final class KeyboardModel: ObservableObject {
                     self.deliveryFailed(outcome, ids: [delivery.replacesDraft].compactMap { $0 }, isFinal: true)
                 }
             }
-            KeyboardLog.note("[\(instanceTag)] result typed in \(Self.describe(here)): \(match.rawValue)")
+            KeyboardLog.note("[\(instanceTag)] result typed in \(Self.describe(here)): same session")
         case .offer:
             guard settled else { return }
             if waitingResult != delivery { waitingResult = delivery }
@@ -747,7 +733,7 @@ final class KeyboardModel: ObservableObject {
               offered.id != skippedDraftID, offered.isFreshDraft(), appAlive, snapshot.phase.hasDictation,
               Self.onScreen === self, controller?.viewIfLoaded?.window != nil,
               let proxy = controller?.textDocumentProxy, let documentID,
-              offered.route(in: currentField(), handledID: nil, firstReturn: false) == .type(.sameSession)
+              offered.destination?.documentID == documentID
         else { return }
         resolveHostIfMissing(now: true)
         let host = session?.host

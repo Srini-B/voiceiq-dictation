@@ -336,8 +336,7 @@ final class AppModel: ObservableObject {
     /// delivered any audio there is nothing to transcribe, so the start is
     /// cancelled quietly (Hex a2d940e3) instead of failing as "no audio".
     /// `field` is where a keyboard's Stop was tapped: the text goes there.
-    /// `stoppedAt` is when it was tapped; the fields the keyboard is in after
-    /// that are the ones a return is judged by (`Delivery.isFirstReturn`).
+    /// `stoppedAt` keeps Paste last in speaking order when writers overlap.
     private func stopDictation(in field: FieldIdentity? = nil, surroundingText: SurroundingText? = nil,
                                at stoppedAt: Date = Date()) {
         guard coordinator.state.isCapturing else { return }
@@ -680,16 +679,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The launch recovery transcribed the dictation iOS ended this app in
-    /// the middle of. It goes to the field it was for, like any result, when
-    /// the app was ended within `Delivery.pendingWindow`. The text is ready
-    /// now: the keyboard the user opened the app from does not count as
-    /// having been in another field since.
+    /// After a relaunch the app no longer knows whether its previous
+    /// process got as far as typing a draft. Offer the recovered text for
+    /// Paste last without giving it an automatic insertion target.
     private func deliverRecovered(_ text: String) {
         guard let orphan = session.takeOrphan(), !text.isEmpty,
               Date().timeIntervalSince(orphan.lastAlive) < Delivery.pendingWindow else { return }
-        session.deliver(Delivery(text: text, destination: orphan.field))
-        SessionDiagnostics.note("recovered dictation waits for the keyboard in \(orphan.field.hostBundleID ?? "its field")")
+        let destination = FieldIdentity(hostBundleID: orphan.field.hostBundleID, documentID: nil)
+        session.deliver(Delivery(text: text, destination: destination))
+        SessionDiagnostics.note("recovered dictation offered in Paste last")
     }
 
     /// "Copy" in the Live Activity: the user wants the waiting result now,
