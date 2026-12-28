@@ -57,6 +57,19 @@ final class CloudDictationTests: XCTestCase {
             ("Wait two and a half hours.", "Wait 2.5 hours.", ["Wait 2 hours."]),
             ("Walk half a mile.", "Walk 0.5 miles.", ["Walk 5 miles."]),
             ("Dial nine one one.", "Dial 911.", ["Dial 991.", "Dial 91."]),
+            ("Dial nine one one.", "Dial 9-1-1.", ["Dial 9-1-2."]),
+            ("Call 555 1234.", "Call 555-1234.", ["Call 555-1235."]),
+            ("Use 5 to 10 cups.", "Use 5-10 cups.", ["Use 510 cups."]),
+            ("Meet at nineteen thirty.", "Meet at 19:30.", ["Meet at 19:13."]),
+            ("Meet at twenty fifteen.", "Meet at 20:15.", ["Meet at 20:50."]),
+            ("Count twenty ten-dollar bills.", "Count 20 ten-dollar bills.", ["Count 2010 dollar bills."]),
+            ("Meet at nine, no wait, ten.", "Meet at 9:00, no wait, 10:00.", ["Meet at 9:00, no wait, 11:00."]),
+            ("Pay two hundred dollars fifty.", "Pay $200.50.", ["Pay $200."]),
+            ("I paid 10, and half was refunded.", "I paid 10, and half was refunded.", ["I paid 10.5 was refunded."]),
+            ("Call Priya, scratch that, call after lunch.", "Call Priya, scratch that, call after lunch.", ["Call after lunch."]),
+            ("Email Priya, I mean, email her manager.", "Email Priya, I mean, email her manager.", ["Email her manager."]),
+            ("Call Priya, actually, call ASAP please.", "Call Priya, actually, call ASAP please.", ["Call ASAP please."]),
+            ("Delete the file, scratch that, archive it today.", "Delete the file, scratch that, archive it today.", ["Archive it today."]),
             ("Meet at 09:30.", "Meet at 9:30.", ["Meet at 9:03."]),
             ("In twenty twenty six.", "In 2026.", ["In 2025."]),
             ("We need 2 trillion.", "We need 2,000,000,000,000.", ["We need 2.", "We need two billion."]),
@@ -339,6 +352,15 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
         let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "2. Reserve the hotel.", after: ""))
+        let item = TranscriptionResult(rawTranscript: "3, rent a car.", cleanedTranscript: "3, rent a car.", modelID: "live")
+        for answer in ["3. Rent a car.", "Rent a car."] {
+            let result = try await service.write(item, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "3. Rent a car.")
+        }
         field.set(nil, surroundingText: SurroundingText(before: "Thanks. Can you send me", after: ""))
         let raw = "Can you send me the invoice?"
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")

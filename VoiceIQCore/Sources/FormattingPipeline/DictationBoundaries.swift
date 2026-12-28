@@ -159,6 +159,8 @@ enum DictationBoundaries {
             let units = ["$": "dollar", "€": "euro", "£": "pound", "₹": "rupee", "¥": "yen",
                          "usd": "dollar", "eur": "euro", "gbp": "pound", "inr": "rupee", "jpy": "yen"]
             let signed = measured
+                // Split telephone groups before numeric ranges claim the dash.
+                .replacing(#/\b(?:dial|call|text) (?:\d{3}-\d{4}|\d+(?:-\d+){2,})\b/#) { $0.0.replacingOccurrences(of: "-", with: " ") }
                 .replacing(#/([$€£₹¥])\h+(?=\d|\.\d)/#) { String($0.1) }
                 .replacing(#/(\d%?)\s*[-–]\s*(?=[$€£₹¥]?\d)/#) { String($0.1) + " to " }
                 .replacing(#/([$€£₹¥]|\b(?:usd|eur|gbp|inr|jpy) ?)\s*[-−]\s*(?=\d|\.\d)/#) { " minus " + $0.1 }
@@ -189,6 +191,9 @@ enum DictationBoundaries {
                 // “one and a half” but not the article in “half a million”.
                 .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)\b(?! (?:past|to)\b)(?: of\b)?(?: an?\b)?/#) { match in
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
+                    if match.1 != nil, match.0.base[..<match.range.lowerBound].suffix(12).contains(#/[,.;:!?\n]\h*$/#) {
+                        return "and zero point " + digits
+                    }
                     return (match.1 == nil ? "zero point " : "point ") + digits
                 }
                 .replacing(#/\ban? (?=(?:trillion|crore|lakh|dollar|pound|euro|eurocent|rupee|yen|lb|cent|penny|paisa)\b)/#, with: "one ")
@@ -245,7 +250,7 @@ enum DictationBoundaries {
                 // Leave “two dollars fifty” together for the minor-unit
                 // parser below. The fifty isn't another dollar amount.
                 let start = first.startIndex
-                if start >= 2, (10...99).contains(lower), places[left[start - 2]] == nil,
+                if start >= 2, (10...99).contains(lower), (places[left[start - 2]] ?? 0) < 3,
                    line.contains(#/ (?:dollars?|pounds?|euros?|rupees?) [a-z0-9]+(?:[ -][a-z]+)?$/#),
                    left[..<(start - 1)].indices.suffix(16).contains(where: { endpoint(left[$0..<(start - 1)]) != nil }) {
                     return String(match.0)
@@ -303,7 +308,7 @@ enum DictationBoundaries {
                     }
                     // Infer minor units only directly after a whole amount.
                     // Neither “in euros 50” nor “two euros. Fifty” qualifies.
-                    if !value.contains("."), index > 0, index + 1 < tokens.count, places[tokens[index - 1]] == nil,
+                    if !value.contains("."), index > 0, index + 1 < tokens.count, (places[tokens[index - 1]] ?? 0) < 3,
                        let match = ranged[slices[index - 1].endIndex...].prefixMatch(of: #/ (dollars?|pounds?|euros?|rupees?) ([a-z0-9]+(?:[ -][a-z]+)??)(?=$|[.,!?;\n]| (?:for|each|per|to|and|please|today|tomorrow|more|less)\b)/#) {
                         let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
                         if let minor = ValidationGate.openingNumber(parts), minor.count == parts.count,
@@ -411,6 +416,13 @@ enum DictationBoundaries {
                 guard left, right, !plain(after).contains(#/\bit\b/#) || plain(before).contains(#/\bit\b/#) else { return false }
                 return candidate == plain(after)
             }
+            // An extended restart can still depend on the first object
+            // (“email her manager”, “archive it today”). Leave established
+            // recipient and polarity repairs to their existing checks.
+            if correction == input, instruction(before) != nil,
+               replacement.contains(#/(?i)^(?:call|email|text|message|ask|notify|invite|send|delete|archive|save|open|close|share|forward|attach|review) /#) {
+                return retained()
+            }
             // A change in digit width is safe for an hour, not a room or
             // account number. Don't allow a new meridiem or a completion.
             func hour(_ text: Substring) -> Int? {
@@ -418,9 +430,16 @@ enum DictationBoundaries {
                       (1...23).contains(value) else { return nil }
                 return value
             }
-            if let time = before.wholeMatch(of: #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+)/#),
-               hour(time.2) != nil, let final = hour(replacement) {
-                if retained() { return true }
+            let clock = #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+)(?::00)?/#
+            let answerHour = #/(\w+)(?::00)?/#
+            if let time = before.wholeMatch(of: clock), let original = hour(time.2),
+               let fixed = replacement.wholeMatch(of: answerHour), let final = hour(fixed.1) {
+                if let kept = candidate.firstMatch(of: marker),
+                   let first = candidate[..<kept.range.lowerBound].wholeMatch(of: clock),
+                   let second = candidate[kept.range.upperBound...].wholeMatch(of: answerHour) {
+                    return first.1.lowercased() == time.1.lowercased() && hour(first.2) == original && hour(second.1) == final
+                        && kept.0.filter(\.isLetter).lowercased() == cue.0.filter(\.isLetter).lowercased()
+                }
                 guard let proposed = candidate.wholeMatch(of: #/(\w+ at) (\w+)(?::00)?/#) else { return false }
                 return proposed.1.lowercased() == time.1.lowercased() && hour(proposed.2) == final
             }
@@ -472,7 +491,9 @@ enum DictationBoundaries {
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
                     let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
                     guard let year = ValidationGate.openingNumber(parts), year.count == parts.count,
-                          (10...99).contains(year.value) else { return String(match.0) }
+                          (10...99).contains(year.value),
+                          !match.0.base[..<match.range.lowerBound].suffix(16).contains(#/\b(?:at|by|around|before|after|until|from|to) $/#),
+                          !match.0.base[match.range.upperBound...].hasPrefix("-") else { return String(match.0) }
                     return (match.1 == "twenty" ? "20" : "19") + String(year.value)
                 }
         }
