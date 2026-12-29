@@ -14,3 +14,10 @@ new snapshot tests, replacing the timestamp calculation with wall time failed
 seven rollback assertions; the ordinary two-device merge passed either way.
 See the PR for Apple builds and package tests. Reverting needs no migration
 but leaves subsequent changes vulnerable to clock rollback again.
+
+The Mac mini passed both tests on 86b8178d. Neon scored that revision 95
+with two Lows (40,240 input, 28,902 output, 116,150 cache reads; weekly
+75% → 74%, five-hour 97% → 96%). The revised test round-trips deletions
+and restorations too. A maximum finite timestamp reproduced an infinity
+encoding error before the guard. At that limit only, the timestamp stays
+tied so the dictionary can still be saved and deletion wins.

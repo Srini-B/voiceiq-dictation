@@ -316,21 +316,28 @@ final class DictionaryImportTests: XCTestCase {
     }
 
     func testDictionaryChangesSurviveClockRollback() throws {
+        func roundTrip(_ snapshot: DictionarySnapshot) throws -> DictionarySnapshot {
+            try JSONDecoder().decode(DictionarySnapshot.self, from: JSONEncoder().encode(snapshot))
+        }
         let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var word = DictionaryEntry(term: "Qrinzo", misspellings: ["krinzo"], starred: true)
         word.updatedAt = now.addingTimeInterval(100)
         let stale = DictionarySnapshot(entries: [word])
         word.starred = false
         word.misspellings = []
-        let saved = stale.saving([word], now: now)
-        let edited = try JSONDecoder().decode(DictionarySnapshot.self, from: JSONEncoder().encode(saved))
+        let edited = try roundTrip(stale.saving([word], now: now))
         XCTAssertGreaterThan(try XCTUnwrap(edited.entries.first).updatedAt, word.updatedAt)
-        let deleted = edited.saving([], now: now)
-        let restored = deleted.saving([word], now: now)
+        let deleted = try roundTrip(edited.saving([], now: now))
+        let restored = try roundTrip(deleted.saving([word], now: now))
         for (new, old) in [(edited, stale), (deleted, stale), (deleted, edited), (restored, deleted)] {
             XCTAssertEqual(DictionarySnapshot.merge(new, old, now: now), new)
             XCTAssertEqual(DictionarySnapshot.merge(old, new, now: now), new)
         }
+
+        word.updatedAt = Date(timeIntervalSinceReferenceDate: .greatestFiniteMagnitude)
+        let extreme = DictionarySnapshot(entries: [word])
+        let removal = try roundTrip(extreme.saving([], now: now))
+        XCTAssertTrue(DictionarySnapshot.merge(extreme, removal, now: now).entries.isEmpty)
     }
 
     func testDictionaryDevicesKeepIndependentEditsAndLaterRename() {

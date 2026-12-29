@@ -31,7 +31,10 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
         let previous = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         func stamp(_ id: UUID) -> Date {
             let latest = max(previous[id]?.updatedAt ?? .distantPast, tombstones[id.uuidString] ?? .distantPast)
-            return now > latest ? now : Date(timeIntervalSinceReferenceDate: latest.timeIntervalSinceReferenceDate.nextUp)
+            if now > latest { return now }
+            // At the largest finite date, a tie is preferable to losing the entire JSON save.
+            let next = latest.timeIntervalSinceReferenceDate.nextUp
+            return next.isFinite ? Date(timeIntervalSinceReferenceDate: next) : latest
         }
 
         var result = self
