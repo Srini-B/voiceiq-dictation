@@ -60,12 +60,9 @@ public final class MeetingOfferPanel: NSPanel {
         setFrame(NSRect(x: corner.x - size.width, y: corner.y - size.height,
                         width: size.width, height: size.height), display: false)
         contentView = view
-        if updating {
-            display()
-            invalidateShadow()
-        } else {
-            orderFrontRegardless()
-        }
+        display()
+        invalidateShadow()
+        if !updating { orderFrontRegardless() }
     }
 }
 #endif

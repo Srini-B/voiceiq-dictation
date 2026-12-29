@@ -63,3 +63,9 @@ The Mac probe confirmed both title lengths, focus, rename and scoped dismissal.
 It could not press Dismiss via Accessibility. Synthetic action replay covered
 dismissal and duplicate clicks. The second-call regression failed before the
 recording-state fix and passed afterwards.
+
+Neon pass 2: 94/100, all four closed, no High or Medium. 45,277 input +
+19,311 output = 64,588 tokens (18,355 thinking), 77,232 cache reads. Weekly
+remaining 68% → 68%, five-hour 71% → 70%. Redraw and invalidate the shadow
+after every replacement, including a change between two differently sized
+invites (one new Low).
