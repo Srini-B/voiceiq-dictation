@@ -51,11 +51,19 @@ import os
     /// ~100 ms and block on the inspected app, so they run off the main actor;
     /// only the hit/miss bookkeeping runs here.
     private func poll(_ session: Int) {
-        guard session == self.session, !polling else { return }
-        polling = true
+        guard session == self.session, let finish = beginPoll() else { return }
         Task { [weak self, continuing = active] in
             guard self?.session == session else { return }
             let found = await Task.detached(priority: .utility) { Self.detectedSource(continuing: continuing) }.value
+            finish(found)
+        }
+    }
+
+    /// Only the session that started the read can release its polling slot.
+    func beginPoll() -> (@MainActor ((CallSource, confirmed: Bool)?) -> Void)? {
+        guard !polling else { return nil }
+        polling = true
+        return { [weak self, session] found in
             guard let self, session == self.session else { return }
             self.polling = false
             let source = found?.0, confirmed = found?.confirmed ?? false
