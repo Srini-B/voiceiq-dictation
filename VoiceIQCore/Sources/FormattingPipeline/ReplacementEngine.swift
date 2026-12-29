@@ -52,14 +52,7 @@ public enum ReplacementEngine {
         }.map { text[$0].lowercased() }
     }
 
-    /// A mixed pair suppresses substitutions of those forms, not longer
-    /// shortcuts containing them, nor a rule that only fixes capitalization.
-    static func conflicts(_ wrong: String, _ right: String, with forms: [String]) -> Bool {
-        !forms.isEmpty && wrong.caseInsensitiveCompare(right) != .orderedSame
-            && forms.contains { $0.caseInsensitiveCompare(wrong) == .orderedSame }
-    }
-
-    public static func apply(_ rules: [Rule], to text: String, protected: [String] = []) -> String {
+    public static func apply(_ rules: [Rule], to text: String, protected: [String] = [], distinct: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text
         // Longest wrong-form first so "gemini api" wins over "gemini".
@@ -72,8 +65,12 @@ public enum ReplacementEngine {
             let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
             guard !matches.isEmpty else { continue }
             let locked = protectedRanges(protected, in: result)
+            // Keep “cream” inside “ice cream”, but allow a longer shortcut
+            // containing the phrase and allow explicit capitalization.
+            let mixed = rule.wrong.caseInsensitiveCompare(rule.right) == .orderedSame ? [] : protectedRanges(distinct, in: result)
             for match in matches {
                 guard let range = Range(match.range, in: result), !locked.contains(where: { $0.overlaps(range) }) else { continue }
+                if mixed.contains(where: { $0.lowerBound <= range.lowerBound && range.upperBound <= $0.upperBound }) { continue }
                 let original = String(result[range])
                 result.replaceSubrange(range, with: propagateCase(from: original, to: rule.right, wrong: rule.wrong))
             }

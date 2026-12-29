@@ -225,7 +225,7 @@ enum DictationBoundaries {
         // Only the transcript may claim a sound-alike spelling. Applying
         // that guess to both sides would let an unlisted writer name pass.
         func spelling(_ text: String) -> String {
-            let mapped = ReplacementEngine.apply(rules, to: text, protected: protected)
+            let mapped = ReplacementEngine.apply(rules, to: text, protected: protected, distinct: distinct)
             guard !terms.isEmpty, mapped != written else { return mapped }
             let ranges = ReplacementEngine.protectedRanges(protected + distinct, in: mapped)
             return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges, matching: written)
@@ -872,8 +872,13 @@ enum DictationBoundaries {
         if corrected.contains(task) || corrected.contains(direct) || output.contains(direct) || corrected.contains(ambiguousName) || corrected.contains(#/(?i)\bratio\b/#) {
             guard corrected.lowercased() == output.lowercased() else { return false }
         }
-        let proposedText = ReplacementEngine.apply(rules, to: output, protected: protected)
+        let proposedText = ReplacementEngine.apply(rules, to: output, protected: protected, distinct: distinct)
         let canonical = spelling(corrected)
+        // Compare only after accepted retractions and stutters. The raw
+        // transcript can still contain a name the speaker took back.
+        if !distinct.isEmpty, ReplacementEngine.mentions(distinct, in: canonical) != ReplacementEngine.mentions(distinct, in: proposedText) {
+            return false
+        }
         let original = datesAndTimes(canonical)
         let proposal = datesAndTimes(proposedText)
         // Tokenization loses the slash in a fraction or ambiguous numeric date.
