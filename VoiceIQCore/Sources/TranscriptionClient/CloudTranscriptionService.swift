@@ -348,7 +348,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 let proposed = ValidationGate.restoringListNumber(comparison, before: before, transcript: raw)
                 let correction = original == heard && candidate == unechoed && candidate == proposed
                     ? DictationBoundaries.markedCorrection(original, candidate: candidate) : nil
-                if DictationBoundaries.requiresTranscript(original, candidate: candidate, before: before)
+                // An exact copy of our resolved spelling didn't remove the
+                // spoken note itself. Any other edit still faces the original.
+                let source = candidate == raw ? raw : original
+                if DictationBoundaries.requiresTranscript(source, candidate: candidate, before: before)
                     || !(correction ?? DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues,
                                                                   rules: activeRules, terms: vocabulary, protected: resolved, distinct: distinct)) {
                     // The repeated verb can identify a correction. Remove it
