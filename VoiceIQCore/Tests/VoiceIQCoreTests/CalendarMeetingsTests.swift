@@ -78,6 +78,22 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertEqual(offers.cover(zoom, in: [call], at: later), call.id)
         XCTAssertFalse(offers.consume(call.id))
         XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+
+        // A quiet call publishes a source without calling the offer handler.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertNil(offers.update([call], at: now, recording: false, source: zoom))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertNil(offers.cover(zoom, in: [call], at: later))
+
+        // A backwards clock correction must not undo Dismiss or block new IDs.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: early, recording: false, source: nil))
+        XCTAssertEqual(offers.update([call, room], at: now, recording: false, source: nil)?.id, room.id)
     }
 
     /// Join goes to the call, not to the first link in the invite.

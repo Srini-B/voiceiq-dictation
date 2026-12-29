@@ -22,6 +22,7 @@ struct MeetingAlert: Sendable {
     struct Offers {
         var lastCheck: Date
         private var pending = Set<String>()
+        private var observedUntil = [String: Date]()
         private(set) var shown = Set<String>()
 
         init(lastCheck: Date) { self.lastCheck = lastCheck }
@@ -29,14 +30,18 @@ struct MeetingAlert: Sendable {
         mutating func update(_ alerts: [MeetingAlert], at now: Date, recording: Bool,
                              source: CallSource?) -> MeetingAlert? {
             defer { lastCheck = now }
-            // Detection doesn't offer calls during recording. Retire the
-            // evidence here so a later call can get its own offer.
-            let current = recording ? [] : alerts.filter { $0.isCurrent(at: now) }
-            shown.formIntersection(current.map(\.id))
-            let eligible = current.filter { alert in
-                source.map(alert.matches) != true &&
-                (pending.contains(alert.id) || (alert.meeting.start > lastCheck && now.timeIntervalSince(alert.meeting.start) <= 60))
+            // Remember starts across backward clock jumps, even if EventKit's
+            // short lookahead temporarily excludes the dismissed occurrence.
+            observedUntil = observedUntil.filter { $0.value > now }
+            let current = alerts.filter { $0.isCurrent(at: now) }
+            // Recording and quiet calls can bypass the HUD's cover callback.
+            let available = current.filter { !recording && source.map($0.matches) != true }
+            shown.formIntersection(available.map(\.id))
+            let eligible = available.filter { alert in
+                pending.contains(alert.id) || (observedUntil[alert.id] == nil &&
+                    alert.meeting.start > lastCheck && now.timeIntervalSince(alert.meeting.start) <= 60)
             }
+            for alert in current { observedUntil[alert.id] = alert.end }
             pending = Set(eligible.map(\.id))
             return eligible.min { ($0.meeting.start, $0.id) < ($1.meeting.start, $1.id) }
         }
