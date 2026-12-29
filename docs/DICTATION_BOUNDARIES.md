@@ -16,7 +16,7 @@ In “Then run the linter on the whole repo, scratch that, only on the changed f
 
 “Wait” alone doesn’t authorize a change. In “Ask Maya, wait, ask Sara to join”, the same verb starts both requests, two distinct names surround the comma-delimited “wait”, and the second request includes the complete “to” clause. Only the exact second request can replace the pair. If it ends with “call her manager”, VoiceiQ keeps both names because “her” could refer to Maya. These checks use the whole English transcript before any field prefix is dropped. Without a writer, both versions can remain.
 
-An earlier “sent” cannot turn a later “send” into a completion report. VoiceiQ also keeps “the second half” distinct from “0.5” and avoids expanding “one to two dozen” to “1 to 24”. “Two dozen rolls” by itself can become “24 rolls”.
+An earlier “sent” cannot turn a later “send” into a completion report. VoiceiQ compares fractions as decimals when they form mixed numbers or have known units, as in “one and a half cups”. It keeps “the second half” and “Half Moon Bay” distinct from “0.5” and avoids expanding “one to two dozen” to “1 to 24”. “Two dozen rolls” by itself can become “24 rolls”.
 
 For comparison, “one and a half million dollars” and “$1,500,000” have the same value. VoiceiQ compares numbers without units too: “two million” can become “2,000,000”, never “2 billion”. Explicit weighing phrases distinguish “50 lb” from “£50”. Ambiguous uses of “pounds” may keep the transcript. If the field already ends in “Please pay” and the speaker restarts with “Please pay fifty dollars”, rejecting a changed currency keeps just the continuation when the restart matches.
 

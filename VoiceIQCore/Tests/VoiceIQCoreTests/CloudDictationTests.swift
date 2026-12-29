@@ -51,6 +51,8 @@ final class CloudDictationTests: XCTestCase {
             ("Priya sent the note. Now send it when ready.", ["Priya got the note. Sent it when ready."]),
             ("Ask Maya, wait, ask Sara to call her manager.", ["Ask Sara to call her manager."]),
             ("Call Priya, no wait, call Arun at noon. Review the second half.", ["Call Arun at noon. Review the second 0.5."]),
+            ("Call Priya, no wait, call Arun. We visited Half Moon Bay.", ["Call Arun. We visited 0.5 Moon Bay."]),
+            ("Call Priya, no wait, call Arun. Visit the French Quarter.", ["Call Arun. Visit the French 0.25."]),
             ("Order one to two dozen rolls.", ["Order 1 to 24 rolls."]),
             ("Send me this invoice", ["Send him this invoice", "Send this invoice"]),
             ("Forward her that report", ["Forward him that report", "Forward that report"]),

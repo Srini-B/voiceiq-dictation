@@ -346,15 +346,20 @@ enum DictationBoundaries {
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
                 .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)\b(?! (?:past|to)\b)(?: of\b)?(?: an?\b)?/#) { match in
-                    // “The second half” names a section, not a quantity.
-                    if match.0.base[..<match.range.lowerBound].suffix(20).contains(#/\b(?:first|second|third|fourth|last|\d+(?:st|nd|rd|th))[ -]$/#) {
-                        return String(match.0)
+                    // Require a measure or a mixed number. “Half Moon Bay”,
+                    // “French Quarter” and “the second half” are not quantities.
+                    let prefix = match.0.base[..<match.range.lowerBound].suffix(32)
+                    let mixed = match.1 != nil && prefix.firstMatch(of: #/\b([a-z0-9]+)[ -]$/#).map {
+                        ValidationGate.openingNumber([String($0.1)]) != nil
+                    } == true
+                    if !mixed {
+                        guard let next = match.0.base[match.range.upperBound...].prefixMatch(of: #/[ -]([a-z]+)\b/#) else { return String(match.0) }
+                        let unit = String(next.1), singular = unit.hasSuffix("s") ? String(unit.dropLast()) : unit
+                        guard places[unit] != nil || amountUnits.contains(unit) || measureUnits.contains(singular)
+                            || metric[singular] != nil || aliases[unit] != nil || unit == "dozen" else { return String(match.0) }
                     }
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
-                    if match.1 != nil, match.0.base[..<match.range.lowerBound].suffix(12).contains(#/[,.;:!?\n]\h*$/#) {
-                        return "and zero point " + digits
-                    }
-                    return (match.1 == nil ? "zero point " : "point ") + digits
+                    return (mixed ? "point " : (match.1 == nil ? "zero point " : "and zero point ")) + digits
                 }
                 // Resolve fractions first, then articles, then shorten units.
                 // “Half a liter” isn't “half one liter”; “an L” is a letter.
