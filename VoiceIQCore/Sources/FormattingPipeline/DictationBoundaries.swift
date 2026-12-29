@@ -135,6 +135,8 @@ enum DictationBoundaries {
                       "millimeter": "mm", "millimetre": "mm", "centimeter": "cm", "centimetre": "cm",
                       "kilometer": "km", "kilometre": "km"]
         let amountUnits = Set(["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]).union(metric.values)
+        let measureUnits: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "foot", "inch", "ounce", "gallon"]
+        let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
         // Keep the letter with its value when comparing “B twelve” to
         // “B12”. A missing letter or a different vitamin isn't equivalent.
         let identifiers = Set([heard, written].flatMap { text in
@@ -245,7 +247,8 @@ enum DictationBoundaries {
                 .replacing(#/\ban? ([a-z]+)\b/#) { match in
                     let unit = String(match.1)
                     guard metric[unit] != nil || (unit.count > 1 && metric.values.contains(unit)) ||
-                          ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule", "dozen"].contains(unit) else { return String(match.0) }
+                          (measureUnits.contains(unit) && unit != "second") ||
+                          ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "metre", "dozen"].contains(unit) else { return String(match.0) }
                     return "one " + unit
                 }
                 .replacing(#/\b[a-z]+\b/#) { match in
@@ -625,6 +628,16 @@ enum DictationBoundaries {
             let duration = #/\b(?:timer|duration|countdown|elapsed|stopwatch|timestamp|runtime|skip|seek|rewind|video|audio|recording|clip|playback|track|podcast)\b/#
             let timedMedia = text.lowercased().contains(duration)
             return spokenClocks(text)
+                // Match only the fractions understood in speech, beside a
+                // measurement. Leave dates, nested fractions and ratios alone.
+                .replacing(#/\b(1\/2|1\/4|3\/4) ([a-z]+)\b/#) { match in
+                    let unit = String(match.2)
+                    let singular = unit.hasSuffix("s") ? String(unit.dropLast()) : unit
+                    guard !match.0.base[..<match.range.lowerBound].suffix(12).contains(#/[\d\/.]\h*$/#),
+                          measureUnits.contains(singular) || aliases[unit] != nil || metric[singular] != nil || metric.values.contains(unit) else { return String(match.0) }
+                    let value = match.1 == "1/2" ? "0.5" : match.1 == "1/4" ? "0.25" : "0.75"
+                    return value + " " + unit
+                }
                 .replacing(#/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/#) { match in
                     guard match.0.base[match.range.upperBound...].contains(#/^ (?:the )?\d/#) ||
                           match.0.base[..<match.range.lowerBound].suffix(16).contains(#/\d(?:st|nd|rd|th)? (?:of )?$/#),
@@ -965,13 +978,11 @@ enum DictationBoundaries {
         if numbers(source) != numbers(answer) { return false }
         let calendar = SpokenRepairs.weekdays.union(months)
         if source.filter(calendar.contains) != answer.filter(calendar.contains) { return false }
-        let units: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "foot", "inch", "ounce", "gallon"]
-        let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
         func measure(_ tokens: [String], at i: Int) -> (value: String, unit: String)? {
             guard i > 0 else { return nil }
             let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
             let unit = aliases[tokens[i]] ?? aliases[word] ?? word
-            guard units.contains(unit) else { return nil }
+            guard measureUnits.contains(unit) else { return nil }
             let shift = places[tokens[i - 1]] ?? 0
             let start = i - (shift > 0 ? 2 : 1)
             guard start >= 0 else { return nil }
