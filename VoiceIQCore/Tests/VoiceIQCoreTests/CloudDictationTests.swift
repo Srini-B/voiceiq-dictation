@@ -67,7 +67,7 @@ final class CloudDictationTests: XCTestCase {
         for (from, to, before, raw, answer) in [
             ("Nathan", "Nitin", "Ask Nathan", "Ask Nathan and Nitin.", "and Nitin."),
             ("Nathan", "Nitin", "", "Ask Nathan, I mean Nitin to join.", "Ask Nitin to join."),
-            ("Nathan", "Nitin", "", "Nathan, Nathan called Nitin.", "Nathan called Nitin."),
+            ("the", "thee", "", "We went to the, the office with thee.", "We went to the office with thee."),
             ("Nathan", "Nitin", "", "Call Nathan, no wait, call Nitin.", "Call Nitin."),
             ("Easel", "Ezhil", "", "Hi Easel, ask Ezhil.", "Hi Easel, ask Ezhil."),
             ("Nathan", "Nitin", "", "Um, Nathan called Nitin.", "Nathan called Nitin."),
@@ -89,6 +89,18 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, answer, raw)
             XCTAssertNil(result.notice, raw)
         }
+    }
+
+    func testMixedFormsDoNotTreatRepeatedNamesAsStutters() async throws {
+        DictionaryStore().add(term: "Nitin", misspelling: "Nathan")
+        let raw = "Nathan, Nathan called Nitin."
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in ("Nathan called Nitin.", .sameLine) }
+        }
+        XCTAssertEqual(result.cleanedTranscript, raw)
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
     }
 
     func testMixedFormsAllowLongerShortcutAndOmitConflictingHint() async throws {
