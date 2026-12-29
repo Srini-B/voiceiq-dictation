@@ -128,7 +128,7 @@ enum DictationBoundaries {
 
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
-    static func accepts(_ written: String, heard: String, questionContinues: Bool) -> Bool {
+    static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule]) -> Bool {
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
         let metric = ["milligram": "mg", "gram": "g", "kilogram": "kg", "microgram": "mcg",
                       "milliliter": "ml", "millilitre": "ml", "liter": "l", "litre": "l",
@@ -182,9 +182,10 @@ enum DictationBoundaries {
                     let widths = mapped.map(\.count)
                     let explicit = match.1 == "dial" || match.1.hasSuffix(" at") || match.1.hasSuffix(" on") || match.1.hasSuffix("number is")
                     let grouped = [[3, 4], [3, 3, 4], [1, 3, 3, 4]].contains(widths)
+                    let compact = mapped.count == 1 && (explicit || [7, 10, 11].contains(digits.count))
                     let complete = match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:$|[.!?]|,? (?:please|now|today|tomorrow)\b)/#) != nil
                     guard explicit || complete && (match.1 == "call" || match.1 == "text"),
-                          grouped || widths.allSatisfy({ $0 == 1 }) || mapped.count == 1 && explicit else {
+                          grouped || widths.allSatisfy({ $0 == 1 }) || compact else {
                         if mapped.count == 2, groups[0].first?.isNumber == true, groups[1].first?.isLetter == true {
                             return String(match.1) + " " + mapped.joined(separator: " ")
                         }
@@ -427,6 +428,8 @@ enum DictationBoundaries {
         // Ignore layout on both sides before checking clause breaks, not
         // just when comparing the words. Keep the writer's actual layout.
         let listMarker = #/(?m)^[ \t]*(?:\d+[.)]|\[\d+\]|[-*•])[ \t]+/#
+        let numbered = heard.matches(of: listMarker).map { $0.0.filter(\.isNumber) }.filter { !$0.isEmpty }
+        if !numbered.isEmpty, numbered != written.matches(of: listMarker).map({ $0.0.filter(\.isNumber) }).filter({ !$0.isEmpty }) { return false }
         let input = heard.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         // Follow Tidy's order: resolve correction cues before removing false starts.
         var recipients: [String: Set<String>] = [:]
@@ -440,6 +443,7 @@ enum DictationBoundaries {
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
+        if !literal(input), ValidationGate.keepsNameCorrection(output, transcript: input, rules: rules) { return true }
         if !literal(input), let change = input.wholeMatch(of: #/(?i)meet on (\w+)[.,] not (\w+), (\w+)\.?/#),
            change.1.lowercased() == change.2.lowercased(), SpokenRepairs.weekdays.contains(change.1.lowercased()),
            SpokenRepairs.weekdays.contains(change.3.lowercased()) {
@@ -460,13 +464,16 @@ enum DictationBoundaries {
             Dictionary(grouping: spokenClocks(text).matches(of: clockReading).map { $0.0 }, by: clockKey)
         }
         let originalClocks = readings(corrected), proposedClocks = readings(output)
+        func cardinal(_ token: String) -> Bool {
+            token.first?.isNumber == true && token.allSatisfy { $0.isNumber || $0 == "." }
+        }
         func numericContent(_ content: [String]) -> [String] {
             content.indices.compactMap { i in
                 let token = content[i]
-                if token.first?.isNumber == true {
+                if cardinal(token) {
                     return decimal(token, shift: i + 1 < content.count ? places[content[i + 1]] ?? 0 : 0)
                 }
-                if places[token] != nil, i > 0, content[i - 1].first?.isNumber == true { return nil }
+                if places[token] != nil, i > 0, cardinal(content[i - 1]) { return nil }
                 return token
             }
         }
@@ -527,13 +534,14 @@ enum DictationBoundaries {
             }
             // A change in digit width is safe for an hour, not a room or
             // account number. Don't allow a new meridiem or a completion.
-            func hour(_ text: Substring) -> Int? {
-                guard let value = ValidationGate.openingNumber([text.lowercased()])?.value,
+            func hour(_ text: Substring) -> String? {
+                let word = text.split(separator: ":")[0]
+                guard let value = ValidationGate.openingNumber([word.lowercased()])?.value,
                       (1...23).contains(value) else { return nil }
-                return value
+                return String(value) + (text.hasSuffix(":00") && (word.first == "0" || value > 12) ? ":00" : "")
             }
-            let clock = #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+)(?::00)?/#
-            let answerHour = #/(\w+)(?::00)?/#
+            let clock = #/(?i)((?:meet|start|finish|arrive|leave|call) at) (\w+(?::00)?)/#
+            let answerHour = #/(\w+(?::00)?)/#
             if let time = before.wholeMatch(of: clock), let original = hour(time.2),
                let fixed = replacement.wholeMatch(of: answerHour), let final = hour(fixed.1) {
                 if let kept = candidate.firstMatch(of: marker),
@@ -542,7 +550,7 @@ enum DictationBoundaries {
                     return first.1.lowercased() == time.1.lowercased() && hour(first.2) == original && hour(second.1) == final
                         && kept.0.filter(\.isLetter).lowercased() == cue.0.filter(\.isLetter).lowercased()
                 }
-                guard let proposed = candidate.wholeMatch(of: #/(\w+ at) (\w+)(?::00)?/#) else { return false }
+                guard let proposed = candidate.wholeMatch(of: clock) else { return false }
                 return proposed.1.lowercased() == time.1.lowercased() && hour(proposed.2) == final
             }
         }
@@ -592,7 +600,8 @@ enum DictationBoundaries {
                 // bare “five to ten” can be a range, so require a time cue.
                 .replacing(#/\b(?:a )?(half|quarter|twenty[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z0-9]+) (past|to) ([a-z0-9]+)\b( [ap]m\b)?/#) { match in
                     let clockTail = match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:$|[,.!?;\n]| (?:am|pm|today|tomorrow|tonight|please|on|this|in the)\b)/#) != nil
-                    guard match.2 == "past" || match.1 == "quarter" || clockTail && match.0.base[..<match.range.lowerBound].suffix(32).contains(#/\b(?:meet|arrive|leave|call|start|finish|return|ready|back|there) (?:at|by|around) $/#),
+                    let prefix = match.0.base[..<match.range.lowerBound].suffix(48)
+                    guard clockTail, match.4 != nil || prefix.contains(#/\b(?:at|by|around) $/#) && (match.2 == "past" || match.1 == "quarter" || prefix.contains(#/\b(?:meet|arrive|leave|call|start|finish|return|ready|back|there) (?:at|by|around) $/#)),
                           let hour = ValidationGate.openingNumber([String(match.3)])?.value, (1...12).contains(hour) else { return String(match.0) }
                     let parts = match.1.split { $0 == " " || $0 == "-" }.map(String.init)
                     let minutes = match.1 == "half" ? 30 : match.1 == "quarter" ? 15 : ValidationGate.openingNumber(parts)?.value ?? 0
@@ -613,7 +622,15 @@ enum DictationBoundaries {
         }
         func datesAndTimes(_ text: String) -> String {
             var occurrences: [Int: Int] = [:]
+            let duration = #/\b(?:timer|duration|countdown|elapsed|stopwatch|timestamp|runtime|skip|seek|rewind|video|audio|recording|clip|playback|track|podcast)\b/#
+            let timedMedia = text.lowercased().contains(duration)
             return spokenClocks(text)
+                .replacing(#/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/#) { match in
+                    guard match.0.base[match.range.upperBound...].contains(#/^ (?:the )?\d/#) ||
+                          match.0.base[..<match.range.lowerBound].suffix(16).contains(#/\d(?:st|nd|rd|th)? (?:of )?$/#),
+                          let month = months.first(where: { $0.hasPrefix(match.1) }) else { return String(match.0) }
+                    return month
+                }
                 // A day above twelve fixes the order. Don't guess the locale
                 // for “4/5” or turn a fraction into a date outside a date cue.
                 .replacing(#/\b((?:meet|meeting|appointment|schedule|scheduled) on) (\d{1,2})\/(\d{1,2})\b(?=$|[.,!?;\n]| (?:at|and|or|please|instead)\b)/#) { match in
@@ -638,12 +655,12 @@ enum DictationBoundaries {
                         return match.0.count == 5 && match.0.first == "0" ? String(match.0.dropFirst()) : String(match.0)
                     }
                     guard match.0.count == 5, match.0.contains(":"), let hour = Int(match.0.prefix(2)),
-                          !prefix.contains(#/\b(?:timer|duration|countdown|elapsed|stopwatch|timestamp|runtime)\b[^.!?\n]*$/#),
+                          !timedMedia,
                           prefix.isEmpty || prefix.contains(#/(?:[.!?;,:–—\n-]\h*|\b(?:at|by|around|before|after|until|from|to|and|or|is|was|for|between|since|till) )$/#) else { return String(match.0) }
                     return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.0.suffix(2)) " + (hour < 12 ? "am" : "pm")
                 }
                 .replacing(#/\b0([1-9])(?=(?::\d\d)? [ap]m\b)/#) { String($0.1) }
-                .replacing(#/\b([1-9]|1[0-2]):00\b/#) { String($0.1) }
+                .replacing(#/\b([1-9]|1[0-2]):00\b/#) { timedMedia ? String($0.0) : String($0.1) }
                 .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
                     let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
@@ -654,7 +671,7 @@ enum DictationBoundaries {
                     guard let year = ValidationGate.openingNumber(parts), year.count == parts.count,
                           (10...99).contains(year.value),
                           afterDay || prefix.contains(#/\b(?:in|by|before|after|until|from|to|since|year|during|through|of) $/#) || prefix.isEmpty,
-                          match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:-| (?:dollars?|pounds?|rupees?|euros?|yen|percent|million|billion|thousand|hundred)\b)/#) == nil else { return String(match.0) }
+                          match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:$|[.,;!?\n]| (?:to|through|until|and|or)\b)/#) != nil else { return String(match.0) }
                     let digits = (match.1 == "twenty" ? "20" : "19") + String(year.value)
                     return years.contains(digits) ? digits : String(match.0)
                 }
@@ -881,8 +898,9 @@ enum DictationBoundaries {
                 guard amountUnits.contains(tokens[i]) else { return nil }
                 let shift = places[tokens[i - 1]] ?? 0
                 let start = i - (shift > 0 ? 2 : 1)
-                guard start >= 0, tokens[start].first?.isNumber == true else { return nil }
+                guard start >= 0 else { return nil }
                 let unit = tokens[i]
+                if !cardinal(tokens[start]) { return shift > 0 ? [tokens[i - 1], unit] : nil }
                 let sign = start > 0 && ["minus", "negative"].contains(tokens[start - 1]) ? "-" : ""
                 return [sign + decimal(tokens[start], shift: shift), unit.hasSuffix("s") ? String(unit.dropLast()) : unit]
             }
@@ -890,21 +908,25 @@ enum DictationBoundaries {
         if amounts(source) != amounts(answer) { return false }
         // Compare standalone values too, keeping AM/PM with their hour.
         let durationNouns: Set<String> = ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"]
+        func durationSecond(_ tokens: [String], at i: Int) -> Bool {
+            guard i > 0, tokens[i] == "second" else { return false }
+            if cardinal(tokens[i - 1]) { return true }
+            guard let value = ValidationGate.openingNumber([tokens[i - 1]])?.value else { return false }
+            return !(20...90).contains(value) || value % 10 != 0 || (i > 1 && ["a", "an"].contains(tokens[i - 2]))
+                || (i + 1 < tokens.count && durationNouns.contains(tokens[i + 1]))
+        }
         func numbers(_ tokens: [String]) -> [String] {
             func ordinal(at i: Int) -> Int? {
-                guard i < tokens.count else { return nil }
-                if tokens[i] == "second", i > 0,
-                   tokens[i - 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i - 1]]) != nil {
-                    // Only a round tens word can form a compound ordinal.
-                    // Keep “May twenty second” distinct from “wait one second”.
-                    let tens = ValidationGate.openingNumber([tokens[i - 1]])?.value ?? 0
-                    if !(20...90).contains(tens) || tens % 10 != 0 { return nil }
-                    if i + 1 < tokens.count, durationNouns.contains(tokens[i + 1]) { return nil }
-                }
+                guard i < tokens.count, !durationSecond(tokens, at: i) else { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
             }
             return tokens.indices.compactMap { i in
                 let token = tokens[i]
+                if places[token] != nil {
+                    // A scale after an ordinal or another scale was not
+                    // consumed by the numeric parser. Never silently drop it.
+                    return i > 0 && cardinal(tokens[i - 1]) ? nil : token
+                }
                 if token.contains(#/^phone\d+$/#) { return token }
                 if months.contains(token), i + 1 < tokens.count,
                    ordinal(at: i + 1) != nil || tokens[i + 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i + 1]]) != nil {
@@ -936,16 +958,25 @@ enum DictationBoundaries {
         if source.filter(calendar.contains) != answer.filter(calendar.contains) { return false }
         // Keep the object of a contact instruction even when there was no
         // correction. Compare normalized words, not just capitalized names.
-        let contact = #/\b(?:call|email|text|message|ask|notify|invite|reach|contact|tell|send (?:it )?to)\h+\p{L}/#
+        let contact = #/\b(?:call|email|text|message|ask|notify|invite|reach|contact|tell|remind|ping|cc|bcc|pay|(?:send|forward|share|reply|give|assign|deliver|transfer|copy|write)\b[^.!?;\n]*?\b(?:to|with))\h+(?!(?:period|comma|full stop|new line)\b)\p{L}/#
         if recipients.isEmpty, !reordered, original.contains(contact) || proposal.contains(contact) {
+            var spelled = corrected
+            for note in PromptV1.spelledWords(corrected).reversed() {
+                if let replacement = note.spelled { spelled.replaceSubrange(note.span, with: replacement) }
+            }
             func content(_ tokens: [String]) -> [String] {
-                numericContent(tokens).map { token in
+                numericContent(tokens).map { word in
+                    let token = word == "sec" ? "second" : word
                     if token == "are" { return "is" }
-                    if token == "sec" { return "second" }
+                    if let value = ValidationGate.ordinalValue(token) { return "ordinal\(value)" }
+                    if let match = token.wholeMatch(of: #/(\d+)(?:st|nd|rd|th)/#) { return "ordinal" + match.1 }
                     return ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                 }
             }
-            let left = content(source), right = content(answer)
+            func expandedContact(_ text: String) -> [String] {
+                content(words(text.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")))
+            }
+            let left = expandedContact(spelled == corrected ? original : datesAndTimes(spelled)), right = expandedContact(proposal)
             guard left.count == right.count else { return false }
             for (a, b) in zip(left, right) where a != b {
                 guard a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
@@ -958,21 +989,27 @@ enum DictationBoundaries {
         // ordinal in “the second video” as a duration.
         func measures(_ tokens: [String]) -> [[String]] {
             let units: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "metre", "foot", "inch", "ounce", "gallon"]
-            let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
+            let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
             return tokens.indices.dropFirst().compactMap { i in
                 let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
                 let unit = aliases[tokens[i]] ?? aliases[word] ?? word
                 guard units.contains(unit) else { return nil }
-                let previous = tokens[i - 1]
-                if previous.first?.isNumber == true { return [decimal(previous, shift: 0), unit] }
+                let shift = places[tokens[i - 1]] ?? 0
+                let start = i - (shift > 0 ? 2 : 1)
+                guard start >= 0 else { return nil }
+                let previous = tokens[start]
+                if cardinal(previous) { return [decimal(previous, shift: shift), unit] }
                 guard let number = ValidationGate.openingNumber([previous]),
-                      unit != "second" || durationNouns.contains(tokens.dropFirst(i + 1).first ?? "") else { return nil }
-                return [String(number.value), unit]
+                      unit != "second" || durationSecond(tokens, at: i) else { return nil }
+                return [decimal(String(number.value), shift: shift), unit]
             }
         }
         if measures(source) != measures(answer) { return false }
         // A completion report is not a transcription of an imperative.
-        if let first = source.first, actionForms[first] == first || ["ignore", "answer", "please"].contains(first),
+        let imperatives: Set<String> = ["ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
+            "share", "review", "book", "schedule", "update", "create", "remove", "ask", "tell", "notify", "invite", "remind", "reply",
+            "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check"]
+        if let first = source.first, actionForms[first] == first || imperatives.contains(first),
            answer.first != first { return false }
         return true
     }

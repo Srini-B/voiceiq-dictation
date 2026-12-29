@@ -16,6 +16,8 @@ For comparison, “one and a half million dollars” and “$1,500,000” have t
 
 VoiceiQ keeps the slash and order in “reduce by 1/20 kg”. A calendar cue and a day above twelve allow “meet on 28/12” to match “meet on December 28”. It does not choose a locale for “4/5”. Phone formatting needs a dial cue or a complete, recognizable phone group. “Reach 500-1000 in revenue” stays a range. When a candidate changes a protected detail, the usual transcript fallback runs. This comparison does not place a call, send a message or carry out a dictated request.
 
+“Record a twenty-second demo” can become “Record a 20-second demo”, not “Record a 22nd demo”. A video position like “Skip to 01:30 in the video” does not imply AM or PM. For “from a quarter to one million dollars”, VoiceiQ keeps the wording rather than choosing between 25 cents and a quarter million.
+
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
 For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.

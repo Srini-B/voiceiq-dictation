@@ -314,7 +314,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // after item 2 is a marker, not a quantity the writer lost.
                 let heard = ValidationGate.restoringListNumber(restore ? prose : expected, before: before, transcript: raw)
                 let proposed = ValidationGate.restoringListNumber(comparison, before: before, transcript: raw)
-                if !DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues) {
+                if !DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues, rules: activeRules) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.
                     if style == .lists, expected != prose {

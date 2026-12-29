@@ -50,6 +50,26 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("Call Priya, no wait, call Arun. Skip to 01:30 in the video.", "Call Arun. Skip to 01:30 in the video.", ["Call Arun. Skip to 1:30 AM in the video."]),
+            ("Dispense in twenty ten milligram doses.", "Dispense in twenty ten milligram doses.", ["Dispense in 2010 milligram doses."]),
+            ("Call Priya. She's ready.", "Call Priya. She is ready.", ["Call Maya. She is ready."]),
+            ("Walk 5 meters.", "Walk 5 m.", ["Walk 5 min.", "Walk 5 km."]),
+            ("From a quarter to one million dollars.", "From a quarter to one million dollars.", ["From 12:45 million dollars.", "From $0.25 to $1 million."]),
+            ("Pay Priya fifty dollars.", "Pay Priya $50.", ["Pay Maya $50."]),
+            ("Run a sixty-second ad.", "Run a 60-second ad.", ["Run a 62nd ad."]),
+            ("Add a thirty-second intro.", "Add a 30-second intro.", ["Add a 32nd intro."]),
+            ("Allocate a quarter to 3 teams.", "Allocate a quarter to 3 teams.", ["Allocate 2:45 teams."]),
+            ("There are 5 past 10 million.", "There are 5 past 10 million.", ["There are 10:05 million."]),
+            ("Nineteen thirty works.", "19:30 works.", ["1930 works."]),
+            ("The first thousand users.", "The 1st thousand users.", ["The 1st million users.", "The 1st users."]),
+            ("Pay the first thousand dollars.", "Pay the 1st thousand dollars.", ["Pay the first million dollars."]),
+            ("We need one thousand crore.", "We need one thousand crore.", ["We need 1,000."]),
+            ("Walk 1.5 million miles.", "Walk 1,500,000 miles.", ["Walk 1.5 million minutes."]),
+            ("Set the timer to 10:00.", "Set the timer to 10:00.", ["Set the timer to 10."]),
+            ("Meet at 17:00, no wait, 18:00.", "Meet at 18:00.", ["Meet at 18."]),
+            ("Meet at 08:00, no wait, 09:00.", "Meet at 09:00.", ["Meet at 9."]),
+            ("Meet on Dec 28.", "Meet on December 28.", ["Meet on Nov 28."]),
+            ("Meet on Jan 15.", "Meet on January 15.", ["Meet on Feb 15."]),
             ("Increase by 1/20%.", "Increase by 1/20%.", ["Increase by 20/1%.", "Increase by January 20%."]),
             ("Use 1/20 on January 20.", "Use 1/20 on January 20.", ["Use 20/1 on January 20."]),
             ("Meet on 4/5.", "Meet on 4/5.", ["Meet on 5/4.", "Meet on April 5."]),
@@ -315,9 +335,40 @@ final class CloudDictationTests: XCTestCase {
         }
         for prefix in ["Call", "Dial", "Text", "My number is"] {
             cases.append(("\(prefix) 555 123 4567.", "\(prefix) 555-123-4567.", ["\(prefix) 555-123-4568.", "\(prefix) 555-123-456."]))
+            for formatted in ["(555) 123-4567", "555-123-4567"] {
+                let compact = "\(prefix) 5551234567."
+                let grouped = "\(prefix) \(formatted)."
+                cases.append((compact, grouped, ["\(prefix) 555-123-4568."]))
+                cases.append((grouped, compact, ["\(prefix) 5551234568."]))
+            }
+        }
+        for unit in ["minutes", "hours", "milligrams", "kg", "days", "miles", "cups"] {
+            for lead in ["In twenty", "Twenty"] {
+                let phrase = "\(lead) fifteen \(unit)."
+                let joined = lead == "Twenty" ? "2015" : "In 2015"
+                cases.append((phrase, phrase, ["\(joined) \(unit)."]))
+            }
+        }
+        for (word, n, noun) in [("twenty", 20, "demo"), ("sixty", 60, "ad"), ("thirty", 30, "intro")] {
+            cases.append(("Record a \(word)-second \(noun).", "Record a \(n)-second \(noun).",
+                          ["Record a \(n + 2)nd \(noun).", "Record a \(n)-minute \(noun)."]))
+        }
+        for raw in ["Send the invoice to Priya.", "Forward it to Priya.", "Share the file with Priya.", "Pay Priya fifty dollars.", "Remind Priya tomorrow.", "Reply to Priya.", "Ping Priya.", "CC Priya."] {
+            cases.append((raw, raw, [raw.replacingOccurrences(of: "Priya", with: "Maya")]))
+        }
+        for (action, past, object) in [
+            ("Archive", "Archived", "file"), ("Forward", "Forwarded", "report"), ("Merge", "Merged", "PR"),
+            ("Cancel", "Canceled", "order"), ("Save", "Saved", "file"), ("Open", "Opened", "file"),
+            ("Close", "Closed", "file"), ("Share", "Shared", "file"), ("Review", "Reviewed", "report"),
+            ("Book", "Booked", "trip"), ("Schedule", "Scheduled", "meeting"), ("Update", "Updated", "app"),
+            ("Create", "Created", "file"), ("Remove", "Removed", "file")
+        ] {
+            let raw = "\(action) the \(object)."
+            cases.append((raw, raw, ["\(past) the \(object).", "I \(past.lowercased()) the \(object)."]))
         }
         for (raw, valid, invalid) in cases {
-            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
             for candidate in [valid] + invalid {
                 let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
                     { _, _, _ in (candidate, .sameLine) }
@@ -569,6 +620,11 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, amount)
         }
         let item = TranscriptionResult(rawTranscript: "3, rent a car.", cleanedTranscript: "3, rent a car.", modelID: "live")
+        let wrong = try await service.write(item, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("4. Rent a car.", .sameLine) }
+        }
+        XCTAssertNotNil(wrong.notice)
+        XCTAssertNotEqual(wrong.cleanedTranscript, "4. Rent a car.")
         for answer in ["3. Rent a car.", "Rent a car."] {
             let result = try await service.write(item, context: DictationContext(focusedField: field), onHeard: nil) { _ in
                 { _, _, _ in (answer, .sameLine) }
