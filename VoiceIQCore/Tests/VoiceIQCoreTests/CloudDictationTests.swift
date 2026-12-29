@@ -411,6 +411,10 @@ final class CloudDictationTests: XCTestCase {
             let raw = "\(action) the \(object)."
             cases.append((raw, raw, ["\(past) the \(object).", "I \(past.lowercased()) the \(object)."]))
         }
+        for (phrase, changed) in [("Gram is ready.", "G is ready."), ("G is ready.", "Gram is ready."),
+                                  ("I spoke with Gram.", "I spoke with G.")] {
+            cases.append(("Call Priya, no wait, call Arun. \(phrase)", "Call Arun. \(phrase)", ["Call Arun. \(changed)"]))
+        }
         for (raw, valid, invalid) in cases {
             var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
             input.language = "en"

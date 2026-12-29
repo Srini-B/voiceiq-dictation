@@ -143,6 +143,7 @@ enum DictationBoundaries {
             text.matches(of: #/\b([A-Za-z]+)(?=\d+(?![\p{L}\d]))|\b[B-HJ-Z]\b/#).map { $0.0.lowercased() }
         }).subtracting(["usd", "eur", "gbp", "inr", "jpy"])
         var ambiguousScale = false
+        var unquantifiedMetric = false
         let durationNouns: Set<String> = ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"]
         func words(_ text: String, preserveTense: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
@@ -262,7 +263,16 @@ enum DictationBoundaries {
                 }
                 .replacing(#/\b[a-z]+\b/#) { match in
                     let unit = String(match.0)
-                    return metric[unit.hasSuffix("s") ? String(unit.dropLast()) : unit] ?? unit
+                    guard let alias = metric[unit.hasSuffix("s") ? String(unit.dropLast()) : unit] else { return unit }
+                    // “Gram is ready” can name a person anywhere in a dictation.
+                    // Articles and fractions already end in a number here.
+                    let prefix = match.0.base[..<match.range.lowerBound].suffix(32)
+                    if let value = prefix.firstMatch(of: #/\b([a-z]+|\d+)\h+$/#),
+                       ValidationGate.openingNumber([String(value.1)]) != nil || places[String(value.1)] != nil {
+                        return alias
+                    }
+                    unquantifiedMetric = true
+                    return unit
                 }
                 .replacing(#/\beuro[ -]?cents?\b/#, with: "eurocent")
             // Expand the shared unit before cardinals absorb “and” and
@@ -723,6 +733,7 @@ enum DictationBoundaries {
         guard original.matches(of: slash).map({ $0.0 }) == proposal.matches(of: slash).map({ $0.0 }) else { return false }
         let source = words(original)
         let answer = words(proposal)
+        if unquantifiedMetric && corrected.lowercased() != output.lowercased() { return false }
         if ambiguousScale && source != answer { return false }
         // Preserve name punctuation before words() folds hyphens and verbs.
         // Only the corrected action/name pairs identify recipients. Later
