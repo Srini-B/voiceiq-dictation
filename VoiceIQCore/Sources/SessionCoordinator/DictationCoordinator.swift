@@ -24,11 +24,10 @@ public final class DictationCoordinator: ObservableObject {
     /// Speech is safe only after every capture has returned from stop().
     @Published public private(set) var capturesInFlight = 0
     @Published public private(set) var lastResult: String?
-    /// The transcript is in the field as a draft and the writing model is
-    /// rewriting it; the pill shows the writing animation.
+    private var lastResultTurn = 0
+    /// Writing continues through delivery, including in preview-only fields.
     @Published public private(set) var writingDraft = false
-    /// Dictations whose draft is in the field while their writer runs.
-    private var drafting: Set<UUID> = [] {
+    private var drafting: [UUID: (start: ContinuousClock.Instant, stage: DraftStage?)] = [:] {
         didSet { if writingDraft != !drafting.isEmpty { writingDraft = !drafting.isEmpty } }
     }
     /// The pill's note when the field may not hold the transcript
@@ -73,6 +72,12 @@ public final class DictationCoordinator: ObservableObject {
         case failure(DictationFailure)
     }
     public var onDetachedResult: ((DetachedResult) -> Void)?
+    /// The Mac pill mirrors drafts where the host can't draw a reliable
+    /// underline. Match by job, never by text or by the current recording.
+    public enum Preview: Equatable, Sendable {
+        case draft(String), final(String), saved(String), clear
+    }
+    public var onPreview: ((UUID, Preview) -> Void)?
     /// Published so the sleep guard holds the Mac awake until they finish.
     @Published public private(set) var hasBackgroundJobs = false
 
@@ -135,11 +140,11 @@ public final class DictationCoordinator: ObservableObject {
     private var capture: AudioCapturing?
     /// The engine start running off the main actor, for the capture it starts.
     /// A stop waits for it: stopping an engine mid-start races its build.
-    private var starting: (capture: AudioCapturing, task: Task<Error?, Never>)?
-    /// Stops a capture that was cancelled or finalized mid-start. The next
-    /// start waits for it, so two graphs never overlap, and so does a later
-    /// stop of the same capture.
-    private var releasing: (capture: AudioCapturing, task: Task<Void, Never>)?
+    private var starting: Task<Error?, Never>?
+    private typealias CaptureStop = Task<(AudioCaptureResult, Error?), Never>
+    /// A fresh engine can start during an ordinary drain. A reused engine
+    /// must wait for its own drain, and no two graph builds can overlap.
+    private var draining: [ObjectIdentifier: (task: CaptureStop, includesStart: Bool)] = [:]
     /// The first audio arrived before the start returned; `audioFlowing`
     /// follows `.recording`, which the start tone and pill rely on.
     private var firstAudioWhileWarming = false
@@ -147,7 +152,10 @@ public final class DictationCoordinator: ObservableObject {
     private var finalizeRequestedAt: Date?
     /// The engine stop a finalize started, until its result is used.
     /// The stop's result, and the error of a start it waited for.
-    private var pendingStop: Task<(AudioCaptureResult, Error?), Never>?
+    private var pendingStop: CaptureStop?
+    #if os(macOS)
+    let inputBoundary = DictationInputBoundary()
+    #endif
     private var screenContextCollector: ScreenContextCollector?
     /// How loud the room is, measured for every dictation.
     private var noiseFloor = NoiseFloorEstimator()
@@ -205,6 +213,44 @@ public final class DictationCoordinator: ObservableObject {
 
     // MARK: - Hotkey entry point
 
+    #if os(macOS)
+    public func hotkeyPresses(from engine: EventTapEngine) -> AsyncStream<DictationHotkey> {
+        inputBoundary.presses(from: engine)
+    }
+
+    public func isPendingBegin(_ press: DictationHotkey) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.pendingBegin == id
+    }
+
+    /// The app can refuse a press before the coordinator sees it, for
+    /// example while the screen is locked or the mic is unavailable.
+    @discardableResult
+    public func refuseHotkey(_ press: DictationHotkey, resetGrammar: Bool = true) -> Bool {
+        guard press.intent == .begin, let id = press.sessionID else { return false }
+        return inputBoundary.refuse(id, resetGrammar: resetGrammar)
+    }
+
+    public func resetHotkeyUnlessPending() {
+        inputBoundary.resetUnlessPending()
+    }
+
+    @discardableResult
+    public func handle(_ press: DictationHotkey) -> Bool {
+        guard let id = press.sessionID else { return false }
+        if press.intent == .begin {
+            guard isPendingBegin(press) else { return false }
+            let accepted = beginSession(keyID: id)
+            if !accepted { refuseHotkey(press) }
+            return accepted
+        }
+        // The pill or a voice stop may have got there first. Never apply an
+        // old key to the recording that replaced it while the stream waited.
+        guard !press.asksToCancel, id == session?.id else { return false }
+        return handle(press.intent)
+    }
+    #endif
+
     /// Returns whether the intent was ACCEPTED — a refused .begin (secure field,
     /// session already active) must reach the hotkey grammar, or the next press
     /// of the key would read as a stop.
@@ -251,19 +297,31 @@ public final class DictationCoordinator: ObservableObject {
     // MARK: - Session lifecycle
 
     @discardableResult
-    private func beginSession() -> Bool {
-        if state == .transcribing { detachInFlightSession() }
-        guard state == .idle || state.isTerminal else {
+    private func beginSession(keyID: UUID? = nil) -> Bool {
+        let overlaps = state == .transcribing || state == .inserting
+        guard state == .idle || state.isTerminal || overlaps else {
             Log.session.info("begin ignored: session already active (\(String(describing: self.state), privacy: .public))")
             return false
         }
         // F18: never record a password. Only the focused field says so; the
         // system-wide secure-input flag doesn't block dictation (`PasswordField`).
         if passwordFieldFocused() {
+            #if os(macOS)
+            // A slow Accessibility check can span Stop and another begin.
+            if let keyID, !inputBoundary.refuse(keyID) { return false }
+            #endif
             coachingHint = "Can't dictate into a password field"
             Log.session.info("begin refused: a password field is focused")
             return false
         }
+        let id = keyID ?? UUID()
+        let startedAt = now()
+        #if os(macOS)
+        guard inputBoundary.begin(id: id, fromKey: keyID != nil, at: startedAt) else { return false }
+        #endif
+        // Only an accepted recording takes the foreground away from a job
+        // still transcribing or checking the write in the previous field.
+        if overlaps { detachInFlightSession() }
         state = .idle
         coachingHint = nil
         insertedNotice = nil
@@ -273,8 +331,6 @@ public final class DictationCoordinator: ObservableObject {
         firstAudioWhileWarming = false
         apply(.hotkeyBegin)
 
-        let id = UUID()
-        let startedAt = now()
         do {
             let folder = try FileLayout.makeSessionFolder(id: id, now: startedAt)
             var meta = SessionMeta(id: id, startedAt: startedAt, status: .recording)
@@ -294,48 +350,10 @@ public final class DictationCoordinator: ObservableObject {
 
             let capture = audioFactory()
             self.capture = capture
+            #if os(macOS)
+            if draining[ObjectIdentifier(capture)] == nil { _ = inputBoundary.attach(capture, context: context) }
+            #endif
             capturesInFlight += 1
-            capture.onRMS = { [weak self] rms in
-                Task { @MainActor [weak self] in
-                    self?.ingest(rms: rms)
-                }
-            }
-            capture.onFirstAudio = { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.session?.id == id, self.capture != nil else { return }
-                    if self.state == .warming {
-                        self.firstAudioWhileWarming = true
-                    } else {
-                        self.audioFlowing = true
-                    }
-                }
-            }
-            capture.onToneReady = { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.session?.id == id, self.capture != nil else { return }
-                    self.toneReady = true
-                }
-            }
-            capture.onDeviceChange = { [weak self] message in
-                Log.audio.info("device change surfaced: \(message, privacy: .public)")
-                // Mid-recording mic switch must be VISIBLE — an AirPods
-                // auto-connect changes what's being recorded (production pass 2).
-                Task { @MainActor [weak self] in
-                    if case .recording = self?.state {
-                        self?.coachingHint = message
-                    }
-                }
-            }
-            capture.onWriteFailure = { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.handleWriteFailure()
-                }
-            }
-            capture.onEngineDied = { [weak self] message in
-                Task { @MainActor [weak self] in
-                    self?.handleEngineDeath(message)
-                }
-            }
             // Prewarm-on-keydown: engine starts before grammar classification so
             // t=0 audio is never lost (VoiceInk #687 is the canonical race).
             Task { @MainActor [weak self] in
@@ -361,7 +379,7 @@ public final class DictationCoordinator: ObservableObject {
         inFlightTask = nil
         session = nil
         state = .idle
-        Log.session.info("new dictation while \(current.id.uuidString, privacy: .public) is transcribing — it finishes in the background")
+        Log.session.info("new dictation while \(current.id.uuidString, privacy: .public) finishes in the background")
     }
 
     /// The deferred half of beginSession. The session may already be gone by
@@ -380,14 +398,59 @@ public final class DictationCoordinator: ObservableObject {
         }
         defer { deadline.cancel() }
         #endif
-        if let releasing {
-            await releasing.task.value
-            // A later stop may have replaced it while this one waited.
-            if self.releasing?.task == releasing.task { self.releasing = nil }
+        for (id, release) in draining where release.includesStart || id == ObjectIdentifier(capture) {
+            _ = await release.task.value
         }
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine start skipped — session moved on before the mic came up")
             return
+        }
+        #if os(macOS)
+        // A reused recorder is ours only now. Stop may already be queued.
+        guard let context = session?.context, inputBoundary.attach(capture, context: context) else { return }
+        #endif
+        // Never replace callbacks on a draining engine. Even after it stops,
+        // its last callback may still be queued for the main actor.
+        capture.onRMS = { [weak self] rms in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                self.ingest(rms: rms)
+            }
+        }
+        capture.onFirstAudio = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                if self.state == .warming {
+                    self.firstAudioWhileWarming = true
+                } else {
+                    self.audioFlowing = true
+                }
+            }
+        }
+        capture.onToneReady = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, self.capture != nil else { return }
+                self.toneReady = true
+            }
+        }
+        capture.onDeviceChange = { [weak self] message in
+            Log.audio.info("device change surfaced: \(message, privacy: .public)")
+            Task { @MainActor [weak self] in
+                guard let self, self.session?.id == sessionID, case .recording = self.state else { return }
+                self.coachingHint = message
+            }
+        }
+        capture.onWriteFailure = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard self?.session?.id == sessionID else { return }
+                self?.handleWriteFailure()
+            }
+        }
+        capture.onEngineDied = { [weak self] message in
+            Task { @MainActor [weak self] in
+                guard self?.session?.id == sessionID else { return }
+                self?.handleEngineDeath(message)
+            }
         }
         transcription.warmUpWriter()
         // The stream is connected before the mic starts, so a warm engine's
@@ -417,9 +480,9 @@ public final class DictationCoordinator: ObservableObject {
         let task = Task.detached(priority: .userInitiated) { () -> Error? in
             do { try capture.start(writingTo: url); return nil } catch { return error }
         }
-        starting = (capture, task)
+        starting = task
         let failure = await task.value
-        if starting?.task == task { starting = nil }
+        if starting == task { starting = nil }
         // A cancel or stop during the start took the capture over and stops it.
         guard session?.id == sessionID, self.capture === capture, state == .warming else {
             Log.audio.info("engine started after the session moved on — its stop releases it")
@@ -447,31 +510,40 @@ public final class DictationCoordinator: ObservableObject {
                 (error as? AudioCaptureEngine.CaptureError) == .noInputDevice ? .noMicrophone : .audio
             apply(.engineFailed(failure))
             // Release the failed engine + its open CAF handle (audit L19).
-            if let failed = self.capture {
-                Task(priority: .utility) { [weak self] in
-                    _ = await failed.stop()
-                    self?.capturesInFlight -= 1
-                }
-            }
-            self.capture = nil
+            _ = stopCapture()
             discardSessionArtifacts()
             self.session = nil
         }
     }
 
-    /// Hands the start of `capture` to the stop that takes the capture over,
-    /// once: a later session that reuses the capture never gets it.
-    private func takeStartTask(of capture: AudioCapturing?) -> Task<Error?, Never>? {
-        guard let capture, let starting, starting.capture === capture else { return nil }
-        self.starting = nil
-        return starting.task
-    }
-
-    /// An earlier stop of the same capture still releasing it: a stop of a
-    /// reused capture waits for it, so it never runs inside that start.
-    private func releaseInFlight(of capture: AudioCapturing?) -> Task<Void, Never>? {
-        guard let capture, let releasing, releasing.capture === capture else { return nil }
-        return releasing.task
+    /// All exit paths transfer ownership once, including failed starts and
+    /// finalizations whose result a subsequent Esc takes over.
+    private func stopCapture() -> CaptureStop {
+        let engine = capture
+        capture = nil
+        guard let engine, draining[ObjectIdentifier(engine)] == nil else {
+            // Cancelled while awaiting an earlier use of this same recorder.
+            // No audio of our own, and neither its cutoff nor its result is ours.
+            if engine != nil { capturesInFlight -= 1 }
+            return Task { (AudioCaptureResult(framesWritten: 0, durationSeconds: 0), nil) }
+        }
+        let id = ObjectIdentifier(engine)
+        let start = starting
+        starting = nil
+        let drain = Task.detached(priority: .userInitiated) {
+            let startError = await start?.value ?? nil
+            let result = await engine.stop()
+            engine.onSamples = nil
+            return (result, startError)
+        }
+        let stop = Task { @MainActor [weak self] in
+            let result = await drain.value
+            self?.draining[id] = nil
+            self?.capturesInFlight -= 1
+            return result
+        }
+        draining[id] = (stop, start != nil)
+        return stop
     }
 
     // MARK: - Disk failure (F22)
@@ -531,7 +603,6 @@ public final class DictationCoordinator: ObservableObject {
             updateMeta { $0.voiceStop = stop }
         }
         transcription.warmUpWriter()
-        finalizeRequestedAt = now()
         session?.context.recordingEndedAt = finalizeRequestedAt
         screenContextCollector?.stop()
         screenContextCollector = nil
@@ -539,29 +610,27 @@ public final class DictationCoordinator: ObservableObject {
         // only collects the buffer the HAL already holds (audio from before
         // key-up, at most one I/O buffer away) and tears the graph down, off the
         // main actor.
-        let engine = capture
-        let start = takeStartTask(of: engine)
-        let prior = releaseInFlight(of: engine)
-        capture = nil
+        let stop = stopCapture()
+        pendingStop = stop
         micRMS = 0
         audioFlowing = false
         toneReady = false
         // Held until key-up, not until the stop returns: a stop that waits for
         // a slow start (a cold Bluetooth input) must not turn a blip into an error.
-        let heldFor = now().timeIntervalSince(session?.startedAt ?? now())
-        let stop = Task { @MainActor [weak self] in
-            await prior?.value
-            let startError = await start?.value ?? nil
-            let result = await engine?.stop() ?? AudioCaptureResult(framesWritten: 0, durationSeconds: 0)
-            if engine != nil { self?.capturesInFlight -= 1 }
-            // The tail is streamed; a warm engine reused later must not feed this stream.
-            engine?.onSamples = nil
-            return (result, startError)
+        let heldFor = (finalizeRequestedAt ?? now()).timeIntervalSince(session?.startedAt ?? now())
+        #if os(macOS)
+        // The key already requested the field. Even an empty answer is
+        // final: asking again here could pick up a later field instead.
+        let fieldRead = inputBoundary.fieldRead
+        if fieldRead == nil, let context = session?.context, let pid = context.targetPID, let end = finalizeRequestedAt {
+            context.focusedField?.pin(pid: pid, since: end)
         }
-        pendingStop = stop
-        if let engine, start != nil || prior != nil { releasing = (engine, Task { _ = await stop.value }) }
+        #endif
         Task { @MainActor [weak self] in
             let (result, startError) = await stop.value
+            #if os(macOS)
+            await fieldRead?.value
+            #endif
             // A cancel while the engine was stopping took the result over.
             guard let self, self.pendingStop == stop else { return }
             self.pendingStop = nil
@@ -657,24 +726,26 @@ public final class DictationCoordinator: ObservableObject {
         live = nil
         // Every dictation may draft also while
         // an earlier one's writer still runs: each swaps only its own text.
-        // The transcript shows only when the writing model rewrites it
-        // (`onHeard`); otherwise the text goes in once.
         inFlightTask = Task { [weak self] in
           var stage: DraftStage?
           // Every way out of the job frees the next one's turn, closes a
           // stream nothing used, and ends a draft. A job that ends without
           // written text first takes its draft back out (`withdraw`).
-          defer { ticket.finish(); stream?.cancel(); stage?.end(); self?.drafting.remove(sessionID) }
+          defer {
+              ticket.finish(); stream?.cancel(); stage?.end()
+              if self?.drafting.removeValue(forKey: sessionID) != nil { self?.onPreview?(sessionID, .clear) }
+          }
           await UsageMeter.$scope.withValue(usageScope) {
             guard let self else { return }
             if let draft = await self.insertion.draft(context: session.context) {
-                stage = DraftStage(draft: draft, turn: ticket) { [weak self] in
-                    self?.drafting.insert(sessionID)
-                }
+                stage = DraftStage(draft: draft, turn: ticket)
             }
-            var heard: (@Sendable (String) -> Void)?
-            if let stage {
-                heard = { text in Task { @MainActor in stage.show(text) } }
+            let heard: @MainActor @Sendable (String) -> Void = { [weak self, stage] text in
+                guard let self, !Task.isCancelled, self.job(sessionID) != nil, !text.isEmpty,
+                      self.drafting[sessionID] == nil else { return }
+                self.drafting[sessionID] = (.now, stage)
+                self.onPreview?(sessionID, .draft(text))
+                stage?.show(text)
             }
             do {
                 let audioURL = FileLayout.audioCAF(in: session.folder)
@@ -711,6 +782,7 @@ public final class DictationCoordinator: ObservableObject {
     ) async {
         guard let waiting = job(sessionID) else { return } // stale completion
         if outcome.clearedByVoice {
+            await draft?.withdraw()
             if session?.id == sessionID {
                 apply(.cancel)
                 session = nil
@@ -726,6 +798,7 @@ public final class DictationCoordinator: ObservableObject {
             $0.rawTranscript = outcome.rawTranscript
             $0.cleanedTranscript = outcome.cleanedTranscript
             $0.modelID = outcome.modelID
+            $0.errorMessage = outcome.notice
             $0.status = .transcribing
         }
         // A draft in the field is swapped on its own, whatever earlier
@@ -733,6 +806,13 @@ public final class DictationCoordinator: ObservableObject {
         // still .transcribing while an earlier job inserts, so a press now
         // can detach this one too.
         let shown = await draft?.shown() ?? .notInserted
+        // A one-step provider can finish on the very same run-loop turn.
+        // Give the underline a frame the user can actually see. A slower
+        // writer has already spent this time, so adds no extra wait.
+        // A queued keyboard offer may have started later than the transcript.
+        if let start = draft?.offeredAt ?? drafting[sessionID]?.start {
+            try? await Task.sleep(until: start + .milliseconds(300), clock: .continuous)
+        }
         if shown == .notInserted || shown == .pending { await waiting.turn?.waitForPrevious() }
         guard !Task.isCancelled, let job = self.job(sessionID) else { // cancelled while waiting
             await draft?.withdraw()
@@ -762,12 +842,16 @@ public final class DictationCoordinator: ObservableObject {
         case .notInserted:
             draft?.end()
             insertionOutcome = await insertion.insert(outcome.inserted, context: job.context)
+            if insertionOutcome == .unconfirmed {
+                kept = KeptDraft(reason: "the field didn't confirm the final text", heard: nil)
+            }
         }
         let draftNotice = kept.map { kept in
             let title = kept.heard == nil ? "Couldn't see the text land" : "Kept as heard"
             Log.insertion.notice("draft: \(String(describing: shown), privacy: .public), \(kept.reason, privacy: .public)")
             if kept.heard == nil, session?.id == sessionID { return Self.unseenDraftNotice }
-            return "\(title): \(kept.reason). Paste last has it"
+            let recovery = session?.id == sessionID ? "Paste last has it" : "Saved in History"
+            return "\(title): \(kept.reason). \(recovery)"
         }
         let insertedAt = now()
         let pipelineSeconds = insertedAt.timeIntervalSince(startedAt)
@@ -775,7 +859,7 @@ public final class DictationCoordinator: ObservableObject {
         stages.insert = insertedAt.timeIntervalSince(readyAt)
         let status: SessionMeta.Status, event: DictationEvent, result: DictationOutcome
         switch insertionOutcome {
-        case .inserted: (status, event, result) = (.inserted, .inserted, .inserted)
+        case .inserted, .unconfirmed: (status, event, result) = (.inserted, .inserted, .inserted)
         case .frontmostChanged: (status, event, result) = (.awaitingChip, .frontmostChangedAwaitingChip, .awaitingChip)
         case .fellBackToClipboard: (status, event, result) = (.copiedToClipboard, .insertionFellBackToClipboard, .copiedToClipboard)
         case .blockedSecureField: (status, event, result) = (.heldSecure, .insertionBlockedSecure, .heldForSecureField)
@@ -785,11 +869,22 @@ public final class DictationCoordinator: ObservableObject {
             // Never cleared here: an iPhone keyboard may have said so already (`recordKeptDraft`).
             if let kept { $0.keptDraft = kept }
         }
-        lastResult = outcome.cleanedTranscript
+        // A slow earlier writer may finish after a later swap. Paste last
+        // follows speech order; each result still has its own History row.
+        if let turn = job.turn, turn.number > lastResultTurn {
+            lastResultTurn = turn.number
+            lastResult = outcome.cleanedTranscript
+        }
+        if drafting.removeValue(forKey: sessionID) != nil {
+            let preview: Preview = if insertionOutcome == .blockedSecureField { .clear }
+                else if kept == nil && insertionOutcome == .inserted { .final(outcome.cleanedTranscript) }
+                else { .saved(outcome.cleanedTranscript) }
+            onPreview?(sessionID, preview)
+        }
         if session?.id == sessionID {
             // Set before the state changes, so observers of the state read it.
             // A writer warning can't tell the user which text stayed in the field.
-            if case .inserted = insertionOutcome {
+            if insertionOutcome == .inserted || insertionOutcome == .unconfirmed {
                 insertedNotice = draftNotice ?? outcome.notice
             }
             apply(event)
@@ -799,13 +894,11 @@ public final class DictationCoordinator: ObservableObject {
             if let draftNotice {
                 onDetachedResult?(.draftNotice(draftNotice))
             } else if shown == .shown, let draft {
-                if let notice = outcome.notice {
-                    onDetachedResult?(.draftNotice(notice))
-                } else if !draft.draft.highlightReplacement() {
-                    onDetachedResult?(.draftNotice("Previous dictation written"))
-                } else {
-                    onDetachedResult?(.outcome(result))
-                }
+                // A highlight can be offscreen or indistinguishable from
+                // the underline. Confirm even an unchanged result explicitly.
+                _ = draft.draft.highlightReplacement()
+                if let notice = outcome.notice { onDetachedResult?(.draftNotice(notice)) }
+                else { onDetachedResult?(.outcome(result)) }
             } else if case .inserted = insertionOutcome,
                let notice = outcome.notice {
                 onDetachedResult?(.insertedWithNotice(notice))
@@ -965,6 +1058,12 @@ public final class DictationCoordinator: ObservableObject {
             coachingHint = nil
             return
         }
+        // A job waiting for the previous insert cannot unwind until that
+        // ticket opens. Retire only the cancelled preview immediately.
+        if let id = session?.id, let preview = drafting.removeValue(forKey: id) {
+            preview.stage?.stopShowing()
+            onPreview?(id, .clear)
+        }
         screenContextCollector?.cancel()
         screenContextCollector = nil
         inFlightTask?.cancel() // stop the network work too (audit L8)
@@ -983,24 +1082,9 @@ public final class DictationCoordinator: ObservableObject {
         // A new recording may start while the stop drains, so the decision
         // is made for the session cancelled here, not whichever is current.
         let cancelled = session
-        if let engine = capture {
-            let start = takeStartTask(of: engine)
-            let prior = releaseInFlight(of: engine)
-            capture = nil
-            let stop = Task { @MainActor [weak self] in
-                await prior?.value
-                _ = await start?.value
-                let result = await engine.stop()
-                self?.capturesInFlight -= 1
-                engine.onSamples = nil
-                self?.completeCancel(cancelled, result: result, startTimedOut: startTimedOut)
-            }
-            if start != nil || prior != nil { releasing = (engine, stop) }
-            return
-        }
         // ⌘Esc with a Command trigger: the ⌘ press already began finalizing,
         // so the real duration arrives with that stop, not from meta.
-        if let stop = pendingStop {
+        if let stop = capture == nil ? pendingStop : stopCapture() {
             pendingStop = nil
             Task { @MainActor [weak self] in
                 let (result, _) = await stop.value
@@ -1055,6 +1139,20 @@ public final class DictationCoordinator: ObservableObject {
             Log.session.debug("ignored event \(String(describing: event), privacy: .public) in \(String(describing: self.state), privacy: .public)")
             return false
         }
+        // Stop, Cancel and startup failure (including timeout) end input
+        // before any observer, writer warm-up or field lookup can block.
+        #if os(macOS)
+        if next == .finalizing || next == .transcribing || next.isTerminal {
+            let pressedAt = inputBoundary.transition(to: next, drained: capturesInFlight == 0)
+            if next == .finalizing { finalizeRequestedAt = pressedAt ?? now() }
+        }
+        #else
+        if next == .finalizing || next.isTerminal {
+            let end = DispatchTime.now().uptimeNanoseconds
+            if let capture, draining[ObjectIdentifier(capture)] == nil { capture.endInput(at: end) }
+            if next == .finalizing { finalizeRequestedAt = now() }
+        }
+        #endif
         state = next
         Log.session.info("state → \(String(describing: next), privacy: .public)")
         return true

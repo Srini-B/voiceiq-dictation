@@ -25,6 +25,7 @@ final class InsertTurns {
     }
 
     struct Ticket: Sendable {
+        let number: Int
         fileprivate let previous: Gate?
         fileprivate let done: Gate
         fileprivate let previousPlaced: Gate?
@@ -65,10 +66,12 @@ final class InsertTurns {
 
     private var last: Gate?
     private var lastPlaced: Gate?
+    private var number = 0
 
     func take() -> Ticket {
+        number += 1
         let done = Gate(), placed = Gate()
         defer { last = done; lastPlaced = placed }
-        return Ticket(previous: last, done: done, previousPlaced: lastPlaced, placed: placed)
+        return Ticket(number: number, previous: last, done: done, previousPlaced: lastPlaced, placed: placed)
     }
 }

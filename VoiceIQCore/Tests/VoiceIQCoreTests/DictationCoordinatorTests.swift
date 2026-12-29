@@ -30,10 +30,12 @@ final class DictationCoordinatorTests: XCTestCase {
         private var _startError: Error?
         private var _started = false
         private var _stopCount = 0
+        private var _cutoff: UInt64?
         private var _stoppedWhileStarting = false
         private var inStart = false
         private var _gate: DispatchSemaphore?
         private var _whenStarting: (@Sendable () -> Void)?
+        var stopping: HeldCall?
         private var _result = AudioCaptureResult(framesWritten: 16_000, durationSeconds: 1.0)
         nonisolated(unsafe) private static var _inStartCount = 0
         nonisolated(unsafe) private static var _overlappingStarts = false
@@ -88,11 +90,14 @@ final class DictationCoordinatorTests: XCTestCase {
             if let error { throw error }
             locked { _started = true }
         }
+        var cutoff: UInt64? { locked { _cutoff } }
+        func endInput(at time: UInt64) { locked { _cutoff = time } }
         func stop() async -> AudioCaptureResult {
             locked {
                 if inStart { _stoppedWhileStarting = true }
                 _stopCount += 1
             }
+            await stopping?.hold()
             return locked { _result }
         }
     }
@@ -136,11 +141,13 @@ final class DictationCoordinatorTests: XCTestCase {
 
     final class FakeInserter: TextInserting {
         var outcome: InsertionOutcome = .inserted
+        var checking: HeldCall?
         private(set) var insertedText: String?
         private(set) var insertedTexts: [String] = []
         func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
             insertedText = text
             insertedTexts.append(text)
+            await checking?.hold()
             return outcome
         }
     }
@@ -253,12 +260,170 @@ final class DictationCoordinatorTests: XCTestCase {
         await recording(c)
         capture.onRMS?(AudioLevelCurve.rms(fromLevel: 0.9)) // loud speech at the moment of release
         await heard(0.9, c)
+        let release = DispatchTime.now().uptimeNanoseconds
         c.handle(.finalize)
+        let returned = DispatchTime.now().uptimeNanoseconds
+        XCTAssertTrue((release...returned).contains(capture.cutoff ?? 0), "Stop must cut off input before yielding")
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         await settle()
         XCTAssertEqual(c.state, .done(.inserted))
     }
+
+    #if os(macOS)
+    func testHotkeyCutsInputBeforeTheIntentConsumerCanRun() async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        c.handle(.lockIn)
+        await recording(c)
+        // A prior insertion is blocking the consumer. The tap runs on its own
+        // thread and a pill-started recording looks like .begin to the grammar.
+        let before = DispatchTime.now().uptimeNanoseconds
+        await Task.detached { engine.onIntent?(.begin, true) }.value
+        let end = try XCTUnwrap(capture.cutoff)
+        XCTAssertTrue((before...DispatchTime.now().uptimeNanoseconds).contains(end))
+        XCTAssertEqual(c.state, .recording(locked: true))
+        let stop = await presses.next()
+        XCTAssertEqual(stop?.intent, .finalize)
+        c.handle(try XCTUnwrap(stop))
+        await settle()
+        XCTAssertEqual(capture.cutoff, end, "The main actor cannot extend the tap's cutoff")
+        XCTAssertEqual(c.state, .done(.inserted))
+    }
+
+    func testFirstLongCancelKeepsRecordingAndQueuedCancelCannotStopARetry() async throws {
+        let c = makeCoordinator()
+        fakeNow = Date().addingTimeInterval(-20)
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        await recording(c)
+        engine.onIntent?(.cancel, false)
+        XCTAssertNil(capture.cutoff)
+        let question = await presses.next()
+        XCTAssertTrue(try XCTUnwrap(question).asksToCancel)
+        engine.onIntent?(.cancel, false)
+        XCTAssertNotNil(capture.cutoff)
+        let confirmed = await presses.next()
+        let cancel = try XCTUnwrap(confirmed)
+        XCTAssertFalse(cancel.asksToCancel)
+        c.handle(.cancel) // The pill got there first.
+        await waitUntil { c.capturesInFlight == 0 }
+        c.handle(.begin)
+        await recording(c)
+        c.handle(cancel)
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+    }
+
+    func testRefusedHotkeyDuringFinalizeDoesNotSwallowEscape() async throws {
+        try await refuseStart(escapeQueued: false)
+        try await refuseStart(escapeQueued: true)
+    }
+
+    private func refuseStart(escapeQueued: Bool) async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        let drain = HeldCall()
+        capture.stopping = drain
+        defer { drain.finish() }
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { drain.started }
+        engine.onIntent?(.begin, true)
+        if escapeQueued { engine.onIntent?(.cancel, false) }
+        let busy = await presses.next()
+        XCTAssertFalse(c.handle(try XCTUnwrap(busy)))
+        XCTAssertEqual(c.state, .finalizing)
+        if !escapeQueued { engine.onIntent?(.cancel, false) }
+        let escape = await presses.next()
+        c.handle(try XCTUnwrap(escape))
+        XCTAssertEqual(c.state, .cancelled)
+        drain.finish()
+        await waitUntil { c.capturesInFlight == 0 && c.state.isTerminal }
+        XCTAssertNil(inserter.insertedText)
+    }
+
+    func testCancellingAQueuedStartLeavesAnOlderWriterAlone() async throws {
+        let writer = HeldCall()
+        let c = makeCoordinator(transcription: FakeTranscription(during: { await writer.hold() }))
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { writer.started }
+        engine.onIntent?(.begin, true)
+        engine.onIntent?(.cancel, false)
+        let start = await presses.next()
+        let cancel = await presses.next()
+        c.handle(try XCTUnwrap(start))
+        c.handle(try XCTUnwrap(cancel))
+        XCTAssertEqual(c.state, .transcribing)
+        writer.finish()
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["clean"])
+    }
+
+    func testSupersededBeginCannotRefuseTheNextPress() async throws {
+        for duringLookup in [false, true] {
+            let engine = EventTapEngine()
+            let restart = {
+                engine.onIntent?(.finalize, true)
+                engine.onIntent?(.begin, true)
+            }
+            inPasswordField = true
+            let c = makeCoordinator(passwordFieldFocused: { [unowned self] in
+                if duringLookup && inPasswordField { restart() }
+                return inPasswordField
+            })
+            var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+            engine.onIntent?(.begin, true)
+            if !duringLookup { restart() }
+            let old = await presses.next()
+            XCTAssertFalse(c.handle(try XCTUnwrap(old)))
+            XCTAssertNil(c.coachingHint)
+            let stop = await presses.next()
+            let next = await presses.next()
+            c.handle(try XCTUnwrap(stop))
+            inPasswordField = false
+            XCTAssertTrue(c.handle(try XCTUnwrap(next)))
+            await recording(c)
+            c.handle(.cancel)
+            await waitUntil { c.capturesInFlight == 0 }
+        }
+    }
+
+    func testIdleEscapeLeavesPasswordHintAlone() async throws {
+        let c = makeCoordinator(passwordFieldFocused: { true })
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        XCTAssertFalse(c.handle(.begin))
+        engine.onIntent?(.cancel, false)
+        let escape = await presses.next()
+        XCTAssertFalse(c.handle(try XCTUnwrap(escape)))
+        XCTAssertEqual(c.coachingHint, "Can't dictate into a password field")
+    }
+
+    func testPressAndStopQueuedTogetherCannotStartTheMicAfterStop() async throws {
+        let c = makeCoordinator()
+        let engine = EventTapEngine()
+        var presses = c.hotkeyPresses(from: engine).makeAsyncIterator()
+        engine.onIntent?(.begin, true)
+        engine.onIntent?(.lockIn, true)
+        engine.onIntent?(.finalize, true)
+        let press = await presses.next()
+        c.handle(try XCTUnwrap(press))
+        await pump()
+        XCTAssertFalse(capture.started)
+        XCTAssertEqual(c.state, .idle)
+    }
+    #endif
 
     /// A focused password field refuses the dictation before anything is
     /// recorded; once focus leaves it, the next press records.
@@ -329,6 +494,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(live.cancellations.value, 0)
         try await Task.sleep(for: .seconds(6))
         XCTAssertEqual(c.state, .failed(.noAudio))
+        XCTAssertNotNil(capture.cutoff, "A timeout ends input even while the start is still blocked")
         XCTAssertEqual(live.cancellations.value, 1)
         XCTAssertEqual(capture.stopCount, 0)
         gate.signal()
@@ -425,6 +591,7 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(c.state, .warming, "the stop comes mid-start")
         fakeNow = fakeNow.addingTimeInterval(0.4)
         c.handle(.finalize)
+        XCTAssertNotNil(capture.cutoff, "A late engine start cannot extend the recording")
         // The fake clock stands still, so let it move as a real one would
         // while the stop waits for the start.
         fakeNow = fakeNow.addingTimeInterval(1.0)
@@ -497,6 +664,66 @@ final class DictationCoordinatorTests: XCTestCase {
         XCTAssertEqual(made.first?.stopCount, 1)
         XCTAssertEqual(firstStopsAtSecondStart.withLock { $0 }, 1, "the first capture stopped before the second started")
         XCTAssertFalse(FakeCapture.overlappingStarts, "two mic starts ran at once")
+    }
+
+    func testRetryCannotReuseADrainingRecorder() async {
+        enum Exit: CaseIterable { case failedStart, cancel, cancelDuringFinalize }
+        for exit in Exit.allCases {
+            let c = makeCoordinator()
+            let drain = HeldCall()
+            capture.stopping = drain
+            if exit == .failedStart { capture.startError = AudioCaptureEngine.CaptureError.noInputDevice }
+            XCTAssertTrue(c.handle(.begin))
+            if exit != .failedStart {
+                await recording(c)
+                c.handle(exit == .cancel ? .cancel : .finalize)
+            }
+            await waitUntil { drain.started }
+            if exit == .cancelDuringFinalize { c.handle(.cancel) }
+            let retries = CallCount()
+            capture.startError = nil
+            capture.whenStarting = { retries.add() }
+            XCTAssertTrue(c.handle(.begin))
+            await pump()
+            XCTAssertEqual(retries.value, 0, "\(exit): the old recording still owns the engine")
+            XCTAssertEqual(c.state, .warming, "\(exit)")
+            drain.finish()
+            await recording(c)
+            XCTAssertEqual(retries.value, 1)
+            c.handle(.finalize)
+            await settle()
+            XCTAssertEqual(c.state, .done(.inserted))
+            XCTAssertEqual(capture.stopCount, 2)
+            XCTAssertEqual(c.capturesInFlight, 0)
+        }
+    }
+
+    func testCancellingAWaitingRetryLeavesTheOldTailAndAFreshRecorderAlone() async {
+        let old = FakeCapture(), fresh = FakeCapture()
+        let drain = HeldCall()
+        old.stopping = drain
+        var engines = [old, old, fresh]
+        let c = DictationCoordinator(audioFactory: { engines.removeFirst() }, transcription: FakeTranscription(),
+                                     insertion: FakeInserter(), passwordFieldFocused: { false })
+        c.handle(.begin)
+        await recording(c)
+        let lateFailure = old.onEngineDied
+        c.handle(.cancel)
+        await waitUntil { drain.started }
+        let end = old.cutoff
+        c.handle(.begin)
+        c.handle(.cancel)
+        XCTAssertEqual(old.cutoff, end)
+        c.handle(.begin)
+        await recording(c)
+        lateFailure?("Mic disconnected")
+        await pump()
+        XCTAssertEqual(c.state, .recording(locked: false))
+        XCTAssertEqual(old.stopCount, 1)
+        drain.finish()
+        c.handle(.cancel)
+        await waitUntil { c.capturesInFlight == 0 }
+        XCTAssertEqual(fresh.stopCount, 1)
     }
 
     func testHappyPathInserts() async {
@@ -979,6 +1206,7 @@ final class DictationCoordinatorTests: XCTestCase {
         c.handle(.begin)
         c.handle(.cancel)
         XCTAssertEqual(c.state, .cancelled, "feedback is immediate, teardown is not")
+        XCTAssertNotNil(capture.cutoff)
         await waitUntil { capture.stopCount == 1 }
         XCTAssertEqual(capture.stopCount, 1)
         XCTAssertNil(inserter.insertedText)
@@ -1066,6 +1294,27 @@ final class DictationCoordinatorTests: XCTestCase {
         first.finish()
         await lastInserts.value
         XCTAssertEqual(log.order, ["first", "last"])
+    }
+
+    func testAStartDuringDeliveryDoesNotLoseThePressOrReplayTheWrite() async {
+        let c = makeCoordinator(transcription: SequencedTranscription(["first", "second"]))
+        let checking = HeldCall()
+        defer { checking.finish() }
+        inserter.checking = checking
+        c.handle(.begin)
+        await recording(c)
+        c.handle(.finalize)
+        await waitUntil { checking.started }
+        XCTAssertEqual(c.state, .inserting)
+        XCTAssertTrue(c.handle(.begin))
+        await recording(c)
+        checking.finish()
+        await waitUntil { !c.hasBackgroundJobs }
+        XCTAssertEqual(c.state, .recording(locked: false))
+        c.handle(.finalize)
+        await settle()
+        XCTAssertEqual(inserter.insertedTexts, ["first", "second"])
+        XCTAssertEqual(c.lastResult, "second")
     }
 
     func testCancelDuringInsertingRejectedCleanly() async {
@@ -1213,12 +1462,30 @@ extension DictationCoordinatorTests {
             throw TranscriptionError.emptyTranscript
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
-                        live: LiveDictation?, onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                        live: LiveDictation?, onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             let stream = try XCTUnwrap(live?.stream)
             let words = try await stream.finish(timeout: 4)
             XCTAssertFalse(words.isEmpty, "An open stream alone is not speech")
             return TranscriptionResult(rawTranscript: words, cleanedTranscript: words, modelID: "test")
         }
+    }
+
+    func testSmartDraftPrecedesImmediateFinalButNeverReplaysAClear() async throws {
+        let settings = SettingsStore()
+        let original = settings.cloudProvider
+        defer { settings.setCloudProvider(original) }
+        settings.setCloudProvider(.gemini)
+        let service = CloudTranscriptionService(clients: .keyless)
+        var drafts: [String] = []
+        for text in ["Ship tomorrow.", ""] {
+            let stream = QuietStream(text: text, cancellations: CallCount())
+            let result = try await service.transcribe(audioURL: FileLayout.recordingsRoot, durationSeconds: 1,
+                context: DictationContext(), live: LiveDictation(provider: .gemini, stream: stream, smart: true),
+                onHeard: { drafts.append($0) })
+            XCTAssertEqual(result.cleanedTranscript, text)
+            XCTAssertEqual(result.clearedByVoice, text.isEmpty)
+        }
+        XCTAssertEqual(drafts, ["Ship tomorrow."])
     }
 
     func testQuietLiveDictationKeepsWordsButDiscardsSilence() async {

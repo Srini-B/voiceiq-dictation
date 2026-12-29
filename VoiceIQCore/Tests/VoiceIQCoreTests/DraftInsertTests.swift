@@ -20,8 +20,8 @@ final class DraftInsertTests: XCTestCase {
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                         live: LiveDictation?,
-                        onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
-            onHeard?("raw words")
+                        onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+            await onHeard?("raw words")
             try? await Task.sleep(nanoseconds: 30_000_000)
             return try await transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
         }
@@ -51,13 +51,14 @@ final class DraftInsertTests: XCTestCase {
 
     final class DraftingInserter: TextInserting {
         let draft: FakeDraft?
+        var outcome: InsertionOutcome = .inserted
         private(set) var inserted: [String] = []
         /// The dictation the draft was asked for (`DictationContext.sessionID`).
         private(set) var sessionID: UUID?
         init(draft: FakeDraft?) { self.draft = draft }
         func insert(_ text: String, context: DictationContext) async -> InsertionOutcome {
             inserted.append(text)
-            return .inserted
+            return outcome
         }
         func draft(context: DictationContext) async -> TextDraft? {
             sessionID = context.sessionID
@@ -220,6 +221,7 @@ final class DraftInsertTests: XCTestCase {
         let draft = FakeDraft(shows: .shown)
         let c = await dictate(into: DraftingInserter(draft: draft), notice: "Inserted as heard: no balance")
         XCTAssertEqual(c.insertedNotice, "Inserted as heard: no balance")
+        XCTAssertEqual(savedMeta()?.errorMessage, c.insertedNotice)
         XCTAssertNil(savedMeta()?.keptDraft)
     }
 
@@ -230,8 +232,8 @@ final class DraftInsertTests: XCTestCase {
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                         live: LiveDictation?,
-                        onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
-            onHeard?("thank you")
+                        onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+            await onHeard?("thank you")
             try? await Task.sleep(nanoseconds: 30_000_000)
             throw TranscriptionError.emptyTranscript
         }
@@ -297,9 +299,9 @@ final class DraftInsertTests: XCTestCase {
         }
         func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                         live: LiveDictation?,
-                        onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                        onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
             let line = await MainActor.run { lines.removeFirst() }
-            onHeard?(line.heard)
+            await onHeard?(line.heard)
             try? await Task.sleep(nanoseconds: line.delay)
             return TranscriptionResult(rawTranscript: line.heard, cleanedTranscript: line.written, modelID: "test")
         }
@@ -352,6 +354,79 @@ final class DraftInsertTests: XCTestCase {
         for _ in 0..<500 where !condition() { try? await Task.sleep(nanoseconds: 2_000_000) }
     }
 
+    func testCancellingAQueuedDraftClearsOnlyItsPreviewAndNeverShowsItLater() async {
+        let draft = FakeDraft(shows: .notInserted)
+        let inserter = DraftingInserter(draft: draft)
+        let coordinator = DictationCoordinator(
+            audioFactory: { DictationCoordinatorTests.FakeCapture() },
+            transcription: Script([("first", "First.", 400_000_000), ("second", "Second.", 0)]),
+            insertion: inserter, passwordFieldFocused: { false }
+        )
+        var events: [DictationCoordinator.Preview] = []
+        coordinator.onPreview = { _, event in events.append(event) }
+        for count in 1...2 {
+            XCTAssertTrue(coordinator.handle(.begin))
+            await waitUntil { coordinator.state == .recording(locked: false) }
+            coordinator.handle(.finalize)
+            await waitUntil { events.count == count }
+        }
+        XCTAssertTrue(coordinator.handle(.cancel))
+        XCTAssertEqual(events, [.draft("first"), .draft("second"), .clear])
+        XCTAssertTrue(coordinator.writingDraft)
+        await waitUntil { draft.events.filter { $0 == "end" }.count >= 2 && !coordinator.hasBackgroundJobs }
+        XCTAssertEqual(draft.events.filter { $0.hasPrefix("show") }, ["show first"])
+        XCTAssertEqual(events, [.draft("first"), .draft("second"), .clear, .final("First.")])
+        XCTAssertEqual(inserter.inserted, ["First."])
+        XCTAssertFalse(coordinator.writingDraft)
+    }
+
+    func testPreviewWithoutAReplaceableFieldStillShowsBothSteps() async {
+        let inserter = DraftingInserter(draft: nil)
+        var events: [DictationCoordinator.Preview] = []
+        let coordinator = await dictate(into: inserter) { coordinator in
+            coordinator.onPreview = { _, event in events.append(event) }
+        }
+        XCTAssertEqual(events, [.draft("raw words"), .final("Written words.")])
+        XCTAssertEqual(inserter.inserted, ["Written words."])
+        XCTAssertFalse(coordinator.writingDraft)
+    }
+
+    func testUnconfirmedFinalIsSavedWithoutAnnouncingOrSendingItAgain() async {
+        let inserter = DraftingInserter(draft: nil)
+        inserter.outcome = .unconfirmed
+        var events: [DictationCoordinator.Preview] = []
+        let c = await dictate(into: inserter, notice: "Used transcript: the writer timed out") { coordinator in
+            coordinator.onPreview = { _, event in events.append(event) }
+        }
+        XCTAssertEqual(events, [.draft("raw words"), .saved("Written words.")])
+        XCTAssertEqual(inserter.inserted, ["Written words."])
+        XCTAssertEqual(c.insertedNotice, DictationCoordinator.unseenDraftNotice)
+        XCTAssertEqual(c.lastResult, "Written words.")
+        XCTAssertEqual(savedMeta()?.keptDraft, KeptDraft(reason: "the field didn't confirm the final text", heard: nil))
+        XCTAssertEqual(savedMeta()?.errorMessage, "Used transcript: the writer timed out")
+    }
+
+    func testUnchangedDraftFinishesVisiblyDuringNextRecording() async {
+        let field = Field("")
+        let coordinator = DictationCoordinator(
+            audioFactory: { DictationCoordinatorTests.FakeCapture() },
+            transcription: Script([("Same.", "Same.", 200_000_000)]),
+            insertion: field, passwordFieldFocused: { false }
+        )
+        var events: [DictationCoordinator.Preview] = []
+        coordinator.onPreview = { _, event in events.append(event) }
+        coordinator.handle(.begin)
+        for _ in 0..<8 { await Task.yield() }
+        coordinator.handle(.finalize)
+        await waitUntil { field.value == "Same." }
+        XCTAssertTrue(coordinator.handle(.begin))
+        await waitUntil { !coordinator.hasBackgroundJobs }
+        XCTAssertEqual(events, [.draft("Same."), .final("Same.")])
+        guard case .recording = coordinator.state else { return XCTFail("The second capture must still be recording") }
+        XCTAssertEqual(field.value, "Same.")
+        coordinator.handle(.cancel)
+    }
+
     /// Two dictations into one field, the second spoken while the first's
     /// writer still runs, and its writer answering first. Each swaps only
     /// its own draft; the text before them and the text the user typed
@@ -366,6 +441,8 @@ final class DraftInsertTests: XCTestCase {
             audioFactory: { DictationCoordinatorTests.FakeCapture() },
             transcription: script, insertion: field, passwordFieldFocused: { false }
         )
+        var previews: [UUID: [DictationCoordinator.Preview]] = [:]
+        coordinator.onPreview = { previews[$0, default: []].append($1) }
         coordinator.handle(.begin)
         for _ in 0..<8 { await Task.yield() }
         coordinator.handle(.finalize)
@@ -383,6 +460,9 @@ final class DraftInsertTests: XCTestCase {
         await waitUntil { !coordinator.hasBackgroundJobs && coordinator.state.isTerminal }
         XCTAssertEqual(field.value, "Earlier dictation, already written. First one. (typed) Second one.")
         XCTAssertEqual(field.highlights, [" First one."])
+        XCTAssertEqual(coordinator.lastResult, " Second one.")
+        XCTAssertTrue(previews.values.contains([.draft(" um first one"), .final(" First one.")]))
+        XCTAssertTrue(previews.values.contains([.draft(" second one"), .final(" Second one.")]))
         XCTAssertFalse(coordinator.writingDraft)
     }
 
@@ -402,7 +482,7 @@ final class DraftInsertTests: XCTestCase {
         await waitUntil { coordinator.writingDraft }
         coordinator.handle(.begin)
         await waitUntil { !reports.isEmpty }
-        XCTAssertEqual(reports, [.draftNotice("Kept as heard: you were typing. Paste last has it")])
+        XCTAssertEqual(reports, [.draftNotice("Kept as heard: you were typing. Saved in History")])
         XCTAssertNil(coordinator.insertedNotice)
         coordinator.handle(.cancel)
     }
@@ -458,6 +538,14 @@ final class DraftInsertTests: XCTestCase {
     }
 
     #if os(macOS)
+    func testNewSelectionAfterStopDoesNotGetOverwritten() {
+        let stop = PasteCheck.Reading(value: "keep my text", caret: 4, selectionLength: 0)
+        let selected = PasteCheck.Reading(value: stop.value, caret: 5, selectionLength: 2)
+        XCTAssertFalse(InsertionCoordinator.canInsert(stopped: stop, current: selected))
+        XCTAssertFalse(InsertionCoordinator.canInsert(stopped: selected, current: nil))
+        XCTAssertTrue(InsertionCoordinator.canInsert(stopped: selected, current: selected))
+    }
+
     /// A single-line field 200 pt wide whose draft runs past its right edge:
     /// the underline stops at the edge, a line out of view gets none, and the
     /// spinner stays inside the field.
@@ -474,6 +562,34 @@ final class DraftInsertTests: XCTestCase {
         XCTAssertNil(FieldDraft.spinnerSpot(for: CGRect(x: 150, y: 560, width: 0, height: 16), in: field))
     }
 
+    func testOnlyTextControlsCanIdentifyTheFieldAtStop() {
+        for role: String? in [nil, "", "AXApplication", "AXWindow", "AXWebArea", "AXGroup", "AXScrollArea",
+                              "AXUnknown", "AXButton", "AXStaticText", "AXSecureTextField"] {
+            XCTAssertFalse(AXInserter.isTextControl(role), role ?? "missing role")
+        }
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"] {
+            XCTAssertTrue(AXInserter.isTextControl(role), role)
+        }
+    }
+
+    func testOnlyAnExplicitPasteCanAdoptAnUnidentifiedStopTarget() {
+        let field = AXUIElementCreateApplication(42)
+        let other = AXUIElementCreateApplication(73)
+        var context = DictationContext(targetPID: 42)
+        XCTAssertNil(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false))
+        context.recordingEndedAt = Date()
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false), .targetChanged)
+        let capture = FocusedFieldCapture()
+        context.focusedField = capture
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false), .targetChanged)
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 73, context: context, isDraft: false), .focusElsewhere)
+        // A control can be identified even if the host exposes no text.
+        capture.stoppedIn = (field, nil)
+        XCTAssertNil(AXInserter.focusRefusal(field, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertEqual(AXInserter.focusRefusal(field, pid: 73, context: context, isDraft: true), .focusElsewhere)
+    }
+
     func testWrittenTextFollowsFocusWithinTheStartingAppButDraftsStayPut() {
         let start = NSObject()
         let other = NSObject()
@@ -481,11 +597,11 @@ final class DraftInsertTests: XCTestCase {
         capture.set(start, surroundingText: nil)
         let context = DictationContext(targetPID: 42, focusedField: capture)
 
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 73, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: nil, context: context, isDraft: false))
-        XCTAssertTrue(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: false))
-        XCTAssertFalse(AXInserter.acceptsFocus(other, pid: 42, context: context, isDraft: true))
-        XCTAssertTrue(AXInserter.acceptsFocus(start, pid: 42, context: context, isDraft: true))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 73, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: nil, context: context, isDraft: false), .focusElsewhere)
+        XCTAssertNil(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: false))
+        XCTAssertEqual(AXInserter.focusRefusal(other, pid: 42, context: context, isDraft: true), .focusElsewhere)
+        XCTAssertNil(AXInserter.focusRefusal(start, pid: 42, context: context, isDraft: true))
     }
 
     /// A draft whose app is no longer in front goes nowhere, and leaves the

@@ -118,7 +118,7 @@ public enum TypingInserter {
     /// character that `targetPID` is still in front with the same focused
     /// window (Windows App opens one per remote session), and stops otherwise.
     @MainActor
-    public static func type(_ text: String, mode: Mode, targetPID: pid_t?) async -> Result {
+    public static func type(_ text: String, mode: Mode, targetPID: pid_t?, stillTarget: @MainActor () -> Bool) async -> Result {
         guard KeystrokeAccess.mayPost else {
             Log.insertion.warning("no System & App Protection Override grant — nothing typed")
             return .unsupported
@@ -126,7 +126,9 @@ public enum TypingInserter {
         guard let source = CGEventSource(stateID: .privateState) else { return .unsupported }
         switch mode {
         case .burst:
-            for stroke in strokes(text, maxUnits: maxUnitsPerEvent) {
+            let all = strokes(text, maxUnits: maxUnitsPerEvent)
+            for (index, stroke) in all.enumerated() {
+                guard stillTarget() else { return .stopped(rest: all[index...].map(\.text).joined()) }
                 post(stroke, source: source, keyCode: 0, shift: false)
             }
             return .typed
@@ -156,8 +158,8 @@ public enum TypingInserter {
                     let window = focusedWindow(of: app)
                     movedWindow = window.map { !CFEqual(startWindow, $0) } ?? true
                 }
-                if movedApp || movedWindow {
-                    Log.insertion.info("typing stopped: the \(movedApp ? "app" : "window", privacy: .public) in front changed")
+                if movedApp || movedWindow || !stillTarget() {
+                    Log.insertion.info("typing stopped: the target changed")
                     return .stopped(rest: all[index...].map(\.text).joined())
                 }
                 let key = keys[stroke.text] ?? (code: 0, shift: false)

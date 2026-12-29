@@ -21,15 +21,6 @@ public enum ReturnAfterPaste {
         lastEscape.withLock { $0 = Date() }
     }
 
-    static func focusedElement() -> AXUIElement? {
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.25)
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        return unsafeDowncast(focused as AnyObject, to: AXUIElement.self)
-    }
-
     /// An empty app list means every app.
     public static func applies(to bundleID: String?, apps: [String]) -> Bool {
         apps.isEmpty || bundleID.map(apps.contains) == true
@@ -46,7 +37,7 @@ public enum ReturnAfterPaste {
     /// window of the same app during the insert or the wait would send
     /// something else.
     static func pressIfWanted(context: DictationContext, target: AXUIElement?) async {
-        guard isWanted(for: context) else { return }
+        guard let target, isWanted(for: context) else { return }
         guard KeystrokeAccess.mayPost else {
             Log.insertion.warning("no System & App Protection Override grant — no Return")
             return
@@ -58,8 +49,9 @@ public enum ReturnAfterPaste {
             Log.insertion.info("Esc after the recording ended — no Return")
             return
         }
-        guard let pid = context.targetPID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let target, let now = focusedElement(), CFEqual(target, now) else {
+        guard !Task.isCancelled, let pid = context.targetPID,
+              let now = AXInserter.focusedElement(context: context, isDraft: false), CFEqual(target, now),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
             Log.insertion.info("focus moved before Return — no Return")
             return
         }

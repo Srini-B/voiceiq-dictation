@@ -82,10 +82,30 @@ public final class MicTap: @unchecked Sendable {
 
     /// Writes silence in place of the mic while set, so the track keeps its
     /// length and stays aligned with the far side.
-    private let mute = OSAllocatedUnfairLock(initialState: (pending: false, local: false, dictation: false))
+    private struct Mute: Sendable {
+        var pending = false, local = false, untimed = false
+        // One interval per press in this meeting. Keep earlier boundaries:
+        // a delayed buffer can span Stop, a gap and another press.
+        var dictations: [Range<Double>] = []
+    }
+    private let mute = OSAllocatedUnfairLock(initialState: Mute())
 
-    func excludeDictation(_ active: Bool) {
-        mute.withLock { $0.dictation = active }
+    func excludeDictation(_ active: Bool, at time: Double) {
+        mute.withLock { state in
+            if active {
+                state.dictations.append(time ..< .infinity)
+                state.untimed = true
+            } else if let last = state.dictations.last, last.upperBound == .infinity {
+                state.dictations[state.dictations.count - 1] = last.lowerBound ..< time
+            }
+        }
+    }
+
+    /// Without input timestamps keep the old, conservative drain boundary.
+    func finishDictationDrain() {
+        mute.withLock { state in
+            if state.dictations.last?.upperBound != .infinity { state.untimed = false }
+        }
     }
 
     func updateLocalMute(_ local: Bool) {
@@ -95,9 +115,30 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    func applyMute(to output: AVAudioPCMBuffer) {
-        if mute.withLock({ $0.local || $0.pending || $0.dictation }), let samples = output.int16ChannelData?[0] {
-            samples.update(repeating: 0, count: Int(output.frameLength))
+    private func silentFrames(in buffer: AVAudioPCMBuffer, at start: Double?) -> [Range<Int>] {
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return [] }
+        let state = mute.withLock { $0 }
+        if state.local || state.pending { return [0..<count] }
+        guard let start, start.isFinite else { return state.untimed ? [0..<count] : [] }
+        let rate = buffer.format.sampleRate
+        let end = start + Double(count) / rate
+        var ranges: [Range<Int>] = []
+        for interval in state.dictations.reversed() {
+            if interval.upperBound <= start { break }
+            if interval.lowerBound >= end { continue }
+            // Silence any frame overlapping the private interval.
+            let first = Int(max(0, ((interval.lowerBound - start) * rate).rounded(.down)))
+            let limit = Int(min(Double(count), ((interval.upperBound - start) * rate).rounded(.up)))
+            if first < limit { ranges.append(first..<limit) }
+        }
+        return ranges
+    }
+
+    func applyMute(to output: AVAudioPCMBuffer, at start: Double?) {
+        guard let samples = output.int16ChannelData?[0] else { return }
+        for range in silentFrames(in: output, at: start) {
+            samples.advanced(by: range.lowerBound).update(repeating: 0, count: range.count)
         }
     }
 
@@ -292,9 +333,29 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?)? {
-        guard !failure.occurred else { return nil }
-        return track.accept(input, at: start, clock: clock.captureStarted(at: start), written: frames)
+    func accept(_ input: AVAudioPCMBuffer, at start: Double?) -> (audio: AVAudioPCMBuffer, padding: Int?, start: Double?)? {
+        guard input.frameLength > 0, !failure.occurred,
+              let chunk = track.accept(input, at: start, clock: clock.captureStarted(at: start), written: frames) else { return nil }
+        let audio = chunk.audio
+        let time = start.map { $0 + Double(input.frameLength - audio.frameLength) / audio.format.sampleRate }
+        let ranges = silentFrames(in: audio, at: time)
+        guard !ranges.isEmpty else { return (audio, chunk.padding, time) }
+        // Never edit the driver's memory. Mask before mixing and resampling,
+        // so a converter's filter history can't replay speech after Stop.
+        guard let copy = AVAudioPCMBuffer(pcmFormat: audio.format, frameCapacity: audio.frameLength) else { return nil }
+        copy.frameLength = audio.frameLength
+        let stride = Int(audio.format.streamDescription.pointee.mBytesPerFrame)
+        let bytes = Int(audio.frameLength) * stride
+        let sources = UnsafeMutableAudioBufferListPointer(audio.mutableAudioBufferList)
+        let destinations = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        guard stride > 0, sources.count == destinations.count else { return nil }
+        for (source, destination) in zip(sources, destinations) {
+            guard let src = source.mData, let dst = destination.mData,
+                  bytes <= source.mDataByteSize, bytes <= destination.mDataByteSize else { return nil }
+            memcpy(dst, src, bytes)
+            for range in ranges { memset(dst.advanced(by: range.lowerBound * stride), 0, range.count * stride) }
+        }
+        return (copy, chunk.padding, time)
     }
 
     private func record(_ list: UnsafePointer<AudioBufferList>, format inputFormat: AVAudioFormat, at start: Double?) {
@@ -307,7 +368,8 @@ public final class MicTap: @unchecked Sendable {
             catch { failure.report(error); return }
         }
         guard let output = converter?.convert(accepted.audio) else { return }
-        applyMute(to: output)
+        // Keep exact zeros at the output too, including the converter's tail.
+        applyMute(to: output, at: accepted.start)
         let now = ProcessInfo.processInfo.systemUptime
         if let from = padFrom {
             padFrom = nil

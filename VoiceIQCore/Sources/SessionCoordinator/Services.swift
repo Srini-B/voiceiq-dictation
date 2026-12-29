@@ -14,12 +14,11 @@ public protocol TranscriptionServicing: Sendable {
     func listen(context: DictationContext) -> LiveDictation?
     /// `transcribe`, with the transcript `live` streamed when it finished;
     /// the recording on disk otherwise. `onHeard` gets the transcript, with
-    /// the Dictionary's replacements, the moment it is known and only when
-    /// the writing model is about to rewrite it, so the field can show it
-    /// as a draft meanwhile.
+    /// the Dictionary's replacements, the moment it is known. Enqueue the
+    /// draft before returning even when the provider answers in one step.
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                     live: LiveDictation?,
-                    onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult
+                    onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult
     /// Connects to the writing model ahead of the dictation's transcript, at
     /// key-down and at key-up. Sends nothing of the dictation.
     func warmUpWriter()
@@ -34,7 +33,7 @@ public extension TranscriptionServicing {
     func warmUpTranscriber() {}
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                     live: LiveDictation?,
-                    onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+                    onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
         live?.cancel()
         return try await transcribe(audioURL: audioURL, durationSeconds: durationSeconds, context: context)
     }
@@ -111,6 +110,26 @@ public enum TranscriptionError: Error, Equatable, Sendable {
 /// when the app could not say or focus was not in a field text can be typed
 /// into.
 public final class FocusedFieldCapture: @unchecked Sendable, Equatable {
+    #if os(macOS)
+    /// Focus may follow the cursor while recording, never while writing.
+    private var stopTarget: (element: AXUIElement, reading: PasteCheck.Reading?)?
+    var stoppedIn: (element: AXUIElement, reading: PasteCheck.Reading?)? {
+        get { lock.withLock { stopTarget } }
+        set { lock.withLock { stopTarget = newValue } }
+    }
+
+    func pin(pid: pid_t, since stop: Date) {
+        guard let field = AXInserter.focusedElement(targetPID: pid, allowAppLookup: true) else { return }
+        // Apply the system focus query's half-second budget to the whole
+        // lookup. A late reply can see a new field or selection even when
+        // the host changed it without a click or keystroke.
+        let deadline = stop.addingTimeInterval(0.5)
+        guard Date() < deadline else { return }
+        let reading = PasteCheck.reading(of: field)
+        guard Date() < deadline, !PasteCheck.userActed(since: stop) else { return }
+        stoppedIn = (field, reading)
+    }
+    #endif
     private let lock = NSLock()
     private var captured: AnyObject?
     private var capturedText: SurroundingText?
@@ -271,6 +290,8 @@ public enum DraftShown: Equatable, Sendable {
 
 public enum InsertionOutcome: Equatable, Sendable {
     case inserted
+    /// The host accepted a write but never showed it. Never send it again.
+    case unconfirmed
     case frontmostChanged
     case fellBackToClipboard
     /// Secure input active — text stays in History only, never on the clipboard.

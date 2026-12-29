@@ -26,7 +26,7 @@ final class PillHUDController {
     }
     private var pendingAnnouncements: [String] = []
     private var lastState: PillState?
-    private var dismissDraftNotice: Task<Void, Never>?
+    private var notices: [(text: String, duration: Duration)] = []
     private let panel: NSPanel
     private var stateObservation: AnyCancellable?
     private var mouseMonitor: Any?
@@ -76,13 +76,34 @@ final class PillHUDController {
         reposition()
     }
 
-    func showDraftNotice(_ message: String) {
-        dismissDraftNotice?.cancel()
-        model.draftNotice = message
-        announce(message)
-        dismissDraftNotice = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { self?.model.draftNotice = nil }
+    func preview(_ id: UUID, _ event: DictationCoordinator.Preview) {
+        switch event {
+        case .draft(let text):
+            model.previews.append((id, String(text.prefix(160))))
+        case .final(let text):
+            model.previews.removeAll { $0.id == id }
+            showDraftNotice("✓ Final: " + text.prefix(160), final: true)
+        case .saved(let text):
+            model.previews.removeAll { $0.id == id }
+            showDraftNotice("In History: " + text.prefix(160), final: true)
+        case .clear:
+            model.previews.removeAll { $0.id == id }
+        }
+    }
+
+    func showDraftNotice(_ message: String, final: Bool = false) {
+        // Don't speak dictated text into the next recording. Don't replace
+        // one confirmation with another when writers finish together.
+        announce(final ? "Dictation finished" : message)
+        notices.append((message, final ? .milliseconds(1400) : .seconds(4)))
+        guard notices.count == 1 else { return }
+        Task { @MainActor [weak self] in
+            while let next = self?.notices.first {
+                self?.model.draftNotice = next.text
+                try? await Task.sleep(for: next.duration)
+                self?.notices.removeFirst()
+                self?.model.draftNotice = nil
+            }
         }
     }
 
@@ -306,8 +327,14 @@ private struct PillRootView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(.black.opacity(0.88), in: Capsule())
-            } else if let notice = model.draftNotice {
-                Text(notice)
+            } else if model.draftNotice != nil || !model.previews.isEmpty {
+                HStack(spacing: 10) {
+                    if let notice = model.draftNotice { Text(verbatim: notice) }
+                    ForEach(model.previews.suffix(2), id: \.id) { preview in
+                        Text(verbatim: preview.text).underline(true, color: VQ.Colors.accent)
+                    }
+                }
+                    .privacySensitive()
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white)
                     .lineLimit(1)

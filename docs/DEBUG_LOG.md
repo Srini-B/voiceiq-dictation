@@ -226,6 +226,27 @@ folder by default. The real app then uploads those meetings at its next
 launch. The data folder is never derived from the bundle ID: on iOS the app,
 its keyboard and its Live Activity share an App Group under different IDs.
 
+### Controlled draft and final text on Mac
+
+For a signed installation in **both** modes above, set `DebugScriptedDictation`
+to true before launch. Put synthetic turns in `dictations.json` in the test
+data folder. Example for a slow first writer and an unchanged second answer:
+
+```json
+[
+  {"heard":"um first one", "written":"First one.", "milliseconds":4000},
+  {"heard":"Same.", "written":"Same.", "milliseconds":200}
+]
+```
+
+`ScriptedDictation` substitutes only the transcription service. Use a test
+audio file or the normal recording controls in an isolated test field. Each
+completed recording consumes one turn, offers `heard` and returns `written`
+after the delay. Empty `written` simulates no speech. Missing, exhausted or
+invalid input fails without a provider request. Retries don't consume turns.
+Check the actual field and the pill, then restore defaults as above. Never
+send keystrokes when you can't verify the intended test field has focus.
+
 ### What the sync switch does not cover
 
 It defers sync; it does not isolate the run. Changes made while it is set stay

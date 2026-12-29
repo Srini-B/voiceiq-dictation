@@ -43,9 +43,18 @@ import VoiceIQSpeech
     public var onNotesReady: (() -> Void)?
     /// A call was noticed while idle. The caller decides whether to record; nothing starts on its own.
     public var onCallDetected: ((CallSource) -> Void)?
-    /// The noticed call went away before anyone accepted it.
+    /// Withdraw any visible or queued offer, including when detection is disabled.
     public var onCallEnded: (() -> Void)?
-    public var autoDetect: Bool = false { didSet { autoDetect ? detector.start() : detector.stop() } }
+    public var autoDetect: Bool = false {
+        didSet {
+            if autoDetect { detector.start(); return }
+            detector.stop()
+            detectedSource = nil
+            if case .callDetected = phase { phase = .idle }
+            // A manual start can leave an offer queued behind dictation.
+            if oldValue { onCallEnded?() }
+        }
+    }
 
     public let store: MeetingStore
     /// Both providers; the one Settings picks transcribes and writes each step.
@@ -90,8 +99,17 @@ import VoiceIQSpeech
 
     @Published public private(set) var micMute: RecordingMic = .live
 
-    public var excludingDictation = false {
-        didSet { mic?.excludeDictation(excludingDictation) }
+    private var dictationInput: DictationInputBoundary?
+    private var dictationDrain: AnyCancellable?
+
+    /// Share the tap's Stop boundary. Only buffers without a host time
+    /// need to stay silent through the end of the drain.
+    public func followDictation(_ coordinator: DictationCoordinator) {
+        dictationInput = coordinator.inputBoundary
+        dictationInput?.attachMeeting(mic)
+        dictationDrain = coordinator.$capturesInFlight.filter { $0 == 0 }.sink { [weak self] _ in
+            self?.mic?.finishDictationDrain()
+        }
     }
 
     public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
@@ -372,7 +390,7 @@ import VoiceIQSpeech
                 guard let self, currentMeta?.id == id else { return }
                 micMute = snapshot
             }
-            mic.excludeDictation(excludingDictation)
+            dictationInput?.attachMeeting(mic)
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure, clock: mic.clock)
             #else
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"))

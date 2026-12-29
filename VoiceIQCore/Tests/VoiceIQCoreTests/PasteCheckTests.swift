@@ -12,6 +12,16 @@ final class PasteCheckTests: XCTestCase {
         XCTAssertEqual(PasteCheck.verdict(before: before, after: reading("Hi there", caret: 8), text: "there"), .landed)
     }
 
+    func testRichTextTypographyStillRequiresANewInsertion() {
+        let before = reading("Hello.", caret: 6)
+        XCTAssertEqual(PasteCheck.verdict(before: before, after: reading("Hello.\u{00a0}World.", caret: 13), text: " World."), .landed)
+        XCTAssertEqual(PasteCheck.verdict(before: before, after: reading("Hello.Don’t go.", caret: 15), text: "Don't go."), .landed)
+        XCTAssertEqual(PasteCheck.verdict(before: before, after: reading("“Don’t\u{00a0}go.” Hello.", caret: 0), text: "\"Don't go.\""), .landed)
+        XCTAssertEqual(PasteCheck.verdict(before: reading("Don't go.", caret: 0, selected: 9),
+                                           after: reading("Don’t go.", caret: 9), text: "Don't go."), .unknown)
+        XCTAssertEqual(PasteCheck.verdict(before: before, after: reading("Hello.\u{00a0}Word!", caret: 12), text: " World."), .unknown)
+    }
+
     func testReplacingASelectionHasLanded() {
         // "old" was selected and the paste replaced it: the field grew by 2, not 5.
         let before = reading("say old now", caret: 4, selected: 3)

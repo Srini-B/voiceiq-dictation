@@ -226,7 +226,7 @@ struct HistoryDetail: View {
         // recorded, it went in but then left the keyboard's sight (Send, or
         // another field); Copy above has the written text.
         if let kept = record.keptDraft {
-            rows.append(DetailRow(label: kept.heard == nil ? "Went in as heard" : "Kept as heard",
+            rows.append(DetailRow(label: kept.heard == nil ? "Delivery unconfirmed" : "Kept as heard",
                                   value: kept.reason, wraps: true))
         }
         if let pipeline = record.pipelineSeconds {

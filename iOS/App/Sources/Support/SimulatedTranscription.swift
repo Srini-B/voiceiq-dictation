@@ -27,8 +27,8 @@ struct SimulatedTranscription: TranscriptionServicing {
 
     func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                     live: LiveDictation?,
-                    onHeard: (@Sendable (String) -> Void)?) async throws -> TranscriptionResult {
-        onHeard?(heard)
+                    onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+        await onHeard?(heard)
         try await Task.sleep(for: writing)
         return TranscriptionResult(rawTranscript: heard, cleanedTranscript: written, modelID: "simulated")
     }
