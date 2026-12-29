@@ -379,6 +379,28 @@ the calendar setting changes (`NextMeetingModel`); the menu reads the calendar e
 (`CalendarMeetings.next(after:)`). With the calendar off or access denied,
 nothing shows.
 
+**Meeting start alerts (Mac only).** Connect the calendar, then
+turn on **Notify me when meetings start** and allow notifications.
+This is separate from **Offer to record calls**. Opening or dismissing the
+notification never records. **Join & Record** uses the same recording and link
+as the card. An invited meeting without a supported link offers **Record** alone.
+
+For temporary Mac banners, VoiceiQ shows one floating panel after eight seconds
+while the notification remains in Notification Center. It shows the service
+and start time, never the event title, and cannot take keyboard focus. Dismiss
+removes the notification too. A matching detected call retires the offer without
+a second pill. Detection knows the service, not the meeting ID. Persistent system
+alerts use the system controls alone. The panel requires VoiceiQ to be running.
+
+`MeetingNotifications` schedules up to 48 meetings over the next week. Only
+an opaque occurrence hash and generic text go to Notification Center. The app
+refreshes on calendar, setting and recording changes, on activation and once a
+minute while running. While suspended or closed it cannot refresh queued alerts,
+so an old notification may appear. Every action rechecks access, the event,
+start time, link and end time. A cancelled, moved, expired or replaced link
+cannot open or start a recording. Recording actions leave active dictation and
+meeting recordings alone. The event end withdraws the offer, never the recording.
+
 WebKit's XPC services (`com.apple.WebKit.*`, such as "Safari Graphics and
 Media") are skipped. macOS lists them as running apps, and Safari's GPU
 process captures the mic itself, so it used to win before Safari and the

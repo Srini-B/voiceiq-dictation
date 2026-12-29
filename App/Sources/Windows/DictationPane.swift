@@ -220,6 +220,7 @@ struct DictationPane: View {
                         .onChange(of: calendar) { _, enabled in
                             Task { calendar = await CalendarMeetings.connect(enabled) }
                         }
+                    if calendar { MeetingNotificationToggle() }
                     Toggle("Save each meeting as Markdown", isOn: Binding(
                         get: { markdownFolder != nil },
                         set: { on in
