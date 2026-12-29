@@ -23,8 +23,7 @@ extracted process classifier. Disabling the fast path failed the deadline
 test. Cases included late arrival, silent playback with no mic, a 45 s device
 gap, pause reset, Keep, sleep, relaunch, an unreadable list, and sound or
 live audio returning at zero. A long, entirely silent disconnection still
-looks like a hang-up. No real Core Audio, signed Mac run or Apple builds yet.
-Local only during the 0.30.0 hold. Revert the change to restore the old watcher.
+looks like a hang-up. Revert the change to restore the old watcher.
 
 ## Leave with the app still running
 
@@ -43,8 +42,6 @@ at 5–9.9 s. Without a click, every stop time matched the old deadline.
 Seven isolated regression tests plus three scratch simulations passed.
 Making I/O loss stop automatically at 15 s failed the deadline test. Live
 playback across multiple helpers, mute and helper replacement never asked.
-Still pending: recheck the recording binding after the calendar merge, and
-capture the question and countdown in the signed Mac build for the PR.
 
 In isolated Swift simulations for Zoom, Teams and Chrome/Meet, output-only
 mute lasted 120 s without stopping. With the app still running, no matching
@@ -69,3 +66,24 @@ and the page tree is not always readable. A text match alone is unsafe.
 can report participant departures. These require integrations VoiceiQ does
 not have. A conference ending differs from one participant leaving, and a
 participant departure alone does not establish intent to stay disconnected.
+
+## 2026-12-29: Signed Mac check after #494 and #492
+
+On [the rebased build](https://github.com/Srini-B/voiceiq-dictation/commit/2aa16f3d27d774b10226bf9bde64481f73dd1316),
+the calendar duplicate-offer check still requires a pending call. The new
+binding refreshes the recording separately. All seven CallEndWatchTests
+passed on the Mac mini. The release build passed notarization and Gatekeeper.
+
+In isolated test mode a synthetic Chrome call kept the browser open. The
+first question appeared at 7.1 s and cleared within 2.1 s of reconnecting.
+Ignoring the next question left recording active. With prior quiet the 30 s
+countdown appeared at 25.5 s, then cleared on reconnect. Keep suppressed it
+through 53.6 s after audio stopped. After reconnecting and stopping audio
+again, Stop now finished the same 167.14 s recording. The runner restored
+the installed app and settings. No Safari or live vendor calls were tested.
+
+![Live recording](../docs/images/pill-meeting-live.png)
+
+![Optional stop question](../docs/images/pill-meeting-question.png)
+
+![Automatic countdown](../docs/images/pill-meeting-countdown.png)
