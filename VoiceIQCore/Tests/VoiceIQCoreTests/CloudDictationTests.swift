@@ -50,6 +50,10 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("I ran for an hour and a half.", "I ran for 1.5 hours.", ["I ran for 1 hour.", "I ran for 1.5 minutes."]),
+            ("Add a cup and a half of flour.", "Add 1.5 cups of flour.", ["Add 0.5 cups of flour."]),
+            ("Set a one hundred second timer.", "Set a 100 second timer.", ["Set a 102nd timer.", "Set a 100 minute timer."]),
+            ("Add a cup and a half teaspoon.", "Add a cup and a half teaspoon.", ["Add 1.5 cups."]),
             ("Use half a cup.", "Use 1/2 cup.", ["Use 2/1 cup.", "Use 1/4 cup.", "Use 1/2 gallon."]),
             ("Use 1/2 cup.", "Use 0.5 cup.", ["Use January 2 cup.", "Use 1/2/3 cup."]),
             ("Use three quarters of a gallon.", "Use 3/4 gallon.", ["Use 4/3 gallon."]),

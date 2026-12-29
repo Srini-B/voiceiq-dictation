@@ -233,6 +233,14 @@ enum DictationBoundaries {
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|(?:british|u\.? ?k\.?) (?=pounds?\b)|(?:american|u\.? ?s\.?) (?=dollars?\b))/#, with: "")
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
+                // Keep a second measure separate in “a cup and a half teaspoon”.
+                .replacing(#/\b(an?|one|two|three|four|five|six|seven|eight|nine|ten|\d+) ([a-z]+) and (a half|a quarter|three quarters)(?=$|[.,;!?\n]| of (?!an? |one ))/#) { match in
+                    let unit = String(match.2)
+                    let singular = unit.hasSuffix("s") ? String(unit.dropLast()) : unit
+                    guard measureUnits.contains(singular) || metric[singular] != nil else { return String(match.0) }
+                    let whole = match.1 == "a" || match.1 == "an" ? "one" : String(match.1)
+                    return "\(whole) and \(match.3) \(unit)"
+                }
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
                 .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)\b(?! (?:past|to)\b)(?: of\b)?(?: an?\b)?/#) { match in
@@ -933,6 +941,8 @@ enum DictationBoundaries {
         func durationSecond(_ tokens: [String], at i: Int) -> Bool {
             guard i > 0, tokens[i] == "second" else { return false }
             if cardinal(tokens[i - 1]) { return true }
+            if i > 1, places[tokens[i - 1]] != nil, cardinal(tokens[i - 2]),
+               i + 1 < tokens.count, durationNouns.contains(tokens[i + 1]) { return true }
             guard let value = ValidationGate.openingNumber([tokens[i - 1]])?.value else { return false }
             return !(20...90).contains(value) || value % 10 != 0 || (i > 1 && ["a", "an"].contains(tokens[i - 2]))
                 || (i + 1 < tokens.count && durationNouns.contains(tokens[i + 1]))
