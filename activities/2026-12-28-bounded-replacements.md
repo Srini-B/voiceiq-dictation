@@ -1,0 +1,7 @@
+# 28 December 2026: bounded writer corrections
+
+The second 0.30.0 review found changes of scale without a currency and false rejections of short corrections. On main at 81972896 the injected-writer table failed on 44 candidates (32 unsafe accepts and 12 valid rejects). Seven existing continuous-speech methods passed. The “no wait” hour case passed in that run; “never mind” failed and three other cues admitted invented times.
+
+Compare signed numbers in order even without units. Require the complete replacement before verb normalization, without widening the fallback’s permission to infer a correction. The fixtures use synthetic text only. They do not measure speech recognition. The PR records the Mac checks and review. No provider, settings or storage change is required; revert the patch to restore the prior comparison.
+
+On 29 December the owner kept continuous repairs in scope and held 0.30.0. Closed #488 without merging, preserving the parity replay. Restarted from #486’s af08b7c5 on main at 7f8fa8e5. Instead of checking only the latest review examples, the injected-writer table now also varies units, fractions, phone groups, ranges, dates, clocks, recipients and all five correction markers. The Mac mini reproduced 41 unsafe accepts and eight false rejects on the preserved code. Examples included losing the slash, changing a surname and changing minutes to hours. No recording or provider request was used.

@@ -196,12 +196,16 @@ public enum ValidationGate {
     public static func restoringListNumber(_ text: String, before: String, transcript: String) -> String {
         let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
         guard let item = line.firstMatch(of: #/^\s*(\d{1,3})([.)]) \S/#), let number = Int(item.1),
-              let first = text.first, !first.isNumber,
-              let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;]/#),
+              let first = text.first,
+              let said = transcript.firstMatch(of: #/^\s*([\p{L}\d]+)\s*[,.:;](?!\d)/#),
               (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
-        // The writer kept the number as a word ("Three, rent a car."): it becomes the marker.
+        // A digit followed by a pause ("3, rent") can also be a marker.
+        // Don't take a leading amount or a clock time for an item number.
         var rest = Substring(text)
-        if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
+        if first.isNumber {
+            guard let kept = text.firstMatch(of: #/^(\d+)[,:;]\s+/#), Int(kept.1) == number + 1 else { return text }
+            rest = text[kept.range.upperBound...]
+        } else if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
             rest = text[kept.range.upperBound...]
         }
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()
@@ -1040,7 +1044,8 @@ public enum ValidationGate {
     /// the number ("nine one one", "twenty first", "15 hundred thousand",
     /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
     /// ordinal that can't join it ends it ("one second").
-    static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
+    static func openingNumber(_ words: [String], extendedScales: Bool = false) -> (value: Int, count: Int)? {
+        let scales = extendedScales ? Self.dictationScales : Self.scales
         let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {
@@ -1097,6 +1102,7 @@ public enum ValidationGate {
     }
 
     private static let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
+    private static let dictationScales = scales.merging(["lakh": 100_000, "crore": 10_000_000, "trillion": 1_000_000_000_000]) { first, _ in first }
 
     private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "billion", "point"])
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
@@ -1113,6 +1119,10 @@ public enum ValidationGate {
                                       "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
                                       "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60,
                                       "seventieth": 70, "eightieth": 80, "ninetieth": 90]
+
+    static func ordinalValue(_ word: String) -> Int? {
+        ordinals.contains(word) ? numberWords[word] : dayOrdinals[word]
+    }
 
     /// Whether the transcript is English, or too short to tell.
     private static func inEnglish(_ transcript: String) -> Bool {

@@ -46,6 +46,289 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechBoundedReplacements() async throws {
+        // Provider text, equivalent writer output, then independent mutations.
+        // These exercise the service, including its actual fallback, not a parser.
+        var cases: [(String, String, [String])] = [
+            ("Increase by 1/20%.", "Increase by 1/20%.", ["Increase by 20/1%.", "Increase by January 20%."]),
+            ("Use 1/20 on January 20.", "Use 1/20 on January 20.", ["Use 20/1 on January 20."]),
+            ("Meet on 4/5.", "Meet on 4/5.", ["Meet on 5/4.", "Meet on April 5."]),
+            ("Meet on Tuesday.", "Meet on Tuesday.", ["Meet on Wednesday."]),
+            ("Call Priya Kumar.", "Call Priya Kumar.", ["Call Priya Shah.", "Call Priya."]),
+            ("Send it to Priya.", "Send it to Priya.", ["Send it to Maya."]),
+            ("Call 1 800 555 1234.", "Call 1 (800) 555-1234.", ["Call 1 (800) 555-1235."]),
+            ("Dial five five five one two three four.", "Dial 555-1234.", ["Dial 555-1235."]),
+            ("We have twenty ten dollar bills.", "We have 20 ten-dollar bills.", ["We have 2010 dollar bills."]),
+            ("Take a half second pause.", "Take a 0.5-second pause.", ["Take a 0.5 2nd pause."]),
+            ("Use 2 milligrams - 5 milligrams.", "Use 2mg–5mg.", ["Use 2mg–5g."]),
+            ("Use five to ten milligrams.", "Use 5mg–10mg.", ["Use 5mg–10g."]),
+            ("Call Priya, scratch that, call at five thirty.", "Call Priya, scratch that, call at 5:30.", ["Call at 5:30."]),
+            ("Delete the file, scratch that, archive the file.", "Delete the file, scratch that, archive the file.", ["Archived the file."]),
+            ("Call Priya, never mind, call Arun.", "Call Priya, never mind, call Arun.", ["Call Priya, never mind, call Maya."]),
+            ("Pay fifty dollars.", "Pay $50.", ["Pay $15.", "Pay €50."]),
+            ("Pay ₹1,50,000.", "Pay ₹150,000.", ["Pay ₹1,90,000."]),
+            ("The discount is 12.5%.", "The discount is 12.5%.", ["The discount is 99.5%."]),
+            ("Spend $1.5 million.", "Spend $1.5 million.", ["Spend $1.5 billion."]),
+            ("The budget is two million.", "The budget is 2 million.", ["The budget is 2 billion."]),
+            ("We raised 1.5 million.", "We raised 1.5 million.", ["We raised 1.5 billion."]),
+            ("No, thanks.", "No. Thanks.", ["Thanks."]),
+            ("No, I think we should wait.", "No. I think we should wait.", ["I think we should wait."]),
+            ("Send it to Priya. No, scratch that, send it to Arun.", "Send it to Arun.", ["Send it to Priya."]),
+            ("Send it to Priya. Actually, never mind, send it to Arun.", "Send it to Arun.", ["Send it to Priya."]),
+            ("Meet on Tuesday. Not Tuesday, Wednesday.", "Meet on Wednesday.", ["Meet on Tuesday."]),
+            ("Wait, send it to Arun.", "Wait, send it to Arun.", ["Send it to Arun.", "Send it to Maya."]),
+            ("Send it today, never mind, send it tomorrow.", "Send it tomorrow.", ["Send it today."]),
+            ("Send it to Priya, I mean, Arun should review it.", "Send it to Priya, I mean, Arun should review it.", ["Arun should review it.", "Priya should review it."]),
+            ("Meet at 9 no wait 10.", "Meet at 10.", ["Meet at 9."]),
+            ("Meet on May first.", "Meet on May 1st.", ["Meet on May 2nd."]),
+            ("Take the second exit.", "Take the 2nd exit.", ["Take the exit."]),
+            ("The first thousand users.", "The 1st thousand users.", ["The 2nd thousand users."]),
+            ("Ship in twenty twenty six.", "Ship in 2026.", ["Ship in 2025."]),
+            ("Before twenty thirty.", "Before 2030.", ["Before 2031."]),
+            ("After nineteen ninety nine.", "After 1999.", ["After 1990."]),
+            ("Valid until twenty twenty eight.", "Valid until 2028.", ["Valid until 2027."]),
+            ("Pay two hundred dollars fifty to three hundred dollars.", "Pay $200.50 to $300.", ["Pay $200 to $300."]),
+            ("I paid 10, and half was refunded.", "I paid 10. Half was refunded.", ["I paid 10.5 was refunded."]),
+            ("Call Priya, scratch that, call, uh, after lunch.", "Call Priya, scratch that, call after lunch.", ["Call after lunch."]),
+            ("Call Priya, scratch that, actually call after lunch.", "Call Priya, scratch that, actually call after lunch.", ["Call after lunch."]),
+            ("Ask Priya, I mean, please ask her manager.", "Ask Priya, I mean, please ask her manager.", ["Please ask her manager."]),
+            ("Delete the file, scratch that, archive it by noon.", "Delete the file, scratch that, archive it by 12 PM.", ["Archive it by noon."]),
+            ("Call Priya, scratch that, call after lunch. Pay fifty dollars.", "Call Priya, scratch that, call after lunch. Pay $50.", ["Call after lunch. Pay $50."]),
+            ("Call Priya, actually, pay one point five million dollars.", "Call Priya, actually, pay $1,500,000.", ["Call Priya, actually, pay $150."]),
+            ("Call Priya, actually, call at 5:30 p.m. Tomorrow we ship.", "Call Priya, actually, call at 5:30 PM. Tomorrow we ship.", ["Call at 5:30 PM. Tomorrow we ship."]),
+            ("Pay around five to ten dollars.", "Pay around $5–$10.", ["Pay around $9:55."]),
+            ("Wait around five to ten minutes.", "Wait around 5–10 minutes.", ["Wait around 9:55 minutes."]),
+            ("Watch the second video.", "Watch the 2nd video.", ["Watch the video."]),
+            ("Start the second timer.", "Start the 2nd timer.", ["Start the timer."]),
+            ("Take a second break.", "Take a 2nd break.", ["Take a break."]),
+            ("I am free at nineteen thirty.", "I am free at 19:30.", ["I am free at 19:31."]),
+            ("I am free at 10:00.", "I am free at 10.", ["I am free at 11."]),
+            ("Meet at nineteen thirty and finish by midnight.", "Meet at 19:30 and finish by midnight.", ["Meet at 19:30 and finish by noon."]),
+            ("Meet at 17:00 and confirm before 5 PM.", "Meet at 5 PM and confirm before 5 PM.", ["Meet at 5 AM and confirm before 5 PM."]),
+            ("Walk a km.", "Walk 1 km.", ["Walk 1 m."]),
+            ("Meet at 09:00 and leave at nine thirty.", "Meet at 9:00 and leave at 9:30.", ["Meet at 9 and leave at 9:30."]),
+            ("Meet at 9:00 and leave at 17:00.", "Meet at 9 and leave at 5 PM.", ["Meet at 9 and leave at 5 AM."]),
+            ("Ship v one point five.", "Ship v1.5.", ["Ship v1.6."]),
+            ("Use model X two point five.", "Use model X 2.5.", ["Use model Y 2.5."]),
+            ("Meet between 09:00 and 17:00.", "Meet between 9 AM and 5 PM.", ["Meet between 9 AM and 5 AM."]),
+            ("Call Priya. 00:00 works.", "Call Priya. Midnight works.", ["Call Maya. Midnight works."]),
+            ("From one crore to one crore twenty lakh rupees.", "From ₹10,000,000 to ₹12,000,000.", ["From ₹10,000,000 to ₹10,000,000."]),
+            ("From two trillion to two trillion five billion dollars.", "From $2,000,000,000,000 to $2,005,000,000,000.", ["From $2,000,000,000,000 to $2,000,000,000,000."]),
+            ("Meet at a quarter to midnight.", "Meet at 11:45 PM.", ["Meet at 11:45 AM."]),
+            ("Meet on the third.", "Meet on the 3rd.", ["Meet on the 4th."]),
+            ("Reduce by 1/20.", "Reduce by 1/20.", ["Reduce by 20/1.", "Reduce by January 20."]),
+            ("Reduce by 1/20 kg.", "Reduce by 1/20 kg.", ["Reduce by 20/1 kg."]),
+            ("Meet on December the 28th.", "Meet on 12/28.", ["Meet on November the 28th."]),
+            ("Meet on the 28th of December.", "Meet on 28/12.", ["Meet on the 28th of November."]),
+            ("Meet on 28 December.", "Meet on December 28.", ["Meet on 28 November."]),
+            ("Reach 500-1000 in revenue.", "Reach 500 to 1000 in revenue.", ["Reach 5,001,000 in revenue."]),
+            ("Text 100 five today.", "Text 100 5 today.", ["Text 1,005 today."]),
+            ("Meet on December twenty eighth, twenty twenty six.", "Meet on December 28, 2026.", ["Meet on December 28, 2025."]),
+            ("Wait one second.", "Wait 1 sec.", ["Wait 2 sec.", "Wait 1 2nd."]),
+            ("Wait one second, then call me.", "Wait 1 sec, then call me.", ["Wait 2 sec, then call me."]),
+            ("Meet on May twenty first.", "Meet on May 21st.", ["Meet on May 22nd.", "Meet on May 1st."]),
+            ("Meet on May twenty first.", "Meet on May 21.", ["Meet on May 22."]),
+            ("Meet on May third.", "Meet on May 3.", ["Meet on May 4."]),
+            ("Meet at 09:00 and leave at 17:00.", "Meet at 9:00 and leave at 17:00.", ["Meet at 9 and leave at 17:00."]),
+            ("Meet at nine thirty and leave at 5 PM.", "Meet at 9:30 and leave at 17:00.", ["Meet at 9:30 and leave at 05:00."]),
+            ("Option B: two dollars and fifty cents.", "Option B: $2.50.", ["Option B: $25."]),
+            ("Option B: $2.50.", "Option B: $2.50.", ["Option B: 2. 50 cents."]),
+            ("Thanks. 17:00 works.", "Thanks. 5 PM works.", ["Thanks. 5 AM works."]),
+            ("From 09:00–17:00.", "From 9 AM–5 PM.", ["From 9 AM–5 AM."]),
+            ("Between two lakh fifty thousand and three lakh rupees.", "Between ₹250,000 and ₹300,000.", ["Between ₹250,000 and ₹30,000."]),
+            ("Meet at five-thirty PM.", "Meet at 17:30.", ["Meet at 05:30."]),
+            ("Meet at a quarter to noon.", "Meet at 11:45 AM.", ["Meet at 11:45 PM."]),
+            ("Reach 1000-2000 in revenue.", "Reach 1000 to 2000 in revenue.", ["Reach 10,002,000 in revenue."]),
+            ("Meet on December twenty eighth.", "Meet on 12/28.", ["Meet on 11/28.", "Meet on 12/27.", "Meet on November 28."]),
+            ("Meet on 28/12.", "Meet on December 28th.", ["Meet on December 27th."]),
+            ("We need a dozen eggs.", "We need 12 eggs.", ["We need 1 egg.", "We need 13 eggs."]),
+            ("Order two dozen rolls.", "Order 24 rolls.", ["Order 2 rolls.", "Order 12 rolls."]),
+            ("Order half a dozen rolls.", "Order 6 rolls.", ["Order 12 rolls."]),
+            ("Wait a minute.", "Wait 1 minute.", ["Wait 2 minutes."]),
+            ("Take a tablet daily.", "Take 1 tablet daily.", ["Take 2 tablets daily."]),
+            ("Book June 12th.", "Book June twelfth.", ["Book June thirteenth."]),
+            ("Wait one second.", "Wait 1 second.", ["Wait 2 seconds."]),
+            ("Use one and a half.", "Use 1.5.", ["Use 1.", "Use 1.05."]),
+            ("Use one and a half cups.", "Use 1.5 cups.", ["Use 1 cup.", "Use 15 cups."]),
+            ("Wait two and a half hours.", "Wait 2.5 hours.", ["Wait 2 hours."]),
+            ("Walk half a mile.", "Walk 0.5 miles.", ["Walk 5 miles."]),
+            ("Dial nine one one.", "Dial 911.", ["Dial 991.", "Dial 91."]),
+            ("Dial nine one one.", "Dial 9-1-1.", ["Dial 9-1-2."]),
+            ("Call 555 1234.", "Call 555-1234.", ["Call 555-1235."]),
+            ("Call 555 1234.", "Call 555–1234.", ["Call 555–1432."]),
+            ("Call 555 123 4567.", "Call (555) 123-4567.", ["Call (555) 123-4568."]),
+            ("Dial 1 800 555 1234.", "Dial +1-800-555-1234.", ["Dial 1 (800) 555-1235."]),
+            ("Call me at five five five one two three four.", "Call me at 555-1234.", ["Call me at 555-1235."]),
+            ("My number is 555 123 4567.", "My number is (555) 123-4567.", ["My number is 555-123-4657."]),
+            ("We need vitamin B twelve.", "We need vitamin B12.", ["We need vitamin B2.", "We need vitamin D12."]),
+            ("Ship in Q three.", "Ship in Q3.", ["Ship in Q4.", "Ship in 3."]),
+            ("Ship in Q3.", "Ship in Q three.", ["Ship in Q4.", "Ship in Q."]),
+            ("Use five milligrams.", "Use 5mg.", ["Use 50mg.", "Use 5g.", "Use 5."]),
+            ("Use 2.5ml.", "Use 2.5 milliliters.", ["Use 2.5L.", "Use 25 ml."]),
+            ("Use a liter.", "Use 1 L.", ["Use 1 ml."]),
+            ("Increase by five to ten percent.", "Increase by 5–10%.", ["Increase by 9:55%."]),
+            ("Use around two to five milligrams.", "Use around 2mg–5mg.", ["Use around 4:58 mg.", "Use around 2g–5mg."]),
+            ("Use five to ten milligrams.", "Use 5 mg to 10 mg.", ["Use 5 mg to 11 mg."]),
+            ("Delete the second recording.", "Delete the 2nd recording.", ["Delete the recording.", "Delete the 3rd recording."]),
+            ("Call Priya, scratch that, uh, call after lunch.", "Call Priya, scratch that, call after lunch.", ["Call after lunch."]),
+            ("Call Priya, actually, pay fifty dollars.", "Call Priya, actually, pay $50.00.", ["Call Priya, actually, pay $50.05."]),
+            ("Call Priya, actually, pay one and a half dollars.", "Call Priya, actually, pay $1.50.", ["Call Priya, actually, pay $1.05."]),
+            ("Call Priya, actually, pay 1.5 million dollars.", "Call Priya, actually, pay $1,500,000.", ["Call Priya, actually, pay $1,500."]),
+            ("Call Priya, actually, call at 5 p.m. Send it.", "Call Priya, actually, call at 5 PM. Send it.", ["Call Priya, actually, call at 5 AM. Send it."]),
+            ("Text one five-dollar coupon.", "Text 1 five-dollar coupon.", ["Text a $15 coupon."]),
+            ("Count twenty ten dollar bills.", "Count 20 ten-dollar bills.", ["Count 2010 dollar bills."]),
+            ("Ship by twenty twenty six.", "Ship by 2026.", ["Ship by 2025."]),
+            ("From twenty twenty four to twenty twenty six.", "From 2024 to 2026.", ["From 2026 to 2024."]),
+            ("Nineteen thirty works.", "19:30 works.", ["19:35 works."]),
+            ("Set a twenty second timer.", "Set a 20-second timer.", ["Set a 22nd timer.", "Set a 2nd timer."]),
+            ("Meet on May twenty second.", "Meet on May 22nd.", ["Meet on May 2nd."]),
+            ("Delete the file, actually, archive it at nine.", "Delete the file, actually, archive it at 9.",
+             ["Delete the file, actually, archived it at 9.", "Delete the file, actually, archive it at 7.", "Archive it at 9."]),
+            ("Call Priya, actually, call ASAP please.", "Call Priya, actually, call ASAP, please.", ["Call ASAP, please."]),
+            ("Call Priya, actually, call at five thirty.", "Call Priya, actually, call at 5:30.", ["Call at 5:30."]),
+            ("Call Priya, actually, pay fifty dollars.", "Call Priya, actually, pay $50.", ["Pay $50."]),
+            ("Call Priya, scratch that, uh, call after lunch.", "Call Priya, scratch that, uh, call after lunch.", ["Call after lunch."]),
+            ("Notify Priya, I mean, tell her manager.", "Notify Priya, I mean, tell her manager.", ["Tell her manager."]),
+            ("Review the file, scratch that, please archive it today.", "Review the file, scratch that, please archive it today.", ["Please archive it today."]),
+            ("Use 5 to 10 cups.", "Use 5-10 cups.", ["Use 510 cups."]),
+            ("Meet at nineteen thirty.", "Meet at 19:30.", ["Meet at 19:13."]),
+            ("Meet at twenty fifteen.", "Meet at 20:15.", ["Meet at 20:50."]),
+            ("Meet at 17:00.", "Meet at 5 PM.", ["Meet at 5 AM.", "Meet at 5."]),
+            ("Meet at 5:15 PM.", "Meet at 17:15.", ["Meet at 05:15.", "Meet at 17:50."]),
+            ("Meet at midnight.", "Meet at 00:00.", ["Meet at noon."]),
+            ("Meet at five PM.", "Meet at 17:00.", ["Meet at 05:00."]),
+            ("Meet at five thirty PM.", "Meet at 17:30.", ["Meet at 05:30."]),
+            ("Meet at half past five PM.", "Meet at 17:30.", ["Meet at 05:30."]),
+            ("Meet at 05:00 AM.", "Meet at 5 AM.", ["Meet at 5 PM."]),
+            ("Meet at 17:00.", "Meet at 05:00 PM.", ["Meet at 05:00 AM."]),
+            ("Meet at 09:00.", "Meet at 9:00.", ["Meet at 9."]),
+            ("Use 2 milligrams - 5 milligrams.", "Use 2–5 mg.", ["Use 2–6 mg."]),
+            ("Use a kg.", "Use 1 kg.", ["Use 1 g."]),
+            ("Use an ml.", "Use 1 ml.", ["Use 1 L."]),
+            ("Dial nine one one in an emergency.", "Dial 911 in an emergency.", ["Dial 991 in an emergency."]),
+            ("Order part B012.", "Order part B012.", ["Order part B12.", "Order part B 12."]),
+            ("Call Priya, no wait, call Arun. Increase by five to ten.", "Call Arun. Increase by 5 to 10.", ["Call Arun. Increase by 9:55."]),
+            ("Call Priya, no wait, call Arun at a quarter to twelve PM.", "Call Arun at 11:45 AM.", ["Call Arun at 11:45 PM."]),
+            ("Call Priya, no wait, call Arun at a quarter to twelve AM.", "Call Arun at 11:45 PM.", ["Call Arun at 11:45 AM."]),
+            ("Call Priya, no wait, call Arun at a quarter to one PM.", "Call Arun at 12:45 PM.", ["Call Arun at 12:45 AM."]),
+            ("Call Priya, no wait, call Arun. Set the timer to 00:30.", "Call Arun. Set the timer to 00:30.", ["Call Arun. Set the timer to 12:30 AM."]),
+            ("Meet at 5 PM today and 5 PM tomorrow.", "Meet at 17:00 today and 5 PM tomorrow.", ["Meet at 05:00 today and 5 PM tomorrow."]),
+            ("Meet at 09:30 and again at 09:30.", "Meet at 9:30 and again at 9:30 AM.", ["Meet at 9:30 and again at 9:30 PM."]),
+            ("We counted two lakh fifty thousand votes.", "We counted 250,000 votes.", ["We counted 200,000 votes."]),
+            ("We need two trillion five billion.", "We need 2,005,000,000,000.", ["We need 2,050,000,000,000."]),
+            ("Pay one crore twenty lakh rupees.", "Pay ₹12,000,000.", ["Pay ₹10,000,000."]),
+            ("I am free at 09:30.", "I am free at 9:30.", ["I am free at 9:03."]),
+            ("Tell the PM to meet at nineteen thirty.", "Tell the PM to meet at 19:30.", ["Tell the PM to meet at 19:13."]),
+            ("Meet at 09:30 and leave at 5 PM.", "Meet at 9:30 and leave at 5 PM.", ["Meet at 9:30 and leave at 5 AM."]),
+            ("Meet at 00:00.", "Meet at midnight.", ["Meet at 0.", "Meet at zero."]),
+            ("Meet at 05:00.", "Meet at 5 AM.", ["Meet at 5.", "Meet at 5 PM."]),
+            ("Meet at 17:00.", "Meet at 17:00.", ["Meet at 17."]),
+            ("Set a 1.5-second timer.", "Set a 1.5 seconds timer.", ["Set a 1.5 2nd timer."]),
+            ("Use a half second pause.", "Use a 0.5-second pause.", ["Use a 0.5 2nd pause."]),
+            ("Spell it with an L.", "Spell it with an L.", ["Spell it with 1 liter."]),
+            ("Play a G.", "Play a G.", ["Play 1 gram."]),
+            ("Meet at half past five.", "Meet at 5:30.", ["Meet at 5.", "Meet at 5:13."]),
+            ("Meet at ten past five.", "Meet at 5:10.", ["Meet at 10:05."]),
+            ("Meet at a quarter to one.", "Meet at 12:45.", ["Meet at 1:15."]),
+            ("Count twenty ten-dollar bills.", "Count 20 ten-dollar bills.", ["Count 2010 dollar bills."]),
+            ("Meet at nine, no wait, ten.", "Meet at 9:00, no wait, 10:00.", ["Meet at 9:00, no wait, 11:00."]),
+            ("Pay two hundred dollars fifty.", "Pay $200.50.", ["Pay $200."]),
+            ("I paid 10, and half was refunded.", "I paid 10, and half was refunded.", ["I paid 10.5 was refunded."]),
+            ("Call Priya, scratch that, call after lunch.", "Call Priya, scratch that, call after lunch.", ["Call after lunch."]),
+            ("Email Priya, I mean, email her manager.", "Email Priya, I mean, email her manager.", ["Email her manager."]),
+            ("Call Priya, actually, call ASAP please.", "Call Priya, actually, call ASAP please.", ["Call ASAP please."]),
+            ("Delete the file, scratch that, archive it today.", "Delete the file, scratch that, archive it today.", ["Archive it today."]),
+            ("Meet at 09:30.", "Meet at 9:30.", ["Meet at 9:03."]),
+            ("In twenty twenty six.", "In 2026.", ["In 2025."]),
+            ("We need 2 trillion.", "We need 2,000,000,000,000.", ["We need 2.", "We need two billion."]),
+            ("Use 2.5 hundred.", "Use 250.", ["Use 2.5."]),
+            ("Count a lakh.", "Count 100,000.", ["Count a crore."]),
+            ("Call Priya, never mind, call Arun.", "Call Priya. Never mind. Call Arun.", ["Call Priya. Never mind. Call Jo."]),
+            ("Meet at 9, no wait, 10.", "Meet at 9, no wait, 10.", ["Meet at 9, no wait, 11."]),
+            ("Delete the file, scratch that, archive it.", "Delete the file, scratch that, archive it.", ["Archive it."]),
+            ("Call Priya, I mean, call O'Neil.", "Call O’Neil.", ["Call Neil."]),
+            ("Delete the file, actually, archive the file.", "Delete the file, actually, archive the file.",
+             ["Archive the file, actually, archive the file."]),
+            ("We need two million.", "We need 2,000,000.", ["We need 2 billion.", "We need two.", "We need millions."]),
+            ("We need 2 billion.", "We need two billion.", ["We need 2 million.", "We need 3 billion."]),
+            ("Count one point five million votes.", "Count 1,500,000 votes.", ["Count 1.5 billion votes.", "Count 150,000 votes."]),
+            ("The change is minus two thousand.", "The change is -2,000.", ["The change is 2,000."]),
+            ("Pay two million dollars.", "Pay $2,000,000.", ["Pay $2 billion.", "Pay two million."]),
+            ("Use fifteen percent.", "Use 15%.", ["Use 50%.", "Use 15."]),
+            ("Do not call Priya.", "Don't call Priya.", ["Call Priya.", "Called Priya."]),
+            ("Do not deploy until tests pass.", "Don't deploy until tests pass.", ["Deploy until tests pass.", "Do not deploy until tests fail."]),
+            ("Call Arun if tests pass.", "Call Arun if tests pass.", ["Call Arun.", "Call Arun if tests fail."]),
+            ("Meet at 10, no wait, 9.", "Meet at 9.", ["Meet at 10.", "Meet at 9 PM.", "Met at 9."]),
+            ("Meet at nine no wait ten.", "Meet at 10.", ["Meet at 9.", "Meet at 11."]),
+            ("Room 101, I mean, 2.", "Room 101, I mean, 2.", ["Room 2."]),
+        ]
+        for cue in ["no wait", "I mean", "scratch that", "never mind", "actually"] {
+            cases += [
+                ("Call Priya, \(cue), call O'Neil.", "Call O’Neil.", ["Call Neil."]),
+                ("Send it to Priya, \(cue), ask Arun.", "Ask Arun.", ["Ask Priya.", "Do not ask Arun."]),
+                ("Meet at nine, \(cue), ten.", "Meet at 9, \(cue), 10.", ["Meet at 9, \(cue), 11."]),
+            ]
+            for target in ["ASAP", "Collect", "Both", "First"] {
+                let phrase = "Call Priya, \(cue), call \(target)."
+                cases.append((phrase, phrase, ["Call \(target)."]))
+            }
+            cases += [
+                ("Meet at 9, \(cue), 10.", "Meet at 10.", ["Meet at 9.", "Meet at 11.", "Meet at 10 tomorrow."]),
+                ("Call Priya, \(cue), call Arun.", "Call Arun.", ["Call Priya.", "Called Arun.", "Call Maya.", "Call Arun. Pay Jo."]),
+                ("Send it to Priya, \(cue), email Arun.", "Email Arun.", ["Send it to Priya.", "Email Priya.", "Emailed Arun.", "Email Arun and Maya."]),
+                ("Delete the file \(cue) archive the file.", "Archive the file.", ["Delete the file.", "Archived the file.", "Archive the folder."]),
+                ("Do not call Priya, \(cue), call Arun.", "Do not call Priya, \(cue), call Arun.", ["Call Arun."]),
+                ("If tests pass, delete the file, \(cue), archive the file.", "If tests pass, delete the file, \(cue), archive the file.", ["Archive the file."]),
+            ]
+        }
+        for (unit, other) in [("", "%"), ("%", " kg"), (" kg", " g"), (" mg", " ml"), (" minutes", " hours"), (" cups", " miles")] {
+            for n in [1, 3] {
+                let fraction = "Reduce by \(n)/20\(unit)."
+                cases.append((fraction, fraction, ["Reduce by 20/\(n)\(unit).", "Reduce by \(n)/21\(unit).",
+                    "Reduce by \(n == 1 ? "January" : "March") 20\(unit).", "Reduce by \(n)/20\(other).", "Reduce by \(n) 20\(unit)."]))
+                let value = "Use \(n).5\(unit)."
+                cases.append((value, value, ["Use \(n).6\(unit).", "Use \(n).5\(other).", "Use -\(n).5\(unit)."]))
+                let range = "Use \(n)-20\(unit)."
+                cases.append((range, "Use \(n) to 20\(unit).", ["Use 20-\(n)\(unit).", "Use \(n)20\(unit).", "Use \(n)-20\(other)."]))
+            }
+        }
+        for month in ["December", "May", "March"] {
+            for date in ["\(month) the 28th", "the 28th of \(month)", "28th \(month)", "28 \(month)", "\(month) 28", "28th of \(month) 2026", "2026 \(month) 28", "twenty eighth of \(month)"] {
+                let raw = "Meet on \(date)."
+                cases.append((raw, raw, [raw.replacingOccurrences(of: month, with: "November"), raw.replacingOccurrences(of: "28", with: "27").replacingOccurrences(of: "eighth", with: "seventh")]))
+            }
+        }
+        for date in ["2026-12-28", "28/12/2026", "12/28/2026", "2026/12/28"] {
+            let raw = "Meet on \(date)."
+            cases.append((raw, raw, ["12", "28", "2026"].map { raw.replacingOccurrences(of: $0, with: "11") }))
+        }
+        for hour in [1, 5, 11] {
+            cases.append(("Meet at \(hour):25 PM.", "Meet at \(hour + 12):25.", ["Meet at \(hour):25 AM.", "Meet at \(hour + 12):26."]))
+        }
+        for verb in ["Call", "Text", "Contact", "Reach"] {
+            for groups in ["500-1000", "500–1000", "1000-2000"] {
+                let raw = "\(verb) \(groups) in revenue."
+                cases.append((raw, raw, ["\(verb) \(groups.filter(\.isNumber)) in revenue."]))
+            }
+            cases.append(("\(verb) 100 five today.", "\(verb) 100 5 today.", ["\(verb) 1,005 today."]))
+            cases.append(("\(verb) Priya tomorrow.", "\(verb) Priya tomorrow.", ["\(verb) Maya tomorrow.", "Do not \(verb.lowercased()) Priya tomorrow."]))
+        }
+        for prefix in ["Call", "Dial", "Text", "My number is"] {
+            cases.append(("\(prefix) 555 123 4567.", "\(prefix) 555-123-4567.", ["\(prefix) 555-123-4568.", "\(prefix) 555-123-456."]))
+        }
+        for (raw, valid, invalid) in cases {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            for candidate in [valid] + invalid {
+                let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                    { _, _, _ in (candidate, .sameLine) }
+                }
+                XCTAssertEqual(result.notice == nil, candidate == valid, "\(raw) → \(candidate)")
+                if candidate == valid { XCTAssertEqual(result.cleanedTranscript, valid, raw) }
+                else { XCTAssertNotEqual(result.cleanedTranscript, candidate, raw) }
+            }
+        }
+    }
+
     func testContinuousSpeechRejectsChangedMeaningWithoutField() async throws {
         for (raw, unsafe, expected) in [
             ("Pay fifty dollars.", "Pay $15.", "Pay fifty dollars."),
@@ -277,6 +560,22 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechChecksOnlyTheRestartSuffix() async throws {
         let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "2. Reserve the hotel.", after: ""))
+        for amount in ["$3, plus tax.", "-3, approximately."] {
+            let input = TranscriptionResult(rawTranscript: amount, cleanedTranscript: amount, modelID: "live")
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (amount, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, amount)
+        }
+        let item = TranscriptionResult(rawTranscript: "3, rent a car.", cleanedTranscript: "3, rent a car.", modelID: "live")
+        for answer in ["3. Rent a car.", "Rent a car."] {
+            let result = try await service.write(item, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "3. Rent a car.")
+        }
         field.set(nil, surroundingText: SurroundingText(before: "Thanks. Can you send me", after: ""))
         let raw = "Can you send me the invoice?"
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")

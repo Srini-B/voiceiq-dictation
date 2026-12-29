@@ -310,7 +310,11 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                     }
                     comparison = String(prefix) + comparison
                 }
-                if !DictationBoundaries.accepts(comparison, heard: restore ? prose : expected, questionContinues: questionContinues) {
+                // Compare the same list layout we insert. A spoken “Three,”
+                // after item 2 is a marker, not a quantity the writer lost.
+                let heard = ValidationGate.restoringListNumber(restore ? prose : expected, before: before, transcript: raw)
+                let proposed = ValidationGate.restoringListNumber(comparison, before: before, transcript: raw)
+                if !DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.
                     if style == .lists, expected != prose {
