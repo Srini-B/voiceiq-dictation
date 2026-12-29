@@ -21,3 +21,9 @@ The second and final PR review scored 82 on 0cbbad80. It closed the original exa
 The new test failed 17 assertions before the fix. It passed in the 51-test focused run and twice alone. The comparison now counts spelling substitutions only where the candidate loses the spoken spelling and gains the listed one. The field check uses the same match. The fallback keeps agreed spellings even when a wrong amount disqualifies the answer. All 1,649 existing replay records matched 0cbbad80, including calls, deadlines and the 42 unsafe refusals. No new D4 hard failures against v0.29.1.
 
 Bot review caught two more cases on 89b20cba. Counting names alone assigned a second-mention edit to the first “Stacy”, and the writer could lose the # in C# without warning. Both reproduced on the Mac before the fixes. The comparison now follows each mention in order and treats # like +. All 51 focused tests and both direct repeats passed. A bare # and a Markdown heading stayed identical in both field contexts. The 1,649 replay records still matched 0cbbad80.
+
+## Writer-confirmed names at sentence openings
+
+The second combined gate scored 86 on 90b2a5c8. The Mac reproduced 16 assertions for listed names and two warnings for wrapped Dave → David replacements. On v0.29.1, Dr. Jeff → Dr. Geoff worked in both fields and Stacy → Stacey worked only in the empty field. That tag also allowed “Feel free” → “Phil free”. Restoring the old behavior would lose that protection.
+
+The fix requires the writer to use the listed spelling at the matching occurrence. Sentence openings require a close spelling and a subject context. Recognized titles allow a phonetic match with or without a period. The 78 focused tests and both direct repeats passed. All 1,649 offline records matched 90b2a5c8, including calls, deadlines and the 42 unsafe refusals. No new D4 hard failures against v0.29.1. The release owner reserved Neon review for the combined release gate.

@@ -50,10 +50,17 @@ public enum SoundAlikeSpelling {
             let followsCapital = index > 0 && !opensSentence
                 && all[index - 1].stem.first?.isUppercase == true
                 && !startsSentence(all[index - 1].range.lowerBound, in: text)
-            // Every word opening a sentence has a capital, so there a common word ("Feel",
-            // "Carry") could pass for a name: VoiceiQ leaves it as heard.
-            guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
-                  let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
+            // “Dr.” looks like a sentence end. Only a writer-confirmed name
+            // after an honorific can use the looser phonetic match there.
+            let titled = proposal != nil && index > 0 && ["Dr", "Mr", "Mrs", "Ms", "Prof"].contains(all[index - 1].stem)
+                && text[all[index - 1].range.upperBound..<word.range.lowerBound].wholeMatch(of: #/\.?\h+/#) != nil
+            if opensSentence && !titled {
+                // An initial capital alone is weak evidence (“Mark the invoice”).
+                // Require a subject and a close spelling, never just a similar sound.
+                guard proposal != nil, text[word.range.upperBound...].contains(#/^\h+(?:called|said|asked|sent|wrote|replied|emailed|texted|joined|arrived|left|is|was|has|will)\b/#) else { continue }
+            }
+            guard !protected.contains(where: { $0.overlaps(word.range) }),
+                  let term = match(word, candidates: candidates, listed: listed, soundsAlike: titled || (!opensSentence && !followsCapital))
             else { continue }
             if let proposal {
                 let name = term.lowercased()

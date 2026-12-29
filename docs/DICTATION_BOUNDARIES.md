@@ -10,6 +10,8 @@ Only a bounded correction can withdraw spoken content. If the check fails, Voice
 
 With “Stacey” listed without a replacement rule, “Pay Stacy fifty dollars” can become “Pay Stacy $50” or “Pay Stacey $50”. VoiceiQ checks each mention separately, so the writer can keep the first “Stacy” and change only the second to “Stacey”. If the writer keeps “Stacy” but changes the amount, the fallback keeps “Stacy” and the original amount. Explicit Dictionary replacements still take precedence.
 
+At a sentence opening, the writer can use a closely matching listed spelling before a verb such as “called” or “said”. After a title such as “Dr.”, it can also use a phonetic match like “Geoff” for “Jeff”. Neither permission applies to automatic local guesses. “Feel free” stays “Feel free” even with “Phil” listed. If both writer attempts return the exact local replacement, surrounding whitespace or a “CLEAN:” label no longer triggers a warning.
+
 The comparison keeps symbols that distinguish names. “C#” and “C++” cannot become “C”, and “#channel” cannot lose its leading #.
 
 When the speaker says “the release is ready period new paragraph please test it today”, local formatting can end the sentence and start the next paragraph. “During the grace period new line items are frozen” keeps the words “new line items”.
