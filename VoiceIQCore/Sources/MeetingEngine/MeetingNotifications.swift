@@ -85,8 +85,9 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
     /// A calendar alert that reached Notification Center first owns the offer
     /// for this service. A scheduled request alone is not proof of delivery.
     public func alreadyOffered(_ source: CallSource) async -> Bool {
-        guard UserDefaults.standard.bool(forKey: Self.key), await allowed() else { return false }
+        guard UserDefaults.standard.bool(forKey: Self.key) else { return false }
         let delivered = await center.deliveredNotifications().map(\.request.identifier)
+        guard await allowed() else { return false }
         let now = Date()
         guard !Task.isCancelled, meetings.phase == .callDetected(source),
               let joined = CalendarMeetings.alerts(at: now, horizon: 1).first(where: {
