@@ -801,10 +801,12 @@ enum DictationBoundaries {
             let expected = contacts(corrected)
             let actual = contacts(output)
             guard expected.count > 2, expected.dropFirst() == actual.dropFirst() else { return false }
+            guard keepsContactWords(expected[0], actual[0]) else { return false }
+        }
+        func keepsContactWords(_ expected: [String], _ writtenWords: [String]) -> Bool {
             // Only allow insertions. Keep the independently checked names
             // and schedules exact, and never skip an object or conjunction.
-            var remaining = expected[0][...]
-            let writtenWords = actual[0]
+            var remaining = expected[...]
             // Lowercasing for comparison must not turn “send Bill” into
             // “send the bill”. Keep possible names out of article repairs.
             let capitalized = Set(corrected.replacingOccurrences(of: "’", with: "'")
@@ -822,7 +824,7 @@ enum DictationBoundaries {
                    !capitalized.contains(next), !withdrawn.contains(next), !timing.contains(next), next.first?.isLetter == true { continue }
                 return false
             }
-            guard remaining.isEmpty else { return false }
+            return remaining.isEmpty
         }
         if source == answer { return true }
         let reordered = source.count == answer.count && source.sorted() == answer.sorted()
@@ -974,15 +976,21 @@ enum DictationBoundaries {
                 }
             }
             func expandedContact(_ text: String) -> [String] {
-                content(words(text.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")))
+                // Only fold the article at a sentence boundary, never after
+                // a recipient verb ("Call Bill" and "Call the bill").
+                let status = text.replacing(#/(^|[.!?\n]\s*)the (?=(?:report|invoice|file|document|attachment) (?:is )?(?:ready|late|due|available|missing|pending|complete)\b)/#) { String($0.1) }
+                return content(words(status.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")))
             }
             let left = expandedContact(spelled == corrected ? original : datesAndTimes(spelled)), right = expandedContact(proposal)
-            guard left.count == right.count else { return false }
-            for (a, b) in zip(left, right) where a != b {
-                guard a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
-                      SoundAlikeSpelling.editDistance(a, b, limit: 1) != nil,
-                      SoundAlikeSpelling.folded(a) == SoundAlikeSpelling.folded(b),
-                      !SoundAlikeSpelling.differsByVowelLength(a, b) else { return false }
+            if left.count != right.count {
+                guard keepsContactWords(left, right) else { return false }
+            } else {
+                for (a, b) in zip(left, right) where a != b {
+                    guard a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
+                          SoundAlikeSpelling.editDistance(a, b, limit: 1) != nil,
+                          SoundAlikeSpelling.folded(a) == SoundAlikeSpelling.folded(b),
+                          !SoundAlikeSpelling.differsByVowelLength(a, b) else { return false }
+                }
             }
         }
         // Keep a measurement attached to its value. Don't interpret the
