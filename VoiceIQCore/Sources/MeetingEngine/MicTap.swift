@@ -60,12 +60,22 @@ public final class MicTap: @unchecked Sendable {
     /// Bumped by each new move; a retry from an older move gives up, so it
     /// never tears down a mic that already recovered. On `control` only.
     private var moveGeneration = 0
-    /// When the last buffer was written, and set across a device move to the
-    /// time the old device stopped, so the gap is written as silence and the
-    /// mic track stays aligned with the system track.
-    private var lastBufferAt: TimeInterval = 0
-    private var padFrom: TimeInterval?
+    /// On control. A device can start successfully without ever calling back.
+    private var waitingSince: Double?
 
+    func missingBuffers(muted: Bool, now: Double) -> Bool {
+        let state = clock.snapshot
+        let exclusion = mute.withLock { $0 }
+        guard !muted, state.pausedAt == nil, !exclusion.pending, !exclusion.untimed,
+              ioQueue.sync(execute: { track.waitingForBuffer }) else {
+            waitingSince = nil
+            return false
+        }
+        // A short dictation can start and finish between monitor ticks.
+        let since = max(waitingSince ?? now, state.resumedAt ?? 0, exclusion.dictations.last?.upperBound ?? 0)
+        waitingSince = since
+        return now - since >= 5
+    }
 
     private let failure: MeetingWriteFailure
 
@@ -99,6 +109,7 @@ public final class MicTap: @unchecked Sendable {
                 state.dictations[state.dictations.count - 1] = last.lowerBound ..< time
             }
         }
+        if active { control.async { [weak self] in self?.monitor?.refresh() } }
     }
 
     /// Without input timestamps keep the old, conservative drain boundary.
@@ -155,7 +166,6 @@ public final class MicTap: @unchecked Sendable {
 
     public func start() throws {
         writer = try CAFWriter(url: url, format: target); frames = 0
-        padFrom = nil
         do {
             try control.sync {
                 do { try attach(to: wanted) }
@@ -164,24 +174,25 @@ public final class MicTap: @unchecked Sendable {
                     failed = (device, Date()); preferred = nil; try attach(to: wanted)
                 }
                 clock.captureStarted()
-                ioQueue.sync {
-                    if frames == 0 { lastBufferAt = ProcessInfo.processInfo.systemUptime }
-                }
             }
         } catch {
             // A mic that never started leaves no open file behind.
             writer?.close(); writer = nil
             throw error
         }
-        monitor = RecordingMicMonitor(queue: control, route: { [weak self] in
+        let monitor = RecordingMicMonitor(queue: control, route: { [weak self] in
             guard let self else { return nil }
             let call = self.source.flatMap(CallDetector.processes(for:))
             return .recorded(self.deviceID, call: call?.inputDevice)
+        }, missingBuffers: { [weak self] muted in
+            guard let self, self.deviceID != kAudioObjectUnknown else { return false }
+            return self.missingBuffers(muted: muted, now: MeetingClock.now)
         }, update: { [weak self] snapshot, local in
             guard let self else { return }
             self.updateLocalMute(local)
             DispatchQueue.main.async { self.muteChanged(snapshot) }
         })
+        control.sync { self.monitor = monitor }
         _ = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInputAddress, control, deviceListener)
         listening = true
     }
@@ -216,6 +227,7 @@ public final class MicTap: @unchecked Sendable {
                 self?.consume(inputData, at: MeetingClock.inputTime(time.pointee))
             })
             try check(AudioDeviceStart(device, procID))
+            waitingSince = MeetingClock.now
         } catch {
             // Leave nothing attached: the next attach would overwrite and leak
             // procID, and a stale deviceID makes a move look like a no-op.
@@ -235,7 +247,8 @@ public final class MicTap: @unchecked Sendable {
             _ = AudioDeviceStop(deviceID, procID)
             _ = AudioDeviceDestroyIOProcID(deviceID, procID)
         }
-        ioQueue.sync {} // drain any in-flight callback before dropping its state
+        ioQueue.sync { track = MeetingClock.Track() } // drain callbacks before changing routes
+        waitingSince = nil
         deviceID = kAudioObjectUnknown; procID = nil; converter = nil; inputFormat = nil
     }
 
@@ -260,11 +273,8 @@ public final class MicTap: @unchecked Sendable {
         // Only a move that will attach supersedes a pending retry.
         if generation == nil { moveGeneration += 1 }
         let current = moveGeneration
-        let wasRunning = deviceID != kAudioObjectUnknown
         defer { monitor?.refresh() }
         detach()
-        // The callbacks are drained, so lastBufferAt is the old device's last write.
-        if wasRunning, padFrom == nil { padFrom = lastBufferAt }
         do { try attach(to: device); Log.meeting.notice("mic moved to device \(device) (frames=\(self.frames))") }
         catch {
             Log.meeting.error("mic move failed (attempt \(attempt + 1)): \(String(describing: error), privacy: .public)")
@@ -362,37 +372,16 @@ public final class MicTap: @unchecked Sendable {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: inputFormat, bufferListNoCopy: list, deallocator: nil),
               let writer, let accepted = accept(buffer, at: start) else { return }
         if let padding = accepted.padding {
-            padFrom = nil
-            lastBufferAt = ProcessInfo.processInfo.systemUptime
             do { try writer.padMeeting(frames: padding, format: target, written: &frames) }
             catch { failure.report(error); return }
         }
         guard let output = converter?.convert(accepted.audio) else { return }
         // Keep exact zeros at the output too, including the converter's tail.
         applyMute(to: output, at: accepted.start)
-        let now = ProcessInfo.processInfo.systemUptime
-        if let from = padFrom {
-            padFrom = nil
-            let gap = SystemTapWatch.gapFrames(lastBufferAt: from, now: now,
-                                               bufferSeconds: Double(output.frameLength) / target.sampleRate,
-                                               sampleRate: target.sampleRate)
-            if gap > 0 { writeSilence(frames: gap, to: writer) }
-        }
         guard !failure.occurred else { return }
-        lastBufferAt = now
         sound.hear(output)
         do { try writer.write(output); frames += Int64(output.frameLength) }
         catch { failure.report(error) }
-    }
-
-    private func writeSilence(frames count: Int, to writer: CAFWriter) {
-        guard let gap = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(count)),
-              let samples = gap.int16ChannelData?[0] else { return }
-        gap.frameLength = AVAudioFrameCount(count)
-        samples.update(repeating: 0, count: count)
-        do { try writer.write(gap); frames += Int64(count) }
-        catch { failure.report(error); return }
-        Log.meeting.notice("mic track padded \(count) frames across a device move")
     }
 
     private static func defaultInputDevice() -> AudioDeviceID {

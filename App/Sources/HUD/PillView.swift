@@ -164,7 +164,7 @@ struct PillView: View {
             }
 
         case let .meetingRecording(since, pausedAt, micMute, lowDiskSpace):
-            beacon(ring: VQ.Colors.record, warning: pausedAt != nil || lowDiskSpace || micMute.isMuted) {
+            beacon(ring: VQ.Colors.record, warning: pausedAt != nil || lowDiskSpace || micMute.statusText != nil) {
                 MeetingRecordingContent(since: since, pausedAt: pausedAt, micMute: micMute, lowDiskSpace: lowDiskSpace,
                                         expanded: expanded, levels: model.meetingLevels,
                                         togglePause: { model.meetings?.setPaused(pausedAt == nil) })

@@ -28,6 +28,7 @@ import VoiceIQSpeech
         // A paused Stop saves only whole buffers that reached the file.
         let elapsed = paused ? mic.writtenDuration : mic.clock.snapshot.elapsed(at: now)
         #else
+        if paused && micMute.missingBuffers { micMute.missingBuffers = false }
         let elapsed = mic.clock.snapshot.elapsed(at: now)
         #endif
         timerStart = date.addingTimeInterval(-elapsed)
@@ -118,7 +119,7 @@ import VoiceIQSpeech
     }
 
     public func toggleMicMute(displayed: RecordingMic) {
-        guard isRecording, let mic, displayed == micMute else { return }
+        guard isRecording, let mic, micMute.acceptsToggle(from: displayed) else { return }
         mic.toggleMute(displayed: displayed)
     }
 
@@ -388,7 +389,9 @@ import VoiceIQSpeech
             let mic = MicTap(url: folder.appendingPathComponent("mic.caf"), device: call?.inputDevice,
                              failure: failure, source: source) { [weak self] snapshot in
                 guard let self, currentMeta?.id == id else { return }
-                micMute = snapshot
+                var current = snapshot
+                if isPaused { current.missingBuffers = false }
+                micMute = current
             }
             dictationInput?.attachMeeting(mic)
             let system = SystemAudioTap(url: folder.appendingPathComponent("system.caf"), processes: call?.objects ?? [], failure: failure, clock: mic.clock)
