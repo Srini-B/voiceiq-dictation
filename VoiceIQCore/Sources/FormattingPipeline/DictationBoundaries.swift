@@ -638,6 +638,13 @@ enum DictationBoundaries {
                           (1...12).contains(min(first, second)), (13...31).contains(max(first, second)) else { return String(match.0) }
                     return "\(match.1) \(months[min(first, second) - 1]) \(max(first, second))"
                 }
+                .replacing(#/\b(?:the )?((?:(?:twenty|thirty)[ -])?[a-z]+) of ([a-z]+)\b/#) { match in
+                    let parts = match.1.split { $0 == " " || $0 == "-" }
+                    guard months.contains(String(match.2)), let last = parts.last,
+                          let value = ValidationGate.ordinalValue(String(last)),
+                          parts.count == 1 ? value <= 31 : value < 10 && (parts.first == "twenty" || value == 1) else { return String(match.0) }
+                    return "\(match.2) \(match.1)"
+                }
                 .replacing(#/\b(?:the )?(\d{1,2}(?:st|nd|rd|th)?) (?:of )?(january|february|march|april|may|june|july|august|september|october|november|december)\b/#) { "\($0.2) \($0.1)" }
                 .replacing(#/\b([a-z]+) the (?=\w)/#) { months.contains(String($0.1)) ? String($0.1) + " " : String($0.0) }
                 // Don't supply a period for a bare hour. Only compare a
@@ -958,6 +965,22 @@ enum DictationBoundaries {
         if numbers(source) != numbers(answer) { return false }
         let calendar = SpokenRepairs.weekdays.union(months)
         if source.filter(calendar.contains) != answer.filter(calendar.contains) { return false }
+        let units: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "foot", "inch", "ounce", "gallon"]
+        let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
+        func measure(_ tokens: [String], at i: Int) -> (value: String, unit: String)? {
+            guard i > 0 else { return nil }
+            let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
+            let unit = aliases[tokens[i]] ?? aliases[word] ?? word
+            guard units.contains(unit) else { return nil }
+            let shift = places[tokens[i - 1]] ?? 0
+            let start = i - (shift > 0 ? 2 : 1)
+            guard start >= 0 else { return nil }
+            let previous = tokens[start]
+            if cardinal(previous) { return (decimal(previous, shift: shift), unit) }
+            guard let number = ValidationGate.openingNumber([previous]),
+                  unit != "second" || durationSecond(tokens, at: i) else { return nil }
+            return (decimal(String(number.value), shift: shift), unit)
+        }
         // Keep the object of a contact instruction even when there was no
         // correction. Compare normalized words, not just capitalized names.
         let contact = #/\b(?:call|email|text|message|ask|notify|invite|reach|contact|tell|remind|ping|cc|bcc|pay|(?:send|forward|share|reply|give|assign|deliver|transfer|copy|write)\b[^.!?;\n]*?\b(?:to|with))\h+(?!(?:period|comma|full stop|new line)\b)\p{L}/#
@@ -971,7 +994,10 @@ enum DictationBoundaries {
                 // a recipient verb ("Call Bill" and "Call the bill").
                 let status = text.replacing(#/(^|[.!?\n]\s*)the (?=(?:report|invoice|file|document|attachment) (?:is )?(?:ready|late|due|available|missing|pending|complete)\b)/#) { String($0.1) }
                 let tokens = words(status.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is"))
-                return numbers(tokens.map { $0 == "are" ? "is" : $0 == "sec" ? "second" : $0 }, keepingWords: true)
+                let normalized = tokens.indices.map { i in
+                    measure(tokens, at: i)?.unit ?? (tokens[i] == "are" ? "is" : tokens[i])
+                }
+                return numbers(normalized, keepingWords: true)
             }
             let left = expandedContact(spelled == corrected ? original : datesAndTimes(spelled)), right = expandedContact(proposal)
             if left.count != right.count {
@@ -988,20 +1014,8 @@ enum DictationBoundaries {
         // Keep a measurement attached to its value. Don't interpret the
         // ordinal in “the second video” as a duration.
         func measures(_ tokens: [String]) -> [[String]] {
-            let units: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "metre", "foot", "inch", "ounce", "gallon"]
-            let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
             return tokens.indices.dropFirst().compactMap { i in
-                let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
-                let unit = aliases[tokens[i]] ?? aliases[word] ?? word
-                guard units.contains(unit) else { return nil }
-                let shift = places[tokens[i - 1]] ?? 0
-                let start = i - (shift > 0 ? 2 : 1)
-                guard start >= 0 else { return nil }
-                let previous = tokens[start]
-                if cardinal(previous) { return [decimal(previous, shift: shift), unit] }
-                guard let number = ValidationGate.openingNumber([previous]),
-                      unit != "second" || durationSecond(tokens, at: i) else { return nil }
-                return [decimal(String(number.value), shift: shift), unit]
+                measure(tokens, at: i).map { [$0.value, $0.unit] }
             }
         }
         if measures(source) != measures(answer) { return false }
