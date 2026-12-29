@@ -1322,6 +1322,11 @@ the App Group, which the keyboard reads each time it appears; Hex's other
 switches (key colours, emoji shortcodes and its other Labs experiments) keep
 Hex's defaults.
 
+In English fields that capitalize sentences, a space after `e.g.` or `i.e.`
+leaves the next letter lowercase (`Try e.g. apples`). Tap Shift for a capital.
+A newline still starts a sentence. Patch `0028-voiceiq-inline-abbreviations.patch`
+keeps this rule across Hex syncs.
+
 **Smart context autocorrect** (Hex's Labs switch, on by Hex's default since
 `a70b93f1`; VoiceiQ has no switch). Hex's HexTypingLM-38M, a 37M-parameter
 language model trained from scratch on 23 languages, reads the sentence

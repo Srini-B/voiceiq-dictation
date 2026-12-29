@@ -145,6 +145,15 @@ nonisolated enum AutoCapitalization {
         }
         guard let lastWritten = trimmed.last else { return true }
         if lastWritten.isNewline { return true }
+        // VoiceiQ: these introduce an example or clarification, not a new sentence.
+        // Check before stripping closers so a quoted sentence can still end normally.
+        if lastWritten == ".", language == .english {
+            let suffix = trimmed.suffix(4).lowercased()
+            if suffix == "e.g." || suffix == "i.e." {
+                guard let previous = trimmed.dropLast(4).last else { return false }
+                if previous.isWhitespace || "([\"'“‘".contains(previous) { return false }
+            }
+        }
         while let c = trimmed.last, closers.contains(c) {
             trimmed = trimmed.dropLast()
         }
