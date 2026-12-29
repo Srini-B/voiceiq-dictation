@@ -293,14 +293,15 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
                 let again = try await writer(dictationPrompt(context: context, transcript: prose, field: false), model, 8)
                 try Task.checkCancellation()
-                guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: fieldTranscript(ValidationGate.stripArtifacts(again.text)),
-                                                                     outputScript: context.outputScript, rules: activeRules,
-                                                                     hasResolvedSpelling: !protected.isEmpty) else {
+                let second = ValidationGate.stripArtifacts(again.text)
+                guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: fieldTranscript(second),
+                                                           outputScript: context.outputScript, rules: activeRules,
+                                                           hasResolvedSpelling: !protected.isEmpty) else {
                     var fallback = try tidied(notice: Self.changedNotice)
                     // Both answers can be the exact local Dictionary edit.
                     // Keep the fallback and retry policy, but don't warn about it.
-                    if checkSpeech, written == again.text, written == fallback.cleanedTranscript, written != raw,
-                       written == ReplacementEngine.apply(activeRules, to: raw, protected: protected) {
+                    if checkSpeech, first == second, first == fallback.cleanedTranscript, first != raw,
+                       first == ReplacementEngine.apply(activeRules, to: raw, protected: protected) {
                         fallback.notice = nil
                     }
                     return fallback
