@@ -43,6 +43,22 @@ public enum ReplacementEngine {
         return Array(protected)
     }
 
+    /// Compare the mentions in order, allowing changes in casing, punctuation
+    /// and surrounding words (including transliteration into Roman letters).
+    static func mentions(_ forms: [String], in text: String) -> [String] {
+        protectedRanges(forms, in: text).sorted {
+            if $0.lowerBound == $1.lowerBound { return $0.upperBound > $1.upperBound }
+            return $0.lowerBound < $1.lowerBound
+        }.map { text[$0].lowercased() }
+    }
+
+    /// A mixed pair suppresses substitutions of those forms, not longer
+    /// shortcuts containing them, nor a rule that only fixes capitalization.
+    static func conflicts(_ wrong: String, _ right: String, with forms: [String]) -> Bool {
+        !forms.isEmpty && wrong.caseInsensitiveCompare(right) != .orderedSame
+            && forms.contains { $0.caseInsensitiveCompare(wrong) == .orderedSame }
+    }
+
     public static func apply(_ rules: [Rule], to text: String, protected: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text

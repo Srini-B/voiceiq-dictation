@@ -221,13 +221,13 @@ enum DictationBoundaries {
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule],
-                        terms: [String], protected: [String]) -> Bool {
+                        terms: [String], protected: [String], distinct: [String] = []) -> Bool {
         // Only the transcript may claim a sound-alike spelling. Applying
         // that guess to both sides would let an unlisted writer name pass.
         func spelling(_ text: String) -> String {
             let mapped = ReplacementEngine.apply(rules, to: text, protected: protected)
             guard !terms.isEmpty, mapped != written else { return mapped }
-            let ranges = ReplacementEngine.protectedRanges(protected, in: mapped)
+            let ranges = ReplacementEngine.protectedRanges(protected + distinct, in: mapped)
             return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges, matching: written)
         }
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
