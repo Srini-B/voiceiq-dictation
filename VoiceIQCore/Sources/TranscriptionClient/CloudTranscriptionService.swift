@@ -235,7 +235,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
-            let spoken = Tidy.spoken(text, style: style, language: language)
+            let layout = checkSpeech && style != .asSpoken ? DictationBoundaries.renderingBreaks(text) : text
+            let spoken = Tidy.spoken(layout, style: style, language: language)
             let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
             let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
@@ -279,8 +280,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript, rules: activeRules,
                                                                      hasResolvedSpelling: !protected.isEmpty) else {
-                    Log.transcription.notice("writer: both answers changed what was said, inserted as heard")
-                    return try tidied(notice: Self.changedNotice)
+                    var fallback = try tidied(notice: Self.changedNotice)
+                    // Both answers can be the exact local Dictionary edit.
+                    // Keep the fallback and retry policy, but don't warn about it.
+                    if checkSpeech, written == again.text, written == fallback.cleanedTranscript, written != raw,
+                       written == ReplacementEngine.apply(activeRules, to: raw, protected: protected) {
+                        fallback.notice = nil
+                    }
+                    return fallback
                 }
                 Log.transcription.info("writer: written again without the field")
                 written = again.text
@@ -288,8 +295,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             try Task.checkCancellation()
             // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
+            let vocabulary = DictionaryStore().sanitizedVocabulary()
             guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
-                                                          terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
+                                                          terms: vocabulary, protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
             let candidate = checkSpeech ? DictationBoundaries.repair(guarded) : guarded
@@ -317,7 +325,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 let correction = original == heard && candidate == unechoed && candidate == proposed
                     ? DictationBoundaries.markedCorrection(original, candidate: candidate) : nil
                 if DictationBoundaries.requiresTranscript(original, candidate: candidate, before: before)
-                    || !(correction ?? DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues, rules: activeRules)) {
+                    || !(correction ?? DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues,
+                                                                  rules: activeRules, terms: vocabulary, protected: protected)) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.
                     if style == .lists, expected != prose {

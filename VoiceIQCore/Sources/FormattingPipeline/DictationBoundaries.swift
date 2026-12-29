@@ -82,7 +82,7 @@ enum DictationBoundaries {
             }
             if !withdrawn.isEmpty {
                 let name = text[next...].prefix { $0.isLetter || "-'’".contains($0) }
-                onCorrection(action, withdrawn, name.lowercased().replacingOccurrences(of: "’", with: "'"))
+                onCorrection(action, withdrawn, String(name))
                 result += text[cursor..<start.range.upperBound]
                 cursor = next
             }
@@ -107,6 +107,20 @@ enum DictationBoundaries {
         ) { match in
             guard let next = match.2 else { return String(match.1) }
             return String(match.1) + ". " + TidyText.capitalizingFirst(String(next)) + " "
+        }
+    }
+
+    // Match a spoken mark and break together. If a layout word might be a
+    // noun, leave the utterance to the ordinary literal-aware formatter.
+    private static func hasLayoutNoun(_ text: String) -> Bool {
+        text.matches(of: #/(?i)\bnew (?:line|paragraph)\s+(\w+)/#).contains { SpokenMarks.layoutNouns.contains($0.1.lowercased()) }
+    }
+
+    static func renderingBreaks(_ text: String) -> String {
+        guard !literal(text), !hasLayoutNoun(text) else { return text }
+        return text.replacing(#/ (period|question mark|exclamation mark) new (paragraph|line) /#) {
+            let mark = $0.1 == "period" ? "." : $0.1 == "question mark" ? "?" : "!"
+            return mark + ($0.2 == "line" ? "\n" : "\n\n")
         }
     }
 
@@ -206,7 +220,16 @@ enum DictationBoundaries {
 
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
-    static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule]) -> Bool {
+    static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule],
+                        terms: [String], protected: [String]) -> Bool {
+        // Only the transcript may claim a sound-alike spelling. Applying
+        // that guess to both sides would let an unlisted writer name pass.
+        func spelling(_ text: String) -> String {
+            let mapped = ReplacementEngine.apply(rules, to: text, protected: protected)
+            guard !terms.isEmpty, mapped != written else { return mapped }
+            let ranges = ReplacementEngine.protectedRanges(protected, in: mapped)
+            return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges)
+        }
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
         let metric = ["milligram": "mg", "gram": "g", "kilogram": "kg", "microgram": "mcg",
                       "milliliter": "ml", "millilitre": "ml", "liter": "l", "litre": "l",
@@ -323,7 +346,7 @@ enum DictationBoundaries {
                 .replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
                 // The article in “a 0.5-second pause” belongs to the noun.
-                .replacing(#/\ba (?=0\.(?:5|25|75)-second\b)/#, with: "")
+                .replacing(#/\ba (?=0\.(?:5|25|75)[ -]second\b)/#, with: "")
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|(?:british|u\.? ?k\.?) (?=pounds?\b)|(?:american|u\.? ?s\.?) (?=dollars?\b))/#, with: "")
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
@@ -567,20 +590,20 @@ enum DictationBoundaries {
         var recipients: [String: Set<String>] = [:]
         var withdrawn = Set<String>()
         let correction = correcting(input) { action, names, replacement in
-            recipients[action, default: []].insert(replacement)
+            // Keep the action as context: sound-alike matching leaves the
+            // first word of a sentence alone. The cue itself stays literal.
+            let contact = spelling(action + " " + replacement)
+            let name = contact.dropFirst(action.count + 1).lowercased().replacingOccurrences(of: "’", with: "'")
+            recipients[action, default: []].insert(name)
+            recipients[action, default: []].insert(replacement.lowercased().replacingOccurrences(of: "’", with: "'"))
             withdrawn.formUnion(names)
         }
-        // An explicit mark followed by a layout cue can survive Tidy’s
-        // literal-word checks. Match the pair, never a bare “paragraph”.
-        let layout = literal(input) ? correction : correction.replacing(#/(?i)\b(period|question mark|exclamation mark) new (paragraph|line) /#) {
-            let mark = $0.1.lowercased()
-            return (mark == "period" ? "." : mark == "question mark" ? "?" : "!") + ($0.2.lowercased() == "line" ? "\n" : "\n\n")
-        }
+        let layout = written.contains("\n") ? renderingBreaks(correction) : correction
         // Tidy leaves ambiguous commands as words. For a sequence of
         // dictated marks, require an exact round trip through the writer's
         // punctuation, including the requested break and every word.
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
-        if !literal(input), !literal(output), output.contains("\n"), output.contains(",") {
+        if output.contains("\n"), output.contains(","), !literal(input), !literal(output), !hasLayoutNoun(input) {
             let spoken = output.lowercased().replacingOccurrences(of: ",", with: " comma")
                 .replacingOccurrences(of: "\n\n", with: " new paragraph ")
                 .replacingOccurrences(of: "\n", with: " new line ")
@@ -654,7 +677,7 @@ enum DictationBoundaries {
             if let left = instruction(before), let right = instruction(replacement) {
                 if retained() { return true }
                 guard left, right, !plain(after).contains(#/\bit\b/#) || plain(before).contains(#/\bit\b/#) else { return false }
-                return candidate == plain(after)
+                return candidate == plain(after) || candidate == plain(spelling(String(after))[...])
             }
             // An extended restart can still depend on the first object
             // (“email her manager”, “archive it today”). Leave established
@@ -677,7 +700,8 @@ enum DictationBoundaries {
                         ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                     }
                 }
-                guard tail(after) == tail(output[kept.range.upperBound...]) else { return false }
+                let proposedTail = tail(output[kept.range.upperBound...])
+                guard tail(after) == proposedTail || tail(spelling(String(after))[...]) == proposedTail else { return false }
             }
             // A change in digit width is safe for an hour, not a room or
             // account number. Don't allow a new meridiem or a completion.
@@ -848,8 +872,10 @@ enum DictationBoundaries {
         if corrected.contains(task) || corrected.contains(direct) || output.contains(direct) || corrected.contains(ambiguousName) || corrected.contains(#/(?i)\bratio\b/#) {
             guard corrected.lowercased() == output.lowercased() else { return false }
         }
-        let original = datesAndTimes(ReplacementEngine.apply(rules, to: corrected))
-        let proposal = datesAndTimes(ReplacementEngine.apply(rules, to: output))
+        let proposedText = ReplacementEngine.apply(rules, to: output, protected: protected)
+        let canonical = spelling(corrected)
+        let original = datesAndTimes(canonical)
+        let proposal = datesAndTimes(proposedText)
         // Tokenization loses the slash in a fraction or ambiguous numeric date.
         let slash = #/\d+(?:\h*\/\h*\d+)+/#
         guard original.matches(of: slash).map({ $0.0 }) == proposal.matches(of: slash).map({ $0.0 }) else { return false }
@@ -955,8 +981,8 @@ enum DictationBoundaries {
                 }
                 return result
             }
-            let expected = contacts(corrected)
-            let actual = contacts(output)
+            let expected = contacts(canonical)
+            let actual = contacts(proposedText)
             guard expected.count > 2, expected == actual else { return false }
         }
         if source.first == "please", source.count > 1,

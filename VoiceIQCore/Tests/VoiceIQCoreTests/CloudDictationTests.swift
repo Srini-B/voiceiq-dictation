@@ -100,6 +100,25 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testLocalFallbackRendersSpokenBreaksButKeepsLineItems() async throws {
+        for (raw, expected) in [
+            ("Dear team comma the release is ready period new paragraph please test it today exclamation mark",
+             "Dear team, the release is ready.\n\nPlease test it today!"),
+            ("During the grace period new line items are frozen.", "During the grace period new line items are frozen."),
+            ("We need a grace period new line workers can use.", "We need a grace period new line workers can use.")
+        ] {
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, expected)
+            let rejected = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in ("All done.", .sameLine) }
+            }
+            XCTAssertEqual(rejected.cleanedTranscript, expected)
+            XCTAssertEqual(rejected.notice, CloudTranscriptionService.changedNotice)
+        }
+    }
+
     func testRejectedWriterCannotSupplyWordsToLocalCorrection() async throws {
         let raw = "Call Priya, no wait, call Arun. Do not deploy."
         var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
@@ -220,6 +239,8 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("Call Priya, no wait, call Arun. We need a grace period new line items are separate.",
+             "Call Arun. We need a grace period new line items are separate.", ["Call Arun. We need a grace.\nItems are separate."]),
             ("Call Priya, no wait, call Arun. Ask Gram to join.", "Call Arun. Ask Gram to join.", ["Call Arun. Ask G to join."]),
             ("Ask Priya, I mean Friday.", "Ask Priya, I mean Friday.", ["Ask Friday."]),
             ("Call Priya, no wait, call Arun. Set the ratio at a quarter to one.", "Call Arun. Set the ratio at a quarter to one.", ["Call Arun. Set the ratio at 12:45."]),
@@ -933,8 +954,41 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechUsesDictionarySpellingsAcrossCorrections() async throws {
+        let field = FocusedFieldCapture()
+        for before in ["", "Start here."] {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for (raw, edit, explicit) in [
+                ("Pay Stacy fifty dollars.", "Pay Stacey $50.", false),
+                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.", false),
+                ("Call Priya, no wait, call Arun. Email Stacy.", "Call Arun. Email Stacey.", true),
+                ("Call Priya, scratch that, call Stacy after lunch.", "Call Priya, scratch that, call Stacey after lunch.", true),
+                ("Call Priya, no wait, call Laxmi.", "Call Lakshmi.", true),
+                ("Call Priya, no wait, call Aroon.", "Call Arun.", true)
+            ] {
+                DictionaryStore().save([])
+                DictionaryStore().add(term: "Stacey", misspelling: explicit ? "Stacy" : nil)
+                if explicit {
+                    DictionaryStore().add(term: "Arun", misspelling: "Aroon")
+                    DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
+                }
+                var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                input.language = "en"
+                let wrong = edit.replacingOccurrences(of: "Call Arun", with: "Call Maya")
+                    .replacingOccurrences(of: "Stacey", with: "Mary").replacingOccurrences(of: "Lakshmi", with: "Maya")
+                for candidate in [edit, wrong] {
+                    let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                        { _, _, _ in (candidate, .sameLine) }
+                    }
+                    XCTAssertEqual(result.notice == nil, candidate == edit, "\(before): \(raw) → \(candidate)")
+                    if candidate == edit { XCTAssertEqual(result.cleanedTranscript, edit, raw) }
+                    else { XCTAssertNotEqual(result.cleanedTranscript, candidate, raw) }
+                }
+            }
+        }
+    }
+
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
-        _ = DictionaryStore().add(term: "Stacey", misspelling: "Stacy")
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
                                ("Pay fifty dollars.", "Pay $50."),
                                ("Pay 50 USD.", "Pay $50."),
@@ -1095,7 +1149,9 @@ final class CloudDictationTests: XCTestCase {
                                ("Do not pay. Until I can check it.", "Do not pay until I can check it."),
                                ("Do not exceed point five percent.", "Do not exceed 0.5%."),
                                ("Do not pay ₹1,50,000.", "Do not pay ₹150,000."),
-                               ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
+                               ("During the grace period new line items are frozen.", "During the grace period new line items are frozen."),
+                               ("During the grace period new line items are frozen.", "During the grace period, new line items are frozen."),
+                               ("Take a half second pause.", "Take a 0.5 second pause.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
             let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
                 { _, _, _ in (written, .sameLine) }
