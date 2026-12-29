@@ -23,7 +23,7 @@ struct MeetingAlert: Sendable {
     // Notification Center can fire just before the requested instant. Only
     // presentation gets this tolerance; recording still requires isCurrent.
     func canPresent(at now: Date, source: CallSource?) -> Bool {
-        meeting.start.timeIntervalSince(now) <= 1 && now < end && source.map(matches) != true
+        meeting.start < end && meeting.start.timeIntervalSince(now) <= 1 && now < end && source.map(matches) != true
     }
 
     private static func earlier(_ lhs: Self, _ rhs: Self) -> Bool {

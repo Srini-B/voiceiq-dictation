@@ -25,7 +25,17 @@ handle missing displays and order simultaneous offers by occurrence ID. Usage:
 127,290 input + 51,167 output = 178,457 tokens (48,043 thinking), 857,458 cache
 reads. Weekly remaining 76% → 75%, five-hour 75% → 97% across reset.
 
-After the stale-offer rebase, check
+Neon pass 2 scored 93/100 on 51fa03d7, closing all six findings. Usage:
+66,142 input + 37,540 output = 103,682 tokens (35,324 thinking), 106,828 cache
+reads. Weekly remaining 73% → 72%, five-hour 89% → 87%. Two new Low findings
+led to a wake at the one-minute suppression boundary and handling early
+deliveries consistently. An early click waits at most one second for the
+start, then checks permissions, the event and recording state again.
+
+On 51fa03d7 the Mac mini passed 34 calendar and call tests, both unsigned
+builds and synthetic panel probes (focus, detection changes, shortcut routing,
+dictation and recording guards). These did not exercise live notifications.
+In signed Mac test mode, check
 notification dismissal, cancellation, event end, the call-offer switch while
 the panel is visible, Option-M after a covered call ends or detection stops,
 and focus during dictation and recording in signed Mac test mode.

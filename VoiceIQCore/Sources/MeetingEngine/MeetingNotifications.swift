@@ -102,8 +102,8 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
         guard await allowed() else { return false }
         let now = Date()
         guard !Task.isCancelled, meetings.phase == .callDetected(source),
-              let joined = CalendarMeetings.alerts(at: now, horizon: 1).first(where: {
-            delivered.contains($0.id) && $0.isCurrent(at: now) && $0.matches(source)
+              let joined = CalendarMeetings.alerts(at: now, horizon: 2).first(where: {
+            delivered.contains($0.id) && $0.canPresent(at: now, source: nil) && $0.matches(source)
         }) else { return false }
         return consume(joined.id)
     }
@@ -120,10 +120,11 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
 
     private func updatePanel(_ alerts: [MeetingAlert], delivered: [String: Date], banners: Bool, now: Date) {
         nextBoundary?.cancel()
-        // A background delivery doesn't call willPresent. Wake after the
-        // banner, at event end, or on the regular calendar refresh.
+        // Background deliveries skip willPresent. Recheck live calls when
+        // suppression begins, then refresh after the banner and at event end.
         let boundaries = alerts.flatMap { alert in
-            [(delivered[alert.id] ?? alert.meeting.start).addingTimeInterval(8), alert.end]
+            [alert.meeting.start.addingTimeInterval(-60),
+             (delivered[alert.id] ?? alert.meeting.start).addingTimeInterval(8), alert.end]
         }
         if let next = boundaries.filter({ $0 > now }).min() {
             nextBoundary = Task { [weak self] in
@@ -228,10 +229,18 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
     }
 
     private func perform(id: String, action: String) async {
-        guard await allowed() else { return }
-        let now = Date()
-        guard let meeting = MeetingAlert.resolve(id: id, action: action,
-            in: CalendarMeetings.alerts(at: now, horizon: 1), at: now, busy: meetings.isRecording) else { return }
+        guard await allowed(), !meetings.isRecording else { return }
+        var now = Date()
+        var alerts = CalendarMeetings.alerts(at: now, horizon: 2)
+        if let early = alerts.first(where: { $0.id == id && $0.meeting.start > now && $0.canPresent(at: now, source: nil) }) {
+            do { try await Task.sleep(for: .seconds(early.meeting.start.timeIntervalSince(now))) }
+            catch { return }
+            guard await allowed() else { return }
+            now = Date()
+            alerts = CalendarMeetings.alerts(at: now, horizon: 2)
+        }
+        guard let meeting = MeetingAlert.resolve(id: id, action: action, in: alerts, at: now,
+                                                 busy: meetings.isRecording) else { return }
         record(meeting)
     }
 }
