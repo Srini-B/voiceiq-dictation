@@ -175,7 +175,7 @@ enum DictationBoundaries {
                     let digits = groups.map { group in
                         group.first?.isNumber == true ? String(group) : ValidationGate.openingNumber([String(group)]).map { String($0.value) } ?? ""
                     }.joined()
-                    guard (3...15).contains(digits.count), groups.count != 2 || digits.count >= 7 else { return String(match.0) }
+                    guard (3...15).contains(digits.count), groups.count != 2 || groups.map(\.count) == [3, 4] else { return String(match.0) }
                     return String(match.1) + (digits.first == "0" ? " phone" : " ") + digits
                 }
                 .replacing(#/\b([a-z]+)(?=\d+\b)/#) { match in
@@ -230,7 +230,7 @@ enum DictationBoundaries {
                 .replacing(#/\ban? ([a-z]+)\b/#) { match in
                     let unit = String(match.1)
                     guard metric[unit] != nil || (unit.count > 1 && metric.values.contains(unit)) ||
-                          ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule"].contains(unit) else { return String(match.0) }
+                          ["trillion", "crore", "lakh", "dollar", "pound", "euro", "eurocent", "rupee", "yen", "lb", "cent", "penny", "paisa", "minute", "hour", "day", "week", "month", "year", "tablet", "capsule", "dozen"].contains(unit) else { return String(match.0) }
                     return "one " + unit
                 }
                 .replacing(#/\b[a-z]+\b/#) { match in
@@ -244,7 +244,7 @@ enum DictationBoundaries {
             // Test each separator independently. The first “and” in
             // “between one hundred and fifty and two hundred” is internal.
             func endpoint(_ parts: ArraySlice<String>) -> Decimal? {
-                if let cardinal = ValidationGate.openingNumber(Array(parts)), cardinal.count == parts.count {
+                if let cardinal = ValidationGate.openingNumber(Array(parts), extendedScales: true), cardinal.count == parts.count {
                     return Decimal(cardinal.value)
                 }
                 var number = parts
@@ -316,7 +316,8 @@ enum DictationBoundaries {
             var result: [String] = []
             var index = 0
             while index < tokens.count {
-                if index > 0, identifiers.contains(tokens[index - 1]), tokens[index].allSatisfy(\.isNumber) {
+                if index > 0, identifiers.contains(tokens[index - 1]), tokens[index].contains(#/^0\d+$/#),
+                   index + 1 == tokens.count || tokens[index + 1] != "point" {
                     result.append(tokens[index])
                     index += 1
                     continue
@@ -339,6 +340,12 @@ enum DictationBoundaries {
                             end += 1
                         }
                         if !fraction.isEmpty { value += "." + fraction; index = end }
+                    }
+                    if index < tokens.count, tokens[index] == "dozen", index > 0,
+                       ranged[slices[index - 1].endIndex..<slices[index].startIndex].contains(#/^[ -]+$/#),
+                       value.count < 30, let coefficient = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
+                        value = NSDecimalNumber(decimal: coefficient * 12).stringValue
+                        index += 1
                     }
                     // Infer minor units only directly after a whole amount.
                     // Neither “in euros 50” nor “two euros. Fifty” qualifies.
@@ -420,13 +427,20 @@ enum DictationBoundaries {
         let corrected = SpokenDisfluencies.removing(from: resolved)
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let years = Set([input, output].flatMap { text in text.matches(of: #/\b(?:19|20)\d\d\b/#).map { String($0.0) } })
+        let months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
         // Convert only a matching clock. “I am” and “the PM” aren't
         // clocks, and a second appointment can use a different format.
         let clockReading = #/\b(?:[01]?\d|2[0-3]):[0-5]\d(?: [ap]m)?\b|\b(?:0?[1-9]|1[0-2]) [ap]m\b/#
-        func readings(_ text: String) -> [String] {
-            spokenClocks(text).matches(of: clockReading).map { String($0.0) }
+        func clockKey(_ reading: Substring) -> Int {
+            let parts = reading.split { $0 == ":" || $0 == " " }
+            var hour = Int(parts[0]) ?? 0
+            if reading.last == "m" { hour = hour % 12 + (reading.hasSuffix("pm") ? 12 : 0) }
+            return hour * 60 + (parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
         }
-        let clocks = Array(zip(readings(corrected), readings(output)))
+        func readings(_ text: String) -> [Int: [Substring]] {
+            Dictionary(grouping: spokenClocks(text).matches(of: clockReading).map { $0.0 }, by: clockKey)
+        }
+        let originalClocks = readings(corrected), proposedClocks = readings(output)
         func numericContent(_ content: [String]) -> [String] {
             content.indices.compactMap { i in
                 let token = content[i]
@@ -550,6 +564,8 @@ enum DictationBoundaries {
                 .replacing(#/\b([aApP])\. ?[mM]\.(?=,| [a-z])/#) { String($0.1) + "m" }
                 .lowercased().replacingOccurrences(of: "’", with: "'")
                 .replacing(#/\b([ap])\.? ?m\b/#) { String($0.1) + "m" }
+                .replacing(#/\bnoon\b/#, with: "12 pm")
+                .replacing(#/\bmidnight\b/#, with: "12 am")
                 // A clock names the minutes first in “ten past five”. A
                 // bare “five to ten” can be a range, so require a time cue.
                 .replacing(#/\b(?:a )?(half|quarter|twenty[ -](?:one|two|three|four|five|six|seven|eight|nine)|[a-z0-9]+) (past|to) ([a-z0-9]+)\b( [ap]m\b)?/#) { match in
@@ -565,9 +581,7 @@ enum DictationBoundaries {
                     let minute = past ? minutes : 60 - minutes
                     return "\(past ? hour : hour == 1 ? 12 : hour - 1):\(minute < 10 ? "0" : "")\(minute)\(period)"
                 }
-                .replacing(#/\bnoon\b/#, with: "12 pm")
-                .replacing(#/\bmidnight\b/#, with: "12 am")
-                .replacing(#/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?))? ([ap]m)\b/#) { match in
+                .replacing(#/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[ -]([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?))? ([ap]m)\b/#) { match in
                     guard let hour = ValidationGate.openingNumber([String(match.1)]) else { return String(match.0) }
                     guard let minutes = match.2 else { return "\(hour.value) \(match.3)" }
                     let parts = minutes.split { $0 == " " || $0 == "-" }.map(String.init)
@@ -576,22 +590,32 @@ enum DictationBoundaries {
                 }
         }
         func datesAndTimes(_ text: String) -> String {
-            var occurrence = 0
+            var occurrences: [Int: Int] = [:]
             return spokenClocks(text)
+                // A day above twelve fixes the order. Don't guess the locale
+                // for “4/5” or turn a fraction into a date outside a date cue.
+                .replacing(#/\b(on|by|until|from|before|after) (\d{1,2})\/(\d{1,2})\b(?!\/)/#) { match in
+                    guard let first = Int(match.2), let second = Int(match.3),
+                          (1...12).contains(min(first, second)), (13...31).contains(max(first, second)) else { return String(match.0) }
+                    return "\(match.1) \(months[min(first, second) - 1]) \(max(first, second))"
+                }
                 // Don't supply a period for a bare hour. Only compare a
                 // complete 24-hour clock against an explicit AM/PM reading.
                 .replacing(clockReading) { match in
-                    defer { occurrence += 1 }
+                    let key = clockKey(match.0)
+                    let occurrence = occurrences[key, default: 0]
+                    occurrences[key] = occurrence + 1
                     let prefix = match.0.base[..<match.range.lowerBound].suffix(64)
-                    guard occurrence < clocks.count, clocks[occurrence].0.last != "m" || clocks[occurrence].1.last != "m" else { return String(match.0) }
-                    if clocks[occurrence].0.last != "m", clocks[occurrence].1.last != "m" {
+                    guard let original = originalClocks[key], let proposed = proposedClocks[key],
+                          occurrence < original.count, occurrence < proposed.count else { return String(match.0) }
+                    if original[occurrence].last != "m", proposed[occurrence].last != "m" {
                         // Both clocks explicitly show minutes, so a padding
                         // change is safe even when the minutes are zero.
                         return match.0.count == 5 && match.0.first == "0" ? String(match.0.dropFirst()) : String(match.0)
                     }
                     guard match.0.count == 5, match.0.contains(":"), let hour = Int(match.0.prefix(2)),
                           !prefix.contains(#/\b(?:timer|duration|countdown|elapsed|stopwatch|timestamp|runtime)\b[^.!?\n]*$/#),
-                          prefix.isEmpty || prefix.contains(#/\b(?:at|by|around|before|after|until|from|to|and|or|is|was|for) $/#) else { return String(match.0) }
+                          prefix.isEmpty || prefix.contains(#/(?:[.!?;,:–—\n-]\h*|\b(?:at|by|around|before|after|until|from|to|and|or|is|was|for|between|since|till) )$/#) else { return String(match.0) }
                     return "\(hour % 12 == 0 ? 12 : hour % 12):\(match.0.suffix(2)) " + (hour < 12 ? "am" : "pm")
                 }
                 .replacing(#/\b0([1-9])(?=(?::\d\d)? [ap]m\b)/#) { String($0.1) }
@@ -833,7 +857,6 @@ enum DictationBoundaries {
         if amounts(source) != amounts(answer) { return false }
         // Compare standalone values too, keeping AM/PM with their hour.
         func numbers(_ tokens: [String]) -> [String] {
-            let months: Set<String> = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count else { return nil }
                 if tokens[i] == "second", i > 0, i + 1 < tokens.count,
@@ -844,6 +867,10 @@ enum DictationBoundaries {
             return tokens.indices.compactMap { i in
                 let token = tokens[i]
                 if token.contains(#/^phone\d+$/#) { return token }
+                if months.contains(token), i + 1 < tokens.count,
+                   ordinal(at: i + 1) != nil || tokens[i + 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i + 1]]) != nil {
+                    return token
+                }
                 if let ordinal = ordinal(at: i) {
                     if ordinal < 10, i > 0, let tens = ValidationGate.openingNumber([tokens[i - 1]])?.value,
                        (20...90).contains(tens), tens % 10 == 0 { return "ordinal\(tens + ordinal)" }
