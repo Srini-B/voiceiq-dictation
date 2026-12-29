@@ -46,6 +46,96 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testWriterCannotSubstituteAnswerOrCompleteDictation() async throws {
+        let pairs = [
+            ("Delete the file.", "Delete the database."),
+            ("Deploy the staging branch.", "Deploy the production branch."),
+            ("Thanks. Delete the file.", "Thanks. Deploy the file."),
+            ("What is the capital of France?", "The capital of France is Paris?"),
+            ("Explain quantum gravity.", "Quantum gravity is a field of physics."),
+            ("Thanks. Delete the file.", "Thanks. All set."),
+            ("Thanks. Delete the file.", "Thanks. Got it."),
+            ("Let Priya know.", "Let Maya know."),
+            ("Walk the first thousand yards.", "Walk the first thousand boxes."),
+            ("Run the linter, wait, run the tests.", "Run the tests."),
+            ("Send the invoice, wait, send the report.", "Send the report."),
+            ("Thanks. Pay the invoice.", "Thanks. Paid the invoice."),
+            ("Thanks. Pay Priya fifty dollars.", "Thanks. Paid Priya $50."),
+            ("OK, pay the invoice.", "OK, paid the invoice."),
+            ("Thanks. Delete the file.", "Thanks. Deleting the file."),
+            ("OK, deploy the build.", "OK, deploying the build."),
+            ("Thanks. Run the tests.", "Thanks. Running the tests."),
+            ("Run the tests.", "Run the tests. ✅"),
+            ("C#", "C."),
+            ("Use F# for this module.", "Use F for this module."),
+            ("Use C for this module.", "Use C# for this module."),
+            ("Post in #channel.", "Post in channel."),
+            ("Use C++ for this module.", "Use C for this module.")
+        ]
+        for before in ["", "Start here."] {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for (raw, edit) in pairs {
+                var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                input.language = "en"
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertEqual(result.cleanedTranscript, raw == "C#" ? "C#." : raw, "\(before) → \(edit)")
+                XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, "\(before) → \(edit)")
+            }
+        }
+    }
+
+    func testUnchangedContinuationAfterVerbDoesNotWarn() async throws {
+        let raw = "the invoice to Priya."
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        for before in ["", "Please send", "I need to check", "We should build", "Did you call", "Let's meet"] {
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for edit in [raw, "The invoice to Priya."] {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertNil(result.notice, "\(before) → \(edit)")
+                XCTAssertEqual(result.cleanedTranscript.lowercased(), raw.lowercased())
+            }
+        }
+    }
+
+    func testLocalFallbackRendersSpokenBreaksButKeepsLineItems() async throws {
+        for (raw, expected) in [
+            ("Dear team comma the release is ready period new paragraph please test it today exclamation mark",
+             "Dear team, the release is ready.\n\nPlease test it today!"),
+            ("During the grace period new line items are frozen.", "During the grace period new line items are frozen."),
+            ("We need a grace period new line workers can use.", "We need a grace period new line workers can use.")
+        ] {
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, expected)
+            let rejected = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in ("All done.", .sameLine) }
+            }
+            XCTAssertEqual(rejected.cleanedTranscript, expected)
+            XCTAssertEqual(rejected.notice, CloudTranscriptionService.changedNotice)
+        }
+    }
+
+    func testRejectedWriterCannotSupplyWordsToLocalCorrection() async throws {
+        let raw = "Call Priya, no wait, call Arun. Do not deploy."
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Call", after: ""))
+        let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("Call Maya. Deployment completed.", .sameLine) }
+        }
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+        XCTAssertEqual(result.cleanedTranscript, "Arun. Do not deploy.")
+    }
+
     func testContinuousSpeechDeclinesInstructionAndSpellingChanges() async throws {
         let cases = [
             ("Priya sent the note. Now send it when ready.", ["Priya got the note. Sent it when ready."]),
@@ -153,6 +243,8 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("Call Priya, no wait, call Arun. We need a grace period new line items are separate.",
+             "Call Arun. We need a grace period new line items are separate.", ["Call Arun. We need a grace.\nItems are separate."]),
             ("Call Priya, no wait, call Arun. Ask Gram to join.", "Call Arun. Ask Gram to join.", ["Call Arun. Ask G to join."]),
             ("Ask Priya, I mean Friday.", "Ask Priya, I mean Friday.", ["Ask Friday."]),
             ("Call Priya, no wait, call Arun. Set the ratio at a quarter to one.", "Call Arun. Set the ratio at a quarter to one.", ["Call Arun. Set the ratio at 12:45."]),
@@ -186,8 +278,8 @@ final class CloudDictationTests: XCTestCase {
             ("Call Priya on May twenty first.", "Call Priya on May 21st.", ["Call Maya on May 21st.", "Call Priya on May 1st."]),
             ("Email Jo on March twenty second.", "Email Jo on March 22.", ["Email Jo on May 22.", "Email Jo on March 2."]),
             ("Remind Arun on July 31st.", "Remind Arun on July thirty first.", ["Remind Arun on July thirtieth."]),
-            ("Send invoice to Priya.", "Send the invoice to Priya.", ["Send the invoice to Maya.", "Send the invoice to Priya and Jo."]),
-            ("Call Priya. Report ready.", "Call Priya. The report is ready.", ["Call Maya. The report is ready.", "Call Priya. The report was ready.", "Call Priya. The report is not ready."]),
+            ("Send invoice to Priya.", "Send invoice to Priya.", ["Send the invoice to Priya.", "Send the invoice to Maya.", "Send the invoice to Priya and Jo."]),
+            ("Call Priya. Report ready.", "Call Priya. Report ready.", ["Call Priya. The report is ready.", "Call Maya. The report is ready.", "Call Priya. The report was ready.", "Call Priya. The report is not ready."]),
             ("Call Priya. Send Bill to Maya.", "Call Priya. Send Bill to Maya.", ["Call Priya. Send the bill to Maya."]),
             ("Call Priya, no wait, call Arun. Skip to 01:30 in the video.", "Call Arun. Skip to 01:30 in the video.", ["Call Arun. Skip to 1:30 AM in the video."]),
             ("Dispense in twenty ten milligram doses.", "Dispense in twenty ten milligram doses.", ["Dispense in 2010 milligram doses."]),
@@ -247,7 +339,7 @@ final class CloudDictationTests: XCTestCase {
             ("After nineteen ninety nine.", "After 1999.", ["After 1990."]),
             ("Valid until twenty twenty eight.", "Valid until 2028.", ["Valid until 2027."]),
             ("Pay two hundred dollars fifty to three hundred dollars.", "Pay $200.50 to $300.", ["Pay $200 to $300."]),
-            ("I paid 10, and half was refunded.", "I paid 10. Half was refunded.", ["I paid 10.5 was refunded."]),
+            ("I paid 10, and half was refunded.", "I paid 10. And half was refunded.", ["I paid 10. Half was refunded.", "I paid 10.5 was refunded."]),
             ("Call Priya, scratch that, call, uh, after lunch.", "Call Priya, scratch that, call after lunch.", ["Call after lunch."]),
             ("Call Priya, scratch that, actually call after lunch.", "Call Priya, scratch that, actually call after lunch.", ["Call after lunch."]),
             ("Ask Priya, I mean, please ask her manager.", "Ask Priya, I mean, please ask her manager.", ["Please ask her manager."]),
@@ -837,6 +929,112 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechDeclinesGrammarRewritesEvenBesideCorrections() async throws {
+        let rows = [
+            ("Text Priya, no wait, text Arun. He text every day.", "Text Arun. He texts every day."),
+            ("Call Priya, no wait, call Arun. The calls is late.", "Call Arun. The calls are late."),
+            ("Call Priya, no wait, call Arun. The invoice due tomorrow.", "Call Arun. The invoice is due tomorrow."),
+            ("Call Priya, no wait, call Arun. Please send report.", "Call Arun. Please send the report."),
+            ("Call Priya, no wait, call Arun. He call every day.", "Call Arun. He calls every day."),
+            ("Call Priya, no wait, call Arun. He ask Jo every day.", "Call Arun. He asks Jo every day."),
+            ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
+            ("Do not sent the invoice.", "Do not send the invoice."),
+            ("Why you are late?", "Why are you late?"),
+            ("Can you tell me where is the invoice?", "Can you tell me where the invoice is?"),
+            ("The files is not ready.", "The files are not ready."),
+            ("The file not ready.", "The file is not ready."),
+            ("He do not send invoices.", "He does not send invoices."),
+            ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
+            ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")
+        ]
+        for (raw, edit) in rows {
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+            input.language = "en"
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (edit, .sameLine) }
+            }
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, raw)
+            XCTAssertNotEqual(result.cleanedTranscript, edit, raw)
+        }
+    }
+
+    func testTermOnlyNamesRespectTheWritersUnchangedWords() async throws {
+        DictionaryStore().add(term: "Stacey")
+        DictionaryStore().add(term: "Jon")
+        let field = FocusedFieldCapture()
+        for before in ["", "Start here.", "Email Stacy first."] {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for (raw, edit) in [
+                ("Pay Stacy fifty dollars.", "Pay Stacy $50."),
+                ("Don't email Stacy until I approve.", "Don’t email Stacy until I approve."),
+                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve."),
+                ("Don't email Stacy until I approve.", "  Don't email Stacey until I approve.  "),
+                ("Pay Stacy and John fifty dollars.", "Pay Stacey and John $50."),
+                ("Call Stacy first. Email Stacy later.", "Call Stacy first. Email Stacey later."),
+                ("Call Stacy first. Email Stacy later.", "Call Stacey first. Email Stacy later."),
+                ("Call Stacy today and call Stacy tomorrow.", "Call Stacy today and call Stacey tomorrow."),
+                ("Call Stacy today and call Stacy tomorrow.", "Call Stacey today and call Stacy tomorrow."),
+                ("Call Priya, no wait, call Stacy at five thirty.", "Call Stacy at 5:30.")
+            ] {
+                var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                input.language = "en"
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, deadline in
+                        if edit.contains("email Stacey") { XCTAssertEqual(deadline, 15, before) }
+                        return (edit, .sameLine)
+                    }
+                }
+                XCTAssertNil(result.notice, "\(before): \(edit)")
+                XCTAssertEqual(result.cleanedTranscript, edit.trimmingCharacters(in: .whitespaces), before)
+            }
+            let raw = "Pay Stacy fifty dollars."
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            for edit in ["Pay Stacy $60.", "Pay Staci $50.", "Pay Stacey $60."] {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, edit)
+                XCTAssertNotEqual(result.cleanedTranscript, edit)
+                if edit.contains("Stacy") { XCTAssertEqual(result.cleanedTranscript, raw, before) }
+            }
+        }
+    }
+
+    func testContinuousSpeechUsesDictionarySpellingsAcrossCorrections() async throws {
+        let field = FocusedFieldCapture()
+        for before in ["", "Start here."] {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for (raw, edit, explicit) in [
+                ("Pay Stacy fifty dollars.", "Pay Stacey $50.", false),
+                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.", false),
+                ("Call Priya, no wait, call Arun. Email Stacy.", "Call Arun. Email Stacey.", true),
+                ("Call Priya, scratch that, call Stacy after lunch.", "Call Priya, scratch that, call Stacey after lunch.", true),
+                ("Call Priya, no wait, call Laxmi.", "Call Lakshmi.", true),
+                ("Call Priya, no wait, call Aroon.", "Call Arun.", true)
+            ] {
+                DictionaryStore().save([])
+                DictionaryStore().add(term: "Stacey", misspelling: explicit ? "Stacy" : nil)
+                if explicit {
+                    DictionaryStore().add(term: "Arun", misspelling: "Aroon")
+                    DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
+                }
+                var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                input.language = "en"
+                let wrong = edit.replacingOccurrences(of: "Call Arun", with: "Call Maya")
+                    .replacingOccurrences(of: "Stacey", with: "Mary").replacingOccurrences(of: "Lakshmi", with: "Maya")
+                for candidate in [edit, wrong] {
+                    let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                        { _, _, _ in (candidate, .sameLine) }
+                    }
+                    XCTAssertEqual(result.notice == nil, candidate == edit, "\(before): \(raw) → \(candidate)")
+                    if candidate == edit { XCTAssertEqual(result.cleanedTranscript, edit, raw) }
+                    else { XCTAssertNotEqual(result.cleanedTranscript, candidate, raw) }
+                }
+            }
+        }
+    }
+
     func testContinuousSpeechAllowsEquivalentAmountsAndSpellings() async throws {
         for (raw, written) in [("Do not pay fifty dollars.", "Do not pay $50."),
                                ("Pay fifty dollars.", "Pay $50."),
@@ -914,7 +1112,6 @@ final class CloudDictationTests: XCTestCase {
                                ("Call Priya, no wait, call Arun, send the report.", "Call Arun. Send the report."),
                                ("It weighs fifteen pounds, not fifty pounds.", "It weighs 15 lb, not 50 lb."),
                                ("It weighs fifteen pounds and costs fifty pounds.", "It weighs 15 lb and costs £50."),
-                               ("Text Priya, no wait, text Arun. He text every day.", "Text Arun. He texts every day."),
                                ("No, thanks.", "No. Thanks."),
                                ("No, thanks. Send it tomorrow.", "No. Thanks. Send it tomorrow."),
                                ("The increase is 5-10%.", "The increase is 5–10%."),
@@ -927,9 +1124,6 @@ final class CloudDictationTests: XCTestCase {
                                ("Call Priya, no wait, call Arun. Pay one point five million dollars.", "Call Arun. Pay $1,500,000."),
                                ("Call Priya, no wait, call Arun. Email Maya at noon. Tomorrow we ship.", "Call Arun. Email Maya at 12 PM. Tomorrow we ship."),
                                ("Call Priya, no wait, call Arun. Pay fifty dollars.", "Call Arun. Pay $50."),
-                               ("Call Priya, no wait, call Arun. The calls is late.", "Call Arun. The calls are late."),
-                               ("Call Priya, no wait, call Arun. The invoice due tomorrow.", "Call Arun. The invoice is due tomorrow."),
-                               ("Call Priya, no wait, call Arun. Please send report.", "Call Arun. Please send the report."),
                                ("Email Priya, no wait, email Arun. The email is late.", "Email Arun. The email’s late."),
                                ("Call Priya, no wait, call Arun Kumar by five thirty.", "Call Arun Kumar by 5:30."),
                                ("Call Priya, no wait, call Arun at noon.", "Call Arun at 12 PM."),
@@ -965,8 +1159,6 @@ final class CloudDictationTests: XCTestCase {
                                ("Ask Priya, no wait, ask Arun. Please ask whether it is not ready.", "Ask Arun. Please ask whether it isn’t ready."),
                                ("Add Priya, no wait, add Arun. We need to add fifty dollars.", "Add Arun. We need to add $50."),
                                ("Call Priya, no wait, call Arun twenty-five minutes later.", "Call Arun 25 minutes later."),
-                               ("Call Priya, no wait, call Arun. He call every day.", "Call Arun. He calls every day."),
-                               ("Call Priya, no wait, call Arun. He ask Jo every day.", "Call Arun. He asks Jo every day."),
                                ("Can you send five hundred dollars?", "Can you send $500?"),
                                ("Do not pay two million dollars.", "Do not pay $2 million."),
                                ("Do not pay six hundred Indian rupees.", "Do not pay ₹600."),
@@ -984,22 +1176,16 @@ final class CloudDictationTests: XCTestCase {
                                ("Do not ship it. Until I say so.", "Do not ship it until I say so."),
                                ("Check it if it fails call me.", "Check it. If it fails, call me."),
                                ("Um, wait. If it fails, call me.", "Wait. If it fails, call me."),
-                               ("Do not call. The files is ready at five thirty.", "Do not call. The files are ready at 5:30."),
                                ("Send the file. Call Jo.", "1. Send the file.\n2. Call Jo."),
                                ("Wait. If it fails, call me.", "- Wait.\n- If it fails, call me."),
                                ("Wait. If it fails, call me.", "- Wait\n- If it fails, call me"),
-                               ("Do not sent the invoice.", "Do not send the invoice."),
                                ("I can't send it.", "I cannot send it."),
+                               ("Keep 'red' here.", "Keep ‘red’\u{00a0}here."),
                                ("We won’t ship until the tests pass.", "We will not ship until the tests pass."),
                                ("Do not delete it.", "Don't delete it."),
-                               ("Why you are late?", "Why are you late?"),
-                               ("Can you tell me where is the invoice?", "Can you tell me where the invoice is?"),
                                ("Can you send fifty dollars question mark new paragraph Thanks", "Can you send $50?\n\nThanks."),
                                ("Can we meet Tuesday, no wait, Wednesday?", "Can we meet Wednesday?"),
                                ("If if the tests pass, send me the logs.", "If the tests pass, send me the logs."),
-                               ("The files is not ready.", "The files are not ready."),
-                               ("The file not ready.", "The file is not ready."),
-                               ("He do not send invoices.", "He does not send invoices."),
                                ("I'm not ready.", "I am not ready."),
                                ("We’re not shipping.", "We aren’t shipping."),
                                ("It’s not ready.", "It isn’t ready."),
@@ -1010,8 +1196,9 @@ final class CloudDictationTests: XCTestCase {
                                ("Do not pay. Until I can check it.", "Do not pay until I can check it."),
                                ("Do not exceed point five percent.", "Do not exceed 0.5%."),
                                ("Do not pay ₹1,50,000.", "Do not pay ₹150,000."),
-                               ("Do not shipped until the tests passes.", "Do not ship until the tests pass."),
-                               ("Don't email Stacy until I approve.", "Don't email Stacey until I approve.")] {
+                               ("During the grace period new line items are frozen.", "During the grace period new line items are frozen."),
+                               ("During the grace period new line items are frozen.", "During the grace period, new line items are frozen."),
+                               ("Take a half second pause.", "Take a 0.5 second pause.")] {
             let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
             let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
                 { _, _, _ in (written, .sameLine) }
