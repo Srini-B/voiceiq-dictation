@@ -4,6 +4,67 @@ import XCTest
 @testable import VoiceIQCore
 
 final class CallAppsTests: XCTestCase {
+    @MainActor func testOldReadCannotCountTowardANewOfferOrReleaseItsPoll() throws {
+        let detector = CallDetector()
+        let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        var changes: [CallSource?] = []
+        detector.onChange = { changes.append($0) }
+
+        let old = try XCTUnwrap(detector.beginPoll())
+        detector.stop()
+        let first = try XCTUnwrap(detector.beginPoll())
+        old((zoom, true))
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertNil(detector.beginPoll(), "The first fresh read is still pending")
+        first((zoom, true))
+        XCTAssertTrue(changes.isEmpty)
+        let second = try XCTUnwrap(detector.beginPoll())
+        second((zoom, true))
+        XCTAssertEqual(changes, [zoom])
+    }
+
+    @MainActor func testTurningOffOffersWithdrawsThePromptAndForgetsTheManualStartSource() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let meetings = MeetingEngine(clients: .keyless, store: MeetingStore(root: root))
+        let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        var offered: CallSource?
+        meetings.onCallDetected = { offered = $0 }
+        meetings.onCallEnded = { offered = nil }
+
+        meetings.autoDetect = true
+        meetings.detected(zoom)
+        XCTAssertEqual(offered, zoom)
+        meetings.autoDetect = false
+        XCTAssertNil(offered)
+        XCTAssertEqual(meetings.phase, .idle)
+        XCTAssertNil(meetings.detectedSource)
+
+        meetings.autoDetect = true
+        XCTAssertNil(offered)
+        meetings.detected(zoom)
+        XCTAssertEqual(offered, zoom)
+        meetings.dismissDetectedCall(quiet: false)
+        XCTAssertEqual(meetings.detectedSource, zoom)
+        meetings.autoDetect = false
+        XCTAssertNil(offered)
+        XCTAssertNil(meetings.detectedSource)
+
+        meetings.autoDetect = true
+        meetings.detected(zoom)
+        XCTAssertEqual(offered, zoom)
+        meetings.dismissDetectedCall(quiet: true)
+        meetings.autoDetect = false
+        XCTAssertNil(offered)
+        XCTAssertNil(meetings.detectedSource)
+        meetings.autoDetect = true
+        meetings.detected(zoom)
+        XCTAssertEqual(meetings.phase, .idle)
+        XCTAssertNil(offered)
+        XCTAssertEqual(meetings.detectedSource, zoom)
+        meetings.autoDetect = false
+    }
+
     func testSpeakerSamplesFollowAudioWhenWallTimeAndHostTimeDiverge() throws {
         let sampler = ScreenNameSampler(source: nil)
         let start = MeetingClock.now.rounded()

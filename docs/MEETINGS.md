@@ -195,6 +195,12 @@ stay plain text. You can still select text across lines.
 
 ## Call detection
 
+Turning off **Offer to record calls** withdraws the current offer, including
+one waiting for dictation to finish. Option-M then starts without a detected
+app or site. An existing recording keeps its source and call-end watch, and
+dictation continues. Turning detection back on requires two fresh hits, even
+for the same call. An explicit dismissal's quiet period still applies.
+
 `CallDetector` polls every 5 s (two hits on the same call to offer, three
 misses to drop the offer) and reads which processes have running input and
 output from Core Audio's process objects

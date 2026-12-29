@@ -43,9 +43,18 @@ import VoiceIQSpeech
     public var onNotesReady: (() -> Void)?
     /// A call was noticed while idle. The caller decides whether to record; nothing starts on its own.
     public var onCallDetected: ((CallSource) -> Void)?
-    /// The noticed call went away before anyone accepted it.
+    /// Withdraw any visible or queued offer, including when detection is disabled.
     public var onCallEnded: (() -> Void)?
-    public var autoDetect: Bool = false { didSet { autoDetect ? detector.start() : detector.stop() } }
+    public var autoDetect: Bool = false {
+        didSet {
+            if autoDetect { detector.start(); return }
+            detector.stop()
+            detectedSource = nil
+            if case .callDetected = phase { phase = .idle }
+            // A manual start can leave an offer queued behind dictation.
+            if oldValue { onCallEnded?() }
+        }
+    }
 
     public let store: MeetingStore
     /// Both providers; the one Settings picks transcribes and writes each step.

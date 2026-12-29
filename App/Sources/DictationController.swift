@@ -226,6 +226,12 @@ final class DictationController {
         // unrelated pill transition (dogfood: resting-dot toggle "didn't work").
         NotificationCenter.default.addObserver(forName: .gtSettingDidChange, object: nil, queue: .main) { [weak self] note in
             let key = note.object as? String
+            // Read each switch position now. Deferring both reads until after
+            // a quick off/on would skip withdrawing the old offer entirely.
+            if key == "meetingDetection" {
+                MainActor.assumeIsolated { self?.applySettingChange(key: key) }
+                return
+            }
             Task { @MainActor in
                 self?.applySettingChange(key: key)
             }
