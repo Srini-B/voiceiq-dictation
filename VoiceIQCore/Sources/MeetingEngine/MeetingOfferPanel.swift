@@ -18,7 +18,8 @@ final class MeetingOfferPanel: NSPanel {
     }
 
     func show(_ alert: MeetingAlert, choose: @escaping (MeetingAlert.Action?) -> Void) {
-        guard occurrence != alert.id, let screen = NSScreen.main else { return }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { hideOffer(); return }
+        guard occurrence != alert.id else { return }
         occurrence = alert.id
         isFloatingPanel = true
         level = .floating

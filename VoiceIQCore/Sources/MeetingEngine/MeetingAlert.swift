@@ -20,6 +20,16 @@ struct MeetingAlert: Sendable {
         meeting.start <= now && now < end
     }
 
+    // Notification Center can fire just before the requested instant. Only
+    // presentation gets this tolerance; recording still requires isCurrent.
+    func canPresent(at now: Date, source: CallSource?) -> Bool {
+        meeting.start.timeIntervalSince(now) <= 1 && now < end && source.map(matches) != true
+    }
+
+    private static func earlier(_ lhs: Self, _ rhs: Self) -> Bool {
+        (lhs.meeting.start, lhs.id) < (rhs.meeting.start, rhs.id)
+    }
+
     /// Notification Center owns dismissal. Never resurrect a cleared banner
     /// from the calendar, even after relaunch. Show one offer at a time.
     static func floating(_ alerts: [Self], delivered: [String: Date], at now: Date,
@@ -28,7 +38,7 @@ struct MeetingAlert: Sendable {
         return alerts.filter { alert in
             guard let shown = delivered[alert.id], alert.isCurrent(at: now) else { return false }
             return now.timeIntervalSince(shown) >= 8
-        }.min { $0.meeting.start < $1.meeting.start }
+        }.min(by: earlier)
     }
 
     func matches(_ source: CallSource) -> Bool {
@@ -40,7 +50,7 @@ struct MeetingAlert: Sendable {
         guard !busy else { return [] }
         var seen = Set<String>()
         return Array(alerts.filter { $0.meeting.start > now && $0.meeting.start < $0.end && seen.insert($0.id).inserted }
-            .sorted { $0.meeting.start < $1.meeting.start }.prefix(48))
+            .sorted(by: earlier).prefix(48))
     }
 
     /// Resolve against a fresh calendar snapshot, never against the next

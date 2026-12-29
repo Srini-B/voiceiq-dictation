@@ -21,6 +21,16 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertTrue(call.matches(zoom))
         XCTAssertFalse(room.matches(zoom))
         XCTAssertFalse(call.matches(.browser(bundleID: "browser", host: "meet.google.com")))
+        let early = now.addingTimeInterval(-0.05)
+        XCTAssertTrue(call.canPresent(at: early, source: nil))
+        XCTAssertFalse(call.isCurrent(at: early))
+        XCTAssertFalse(later.canPresent(at: now, source: nil))
+        XCTAssertFalse(call.canPresent(at: now, source: zoom))
+        XCTAssertTrue(room.canPresent(at: now, source: zoom))
+        let both = [room.id: now, call.id: now]
+        for events in [[call, room], [room, call]] {
+            XCTAssertEqual(MeetingAlert.floating(events, delivered: both, at: now.addingTimeInterval(8), banners: true, busy: false)?.id, call.id)
+        }
         XCTAssertEqual(MeetingAlert.pending(snapshot, at: now, busy: false).map(\.id), ["next", "later"])
         XCTAssertTrue(MeetingAlert.pending(snapshot, at: now, busy: true).isEmpty)
         func route(_ id: String, _ action: String, busy: Bool = false,

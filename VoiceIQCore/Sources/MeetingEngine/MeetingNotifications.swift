@@ -14,7 +14,7 @@ public struct MeetingNotificationToggle: View {
     public init() {}
 
     public var body: some View {
-        Toggle("Notify me when meetings start", isOn: Binding(get: { enabled }, set: { on in
+        Toggle("Notify me when meetings start", isOn: Binding(get: { enabled && !denied }, set: { on in
             requesting = true
             Task {
                 let allowed = on ? (try? await UNUserNotificationCenter.current().requestAuthorization(options: .alert)) == true : false
@@ -24,9 +24,18 @@ public struct MeetingNotificationToggle: View {
             }
         }))
         .disabled(requesting)
+        .task { await checkPermission() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await checkPermission() }
+        }
         if denied {
             Text("Allow notifications for VoiceiQ in System Settings → Notifications.").font(.caption)
         }
+    }
+
+    private func checkPermission() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if !requesting { denied = status == .denied || (enabled && status != .authorized) }
     }
 }
 
@@ -42,6 +51,7 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
     private let panel = MeetingOfferPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
                                           backing: .buffered, defer: false)
     private var nextBoundary: Task<Void, Never>?
+    private var consumed = Set<String>()
 
     public init(meetings: MeetingEngine, record: @escaping (CalendarMeetings.Upcoming) -> Void) {
         self.meetings = meetings
@@ -93,14 +103,17 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
               let joined = CalendarMeetings.alerts(at: now, horizon: 1).first(where: {
             delivered.contains($0.id) && $0.isCurrent(at: now) && $0.matches(source)
         }) else { return false }
-        withdraw(joined.id)
-        return true
+        return consume(joined.id)
     }
 
-    private func withdraw(_ id: String) {
+    // Claim before any suspension, including the hop out of a panel click.
+    // A stale delivery snapshot must not reopen the panel during validation.
+    private func consume(_ id: String) -> Bool {
+        guard id.hasPrefix(MeetingAlert.prefix), consumed.insert(id).inserted else { return false }
         if panel.occurrence == id { panel.hideOffer() }
         center.removeDeliveredNotifications(withIdentifiers: [id])
         refresh()
+        return true
     }
 
     private func updatePanel(_ alerts: [MeetingAlert], delivered: [String: Date], banners: Bool, now: Date) {
@@ -122,9 +135,8 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
         }
         let id = alert.id
         panel.show(alert) { [weak self] choice in
-            guard let self, panel.occurrence == id else { return }
-            guard let choice else { withdraw(id); return }
-            Task { await self.respond(id: id, action: choice.rawValue) }
+            guard let self, panel.occurrence == id, consume(id), let choice else { return }
+            Task { await self.perform(id: id, action: choice.rawValue) }
         }
     }
 
@@ -157,17 +169,23 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
         let enabled = await allowed()
         guard !dirty else { return }
         let now = Date()
-        let alerts = enabled && !meetings.isRecording ? CalendarMeetings.alerts(at: now, horizon: 7 * 86400) : []
-        let dates = Dictionary(notifications.map { ($0.request.identifier, $0.date) }, uniquingKeysWith: max)
-        updatePanel(alerts, delivered: dates, banners: settings.alertStyle == .banner && settings.alertSetting == .enabled, now: now)
-        let future = MeetingAlert.pending(alerts, at: now, busy: busy).filter { alert in
-            // Dismissing a pill leaves detectedSource set until the call ends.
-            // Keep unrelated meetings and later occurrences on the schedule.
-            guard let source = meetings.detectedSource, alert.meeting.start.timeIntervalSince(now) <= 60 else { return true }
+        let snapshot = enabled && !meetings.isRecording ? CalendarMeetings.alerts(at: now, horizon: 7 * 86400) : []
+        if enabled && !meetings.isRecording {
+            consumed.formIntersection(Set(snapshot.map(\.id)).union(delivered))
+        }
+        // Keep delivered evidence for the HUD while it checks a new call.
+        // After dismissal a live source can remain even in the idle phase.
+        let alerts = snapshot.filter { alert in
+            guard !consumed.contains(alert.id) else { return false }
+            guard !busy, let source = meetings.detectedSource,
+                  alert.meeting.start.timeIntervalSince(now) <= 60 else { return true }
             return !alert.matches(source)
         }
+        let dates = Dictionary(notifications.map { ($0.request.identifier, $0.date) }, uniquingKeysWith: max)
+        updatePanel(alerts, delivered: dates, banners: settings.alertStyle == .banner && settings.alertSetting == .enabled, now: now)
+        let future = MeetingAlert.pending(alerts, at: now, busy: busy)
         let wanted = Set(future.map(\.id))
-        let current = Set(alerts.filter { $0.isCurrent(at: now) }.map(\.id))
+        let current = Set(alerts.filter { $0.canPresent(at: now, source: nil) }.map(\.id))
         // A request due this instant may still be crossing to Notification Center.
         center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) && (busy || !current.contains($0)) })
         center.removeDeliveredNotifications(withIdentifiers: delivered.filter { !current.contains($0) })
@@ -190,9 +208,11 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
     }
 
     private func present(id: String) async -> Bool {
-        guard await allowed(), !busy else { return false }
+        guard await allowed(), !busy, !consumed.contains(id) else { return false }
         let now = Date()
-        return CalendarMeetings.alerts(at: now, horizon: 1).contains { $0.id == id && $0.isCurrent(at: now) }
+        return CalendarMeetings.alerts(at: now, horizon: 2).contains {
+            $0.id == id && $0.canPresent(at: now, source: meetings.detectedSource)
+        }
     }
 
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -201,8 +221,12 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
     }
 
     private func respond(id: String, action: String) async {
-        if action == UNNotificationDismissActionIdentifier { withdraw(id); return }
-        guard MeetingAlert.Action(rawValue: action) != nil, await allowed() else { return }
+        guard consume(id), MeetingAlert.Action(rawValue: action) != nil else { return }
+        await perform(id: id, action: action)
+    }
+
+    private func perform(id: String, action: String) async {
+        guard await allowed() else { return }
         let now = Date()
         guard let meeting = MeetingAlert.resolve(id: id, action: action,
             in: CalendarMeetings.alerts(at: now, horizon: 1), at: now, busy: meetings.isRecording) else { return }
