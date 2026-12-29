@@ -228,7 +228,7 @@ enum DictationBoundaries {
             let mapped = ReplacementEngine.apply(rules, to: text, protected: protected)
             guard !terms.isEmpty, mapped != written else { return mapped }
             let ranges = ReplacementEngine.protectedRanges(protected, in: mapped)
-            return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges)
+            return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges, matching: written)
         }
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
         let metric = ["milligram": "mg", "gram": "g", "kilogram": "kg", "microgram": "mcg",

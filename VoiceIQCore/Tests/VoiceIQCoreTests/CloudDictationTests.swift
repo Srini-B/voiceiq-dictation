@@ -954,6 +954,45 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testTermOnlyNamesRespectTheWritersUnchangedWords() async throws {
+        DictionaryStore().add(term: "Stacey")
+        DictionaryStore().add(term: "Jon")
+        let field = FocusedFieldCapture()
+        for before in ["", "Start here.", "Email Stacy first."] {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            for (raw, edit) in [
+                ("Pay Stacy fifty dollars.", "Pay Stacy $50."),
+                ("Don't email Stacy until I approve.", "Don’t email Stacy until I approve."),
+                ("Don't email Stacy until I approve.", "Don't email Stacey until I approve."),
+                ("Don't email Stacy until I approve.", "  Don't email Stacey until I approve.  "),
+                ("Pay Stacy and John fifty dollars.", "Pay Stacey and John $50."),
+                ("Call Priya, no wait, call Stacy at five thirty.", "Call Stacy at 5:30.")
+            ] {
+                var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                input.language = "en"
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, deadline in
+                        if edit.contains("email Stacey") { XCTAssertEqual(deadline, 15, before) }
+                        return (edit, .sameLine)
+                    }
+                }
+                XCTAssertNil(result.notice, "\(before): \(edit)")
+                XCTAssertEqual(result.cleanedTranscript, edit.trimmingCharacters(in: .whitespaces), before)
+            }
+            let raw = "Pay Stacy fifty dollars."
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            for edit in ["Pay Stacy $60.", "Pay Staci $50.", "Pay Stacey $60."] {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, edit)
+                XCTAssertNotEqual(result.cleanedTranscript, edit)
+                if edit.contains("Stacy") { XCTAssertEqual(result.cleanedTranscript, raw, before) }
+            }
+        }
+    }
+
     func testContinuousSpeechUsesDictionarySpellingsAcrossCorrections() async throws {
         let field = FocusedFieldCapture()
         for before in ["", "Start here."] {

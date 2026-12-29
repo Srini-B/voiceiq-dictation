@@ -8,9 +8,11 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 Only a bounded correction can withdraw spoken content. If the check fails, VoiceiQ formats the transcript locally and shows a notice. The local formatter can still resolve a clear “Friday no make that Monday” or remove a repeated field prefix. It never draws replacement words from the rejected answer. **As spoken** skips the local correction. Fix typed text is unchanged.
 
-With “Stacey” in the Dictionary, “Pay Stacy fifty dollars” can become “Pay Stacey $50”. The comparison applies explicit spellings first and checks sound-alikes on the transcript side only. A writer cannot substitute an unrelated name. When the speaker says “the release is ready period new paragraph please test it today”, local formatting can end the sentence and start the next paragraph. “During the grace period new line items are frozen” keeps the words “new line items”.
+With “Stacey” listed without a replacement rule, “Pay Stacy fifty dollars” can become “Pay Stacy $50” or “Pay Stacey $50”. A listed spelling counts only when the writer uses it in place of a matching sound-alike. If the writer keeps “Stacy” but changes the amount, the fallback keeps “Stacy” and the original amount. Explicit Dictionary replacements still take precedence.
 
-The writer can format “Pay fifty dollars” as “Pay $50”. A direct recipient needs more caution. “Send me $50” cannot become “Send him $50”. After “Please send” in a field, an unchanged “the invoice to Priya” needs no warning. A changed continuation after that verb still uses the fallback. The existing field retry rule is unchanged.
+When the speaker says “the release is ready period new paragraph please test it today”, local formatting can end the sentence and start the next paragraph. “During the grace period new line items are frozen” keeps the words “new line items”.
+
+The writer can format “Pay fifty dollars” as “Pay $50”. A direct recipient needs more caution. “Send me $50” cannot become “Send him $50”. After “Please send” in a field, an unchanged “the invoice to Priya” needs no warning. A changed continuation after that verb still uses the fallback. A matching Dictionary spelling alone does not trigger another request without field context.
 
 The local rule can still turn “Call Priya, no wait, call Arun” into “Call Arun”. Each “no wait” can withdraw one single-word name, including a hyphenated name. “Call Priya no wait call Arun no wait call Maya Kumar” keeps “Call Maya Kumar”. The local rule requires a capitalized replacement name, so a lowercase transcript can keep both names. VoiceiQ keeps “Call Priya, no wait, call after lunch” intact because “after lunch” gives a time without naming a replacement.
 

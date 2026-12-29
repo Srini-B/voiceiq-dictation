@@ -226,6 +226,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         var questionContinues: Bool {
             context.focusedField?.surroundingText?.after.contains(#/^[^.!?\n]*\?/#) == true
         }
+        var retainedSpellings = Set<String>()
         func tidied(notice: String?, continuation: String? = nil) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
@@ -238,7 +239,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let layout = checkSpeech && style != .asSpoken ? DictationBoundaries.renderingBreaks(text) : text
             let spoken = Tidy.spoken(layout, style: style, language: language)
             let replaced = ReplacementEngine.apply(rules, to: spoken, protected: spelled)
-            let protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
+            var protectedRanges = ReplacementEngine.protectedRanges(spelled, in: replaced)
+            // A rejected answer can veto a guess, never supply a replacement.
+            if !retainedSpellings.isEmpty {
+                for word in replaced.matches(of: #/\p{L}+/#) where retainedSpellings.contains(word.0.lowercased()) {
+                    protectedRanges.append(word.range)
+                }
+            }
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
@@ -266,18 +273,27 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             var (written, start) = try await AssemblyAIClient.firstSuccess(retryAfter: 5, first: attempt, retry: attempt)
             let before = context.focusedField?.surroundingText?.before ?? ""
             let activeRules = Self.rules(rules, sparing: original)
+            let vocabulary = DictionaryStore().sanitizedVocabulary()
+            func fieldTranscript(_ answer: String) -> String {
+                guard checkSpeech, !vocabulary.isEmpty else { return raw }
+                retainedSpellings.formUnion(answer.matches(of: #/\p{L}+/#).map { $0.0.lowercased() })
+                guard !before.isEmpty else { return raw }
+                let ranges = ReplacementEngine.protectedRanges(protected, in: raw)
+                return SoundAlikeSpelling.apply(vocabulary, to: raw, language: "en", protected: ranges, matching: answer)
+            }
             // The field's text changed what was said: ask once more without it,
             // and keep that answer only when it doesn't do the same. When it
             // does, or fails, neither answer is what was said, so the
             // transcript goes in tidied.
             // The answer without the field keeps the first answer's line start:
             // only the field-aware prompt could judge it.
-            if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
-                                                      transcript: raw, outputScript: context.outputScript,
+            let first = ValidationGate.stripArtifacts(written)
+            if ValidationGate.writesAgainWithoutField(first, before: before,
+                                                      transcript: fieldTranscript(first), outputScript: context.outputScript,
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
                 let again = try await writer(dictationPrompt(context: context, transcript: prose, field: false), model, 8)
                 try Task.checkCancellation()
-                guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
+                guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: fieldTranscript(ValidationGate.stripArtifacts(again.text)),
                                                                      outputScript: context.outputScript, rules: activeRules,
                                                                      hasResolvedSpelling: !protected.isEmpty) else {
                     var fallback = try tidied(notice: Self.changedNotice)
@@ -295,7 +311,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             try Task.checkCancellation()
             // A Dictionary term the writer put in place of a word it doesn't sound like goes back to the word.
-            let vocabulary = DictionaryStore().sanitizedVocabulary()
             guard let guarded = DictionaryTermGuard.apply(ValidationGate.stripArtifacts(written), transcript: raw,
                                                           terms: vocabulary, protected: protected) else {
                 return try tidied(notice: Self.changedNotice)

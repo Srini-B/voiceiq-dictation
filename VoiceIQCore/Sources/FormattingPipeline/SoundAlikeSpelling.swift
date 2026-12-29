@@ -23,6 +23,11 @@ public enum SoundAlikeSpelling {
     private static let maxEdits = 2
 
     public static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>] = []) -> String {
+        apply(terms, to: text, language: language, protected: protected, matching: nil)
+    }
+
+    static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>],
+                      matching written: String?) -> String {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
@@ -33,6 +38,13 @@ public enum SoundAlikeSpelling {
         var output = ""
         var copied = text.startIndex
         let all = words(in: text)
+        // A term already present elsewhere isn't evidence of a spelling edit.
+        // Keep all candidates for ambiguity checks, then limit the winning match.
+        var added: [String: Int] = [:]
+        if let written {
+            for word in words(in: written) { added[word.stem.lowercased(), default: 0] += 1 }
+            for word in all { added[word.stem.lowercased(), default: 0] -= 1 }
+        }
         for (index, word) in all.enumerated() {
             let opensSentence = startsSentence(word.range.lowerBound, in: text)
             let followsCapital = index > 0 && !opensSentence
@@ -43,6 +55,12 @@ public enum SoundAlikeSpelling {
             guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
                   let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
+            if written != nil {
+                let heard = word.stem.lowercased(), name = term.lowercased()
+                guard added[heard, default: 0] < 0, added[name, default: 0] > 0 else { continue }
+                added[heard, default: 0] += 1
+                added[name, default: 0] -= 1
+            }
             output.append(contentsOf: text[copied..<word.range.lowerBound])
             output.append(term)
             output.append(word.possessive)
