@@ -176,9 +176,12 @@ import os
                 || executablePath(pid).flatMap(containingBundle).map(appPaths.contains) == true
             guard ours else { continue }
             matched.append(object)
-            let objectInput = flag(object, kAudioProcessPropertyIsRunningInput)
+            let inputFlag = readFlag(object, kAudioProcessPropertyIsRunningInput)
+            let outputFlag = readFlag(object, kAudioProcessPropertyIsRunningOutput)
+            if checkingEnd && (inputFlag == nil || outputFlag == nil) { return nil }
+            let objectInput = inputFlag == true
             capturing = capturing || objectInput
-            running = running || objectInput || flag(object, kAudioProcessPropertyIsRunningOutput)
+            running = running || objectInput || outputFlag == true
             // A client can still be doing I/O between streams. Check the
             // process itself before treating both directions as stopped.
             if checkingEnd, !running {

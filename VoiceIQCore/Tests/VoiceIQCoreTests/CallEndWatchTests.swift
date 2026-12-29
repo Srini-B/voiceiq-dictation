@@ -63,6 +63,26 @@ final class CallEndWatchTests: XCTestCase {
         }
     }
 
+    func testQuestionWaitsForQuietAndDoesNotRepeatAfterSound() {
+        var watch = CallEndWatch()
+        XCTAssertFalse(watch.update(live, now: zero, lastSound: zero))
+        for second in [5, 10, 15, 20, 21, 26, 31] {
+            let heard = second >= 21 ? 21 : min(second, 11)
+            XCTAssertFalse(watch.update(.ioStopped, now: zero.addingTimeInterval(Double(second)),
+                                        lastSound: zero.addingTimeInterval(Double(heard))))
+            XCTAssertEqual(watch.asksToStop, second == 20)
+        }
+    }
+
+    func testLiveHelperCanOutlastTheCallingApp() {
+        var watch = CallEndWatch()
+        XCTAssertFalse(watch.update(live, now: zero, lastSound: zero))
+        XCTAssertFalse(watch.update(.live(appRunning: false), now: zero.addingTimeInterval(5), lastSound: zero))
+        for second in 10...25 {
+            XCTAssertEqual(watch.update(.exited, now: zero.addingTimeInterval(Double(second)), lastSound: zero), second == 25)
+        }
+    }
+
     func testEarlyQuestionCancelsOnReturnAndKeepSuppressesFallback() {
         var watch = CallEndWatch()
         XCTAssertFalse(watch.update(live, now: zero, lastSound: zero))
