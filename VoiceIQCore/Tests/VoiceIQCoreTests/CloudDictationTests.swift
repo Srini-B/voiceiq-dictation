@@ -49,6 +49,16 @@ final class CloudDictationTests: XCTestCase {
     func testContinuousSpeechBoundedReplacements() async throws {
         var cases: [(String, String, [String])] = [
             ("Meet on the third.", "Meet on the 3rd.", ["Meet on the 4th."]),
+            ("Reduce by 1/20.", "Reduce by 1/20.", ["Reduce by 20/1.", "Reduce by January 20."]),
+            ("Reduce by 1/20 kg.", "Reduce by 1/20 kg.", ["Reduce by 20/1 kg."]),
+            ("Meet on December the 28th.", "Meet on 12/28.", ["Meet on November the 28th."]),
+            ("Meet on the 28th of December.", "Meet on 28/12.", ["Meet on the 28th of November."]),
+            ("Meet on 28 December.", "Meet on December 28.", ["Meet on 28 November."]),
+            ("Reach 500-1000 in revenue.", "Reach 500 to 1000 in revenue.", ["Reach 5,001,000 in revenue."]),
+            ("Text 100 five today.", "Text 100 5 today.", ["Text 1,005 today."]),
+            ("Meet on December twenty eighth, twenty twenty six.", "Meet on December 28, 2026.", ["Meet on December 28, 2025."]),
+            ("Wait one second.", "Wait 1 sec.", ["Wait 2 sec.", "Wait 1 2nd."]),
+            ("Wait one second, then call me.", "Wait 1 sec, then call me.", ["Wait 2 sec, then call me."]),
             ("Meet on May twenty first.", "Meet on May 21st.", ["Meet on May 22nd.", "Meet on May 1st."]),
             ("Meet on May twenty first.", "Meet on May 21.", ["Meet on May 22."]),
             ("Meet on May third.", "Meet on May 3.", ["Meet on May 4."]),

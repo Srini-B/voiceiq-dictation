@@ -172,10 +172,16 @@ enum DictationBoundaries {
                 // a noun (“text one five-dollar coupon”), can join digits.
                 .replacing(#/\b(dial|(?:call|text|reach|contact)(?: me| us)?(?: at| on)?|(?:phone |mobile |cell )?number is) (\+?(?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)(?:[ –-](?:\(?\d+\)?|zero|one|two|three|four|five|six|seven|eight|nine)){0,14})(?=$|[.!?](?:\s|$)|,? (?:please|now|today|tomorrow|in|if|when|for|after|before|to|and|from)\b)/#) { match in
                     let groups = match.2.split { " ()+–-".contains($0) }
-                    let digits = groups.map { group in
+                    if match.1.hasPrefix("reach"), !match.1.hasSuffix(" at"), !match.1.hasSuffix(" on") { return String(match.0) }
+                    let mapped = groups.map { group in
                         group.first?.isNumber == true ? String(group) : ValidationGate.openingNumber([String(group)]).map { String($0.value) } ?? ""
-                    }.joined()
-                    guard (3...15).contains(digits.count), groups.count != 2 || groups.map(\.count) == [3, 4] else { return String(match.0) }
+                    }
+                    let digits = mapped.joined()
+                    guard (3...15).contains(digits.count) else { return String(match.0) }
+                    if mapped.count == 2, mapped.map(\.count) != [3, 4] {
+                        guard groups[0].first?.isNumber == true, groups[1].first?.isLetter == true else { return String(match.0) }
+                        return String(match.1) + " " + mapped.joined(separator: " ")
+                    }
                     return String(match.1) + (digits.first == "0" ? " phone" : " ") + digits
                 }
                 .replacing(#/\b([a-z]+)(?=\d+\b)/#) { match in
@@ -428,6 +434,7 @@ enum DictationBoundaries {
         let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         let years = Set([input, output].flatMap { text in text.matches(of: #/\b(?:19|20)\d\d\b/#).map { String($0.0) } })
         let months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+        let namedMonths = Set((corrected + " " + output).lowercased().split { !$0.isLetter }.map(String.init)).intersection(months)
         // Convert only a matching clock. “I am” and “the PM” aren't
         // clocks, and a second appointment can use a different format.
         let clockReading = #/\b(?:[01]?\d|2[0-3]):[0-5]\d(?: [ap]m)?\b|\b(?:0?[1-9]|1[0-2]) [ap]m\b/#
@@ -594,11 +601,14 @@ enum DictationBoundaries {
             return spokenClocks(text)
                 // A day above twelve fixes the order. Don't guess the locale
                 // for “4/5” or turn a fraction into a date outside a date cue.
-                .replacing(#/\b(on|by|until|from|before|after) (\d{1,2})\/(\d{1,2})\b(?!\/)/#) { match in
+                .replacing(#/\b(on|until|before|after) (\d{1,2})\/(\d{1,2})\b(?=$|[.,!?;\n]| (?:at|and|or|please|instead)\b)/#) { match in
                     guard let first = Int(match.2), let second = Int(match.3),
-                          (1...12).contains(min(first, second)), (13...31).contains(max(first, second)) else { return String(match.0) }
+                          (1...12).contains(min(first, second)), (13...31).contains(max(first, second)),
+                          namedMonths.contains(months[min(first, second) - 1]) else { return String(match.0) }
                     return "\(match.1) \(months[min(first, second) - 1]) \(max(first, second))"
                 }
+                .replacing(#/\b(?:the )?(\d{1,2}(?:st|nd|rd|th)?) (?:of )?(january|february|march|april|may|june|july|august|september|october|november|december)\b/#) { "\($0.2) \($0.1)" }
+                .replacing(#/\b([a-z]+) the (?=\w)/#) { months.contains(String($0.1)) ? String($0.1) + " " : String($0.0) }
                 // Don't supply a period for a bare hour. Only compare a
                 // complete 24-hour clock against an explicit AM/PM reading.
                 .replacing(clockReading) { match in
@@ -623,9 +633,13 @@ enum DictationBoundaries {
                 .replacing(#/\b0(\d)(?=:\d\d\b)/#) { String($0.1) }
                 .replacing(#/\b(nineteen|twenty) ([a-z]+(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)\b/#) { match in
                     let parts = match.2.split { $0 == " " || $0 == "-" }.map(String.init)
+                    let prefix = match.0.base[..<match.range.lowerBound].suffix(48)
+                    let date = prefix.firstMatch(of: #/\b([a-z]+) (?:the )?(?:(?:twenty|thirty)[ -])?([a-z0-9]+),? $/#)
+                    let afterDay = date.map { months.contains(String($0.1)) &&
+                        (ValidationGate.ordinalValue(String($0.2)) != nil || $0.2.contains(#/^\d{1,2}(?:st|nd|rd|th)?$/#)) } ?? false
                     guard let year = ValidationGate.openingNumber(parts), year.count == parts.count,
                           (10...99).contains(year.value),
-                          match.0.base[..<match.range.lowerBound].suffix(16).contains(#/\b(?:in|by|before|after|until|from|to|since|year|during|through|of) $/#) || match.range.lowerBound == match.0.base.startIndex,
+                          afterDay || prefix.contains(#/\b(?:in|by|before|after|until|from|to|since|year|during|through|of) $/#) || prefix.isEmpty,
                           match.0.base[match.range.upperBound...].prefixMatch(of: #/(?:-| (?:dollars?|pounds?|rupees?|euros?|yen|percent|million|billion|thousand|hundred)\b)/#) == nil else { return String(match.0) }
                     let digits = (match.1 == "twenty" ? "20" : "19") + String(year.value)
                     return years.contains(digits) ? digits : String(match.0)
@@ -859,9 +873,14 @@ enum DictationBoundaries {
         func numbers(_ tokens: [String]) -> [String] {
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count else { return nil }
-                if tokens[i] == "second", i > 0, i + 1 < tokens.count,
-                   tokens[i - 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i - 1]]) != nil,
-                   ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"].contains(tokens[i + 1]) { return nil }
+                if tokens[i] == "second", i > 0,
+                   tokens[i - 1].first?.isNumber == true || ValidationGate.openingNumber([tokens[i - 1]]) != nil {
+                    // Only a round tens word can form a compound ordinal.
+                    // Keep “May twenty second” distinct from “wait one second”.
+                    let tens = ValidationGate.openingNumber([tokens[i - 1]])?.value ?? 0
+                    if !(20...90).contains(tens) || tens % 10 != 0 { return nil }
+                    if i + 1 < tokens.count, ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"].contains(tokens[i + 1]) { return nil }
+                }
                 return ValidationGate.ordinalValue(tokens[i])
             }
             return tokens.indices.compactMap { i in
