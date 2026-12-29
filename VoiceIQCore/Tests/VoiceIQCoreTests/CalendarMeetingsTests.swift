@@ -1,8 +1,24 @@
 #if os(macOS)
+import Combine
 import XCTest
 @testable import VoiceIQCore
 
 final class CalendarMeetingsTests: XCTestCase {
+    @MainActor func testDismissedCallPublishesItsEndWhileIdle() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let engine = MeetingEngine(clients: .keyless, store: MeetingStore(root: root))
+        let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        engine.detected(zoom)
+        engine.dismissDetectedCall(quiet: false)
+        XCTAssertEqual(engine.phase, .idle)
+        var sources = [CallSource?]()
+        let observation = engine.$detectedSource.sink { sources.append($0) }
+        withExtendedLifetime(observation) { engine.detected(nil) }
+        XCTAssertEqual(engine.phase, .idle)
+        XCTAssertEqual(sources, [zoom, nil])
+    }
+
     func testMeetingAlertRoutesOnlyExplicitCurrentActions() {
         let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
         let link = CalendarMeetings.Upcoming.Join(app: "Zoom", url: URL(string: "https://zoom.us/j/123")!)

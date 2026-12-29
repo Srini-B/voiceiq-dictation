@@ -70,11 +70,13 @@ public final class MeetingNotifications: NSObject, UNUserNotificationCenterDeleg
                    ![Self.key, "calendarForMeetings"].contains(note.object as? String ?? "") { return }
                 refresh()
             }.store(in: &subscriptions)
-        // @Published sends before the property changes. Read phase on the next turn.
-        meetings.$phase.receive(on: DispatchQueue.main).sink { [weak self] _ in
-            if self?.meetings.isRecording == true { self?.panel.hideOffer() }
-            self?.refresh()
-        }.store(in: &subscriptions)
+        // A dismissed call can end while phase stays idle. Restore the next
+        // meeting's alert immediately, reading both values after willSet.
+        meetings.$phase.combineLatest(meetings.$detectedSource.removeDuplicates())
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                if self?.meetings.isRecording == true { self?.panel.hideOffer() }
+                self?.refresh()
+            }.store(in: &subscriptions)
         Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in
             if UserDefaults.standard.bool(forKey: Self.key) { self?.refresh() }
         }.store(in: &subscriptions)

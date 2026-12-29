@@ -167,7 +167,7 @@ import VoiceIQSpeech
     }
 
     /// The call the detector currently sees, whether or not it was accepted.
-    public private(set) var detectedSource: CallSource?
+    @Published public private(set) var detectedSource: CallSource?
 
     public init(clients: CloudClients, store: MeetingStore = MeetingStore(),
                 hasKey: @escaping @Sendable () -> Bool = { KeychainStore.loadAPIKey() != nil },
