@@ -110,7 +110,7 @@ import VoiceIQSpeech
     }
 
     public func toggleMicMute(displayed: RecordingMic) {
-        guard isRecording, let mic, displayed == micMute else { return }
+        guard isRecording, let mic, micMute.acceptsToggle(from: displayed) else { return }
         mic.toggleMute(displayed: displayed)
     }
 

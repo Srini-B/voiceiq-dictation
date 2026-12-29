@@ -44,6 +44,18 @@ final class MeetingCaptureTests: XCTestCase {
         XCTAssertFalse(mic.missingBuffers(muted: false, now: 22))
     }
 
+    func testShortExcludedDictationRestartsMicGraceBetweenTicks() {
+        let mic = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
+                         failure: MeetingWriteFailure {}, source: nil) { _ in }
+        mic.clock.captureStarted(at: 10)
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 10))
+        mic.excludeDictation(true, at: 14.2)
+        mic.excludeDictation(false, at: 14.7)
+        mic.finishDictationDrain()
+        XCTAssertFalse(mic.missingBuffers(muted: false, now: 15))
+        XCTAssertTrue(mic.missingBuffers(muted: false, now: 19.7))
+    }
+
     func testFirstMicBufferAfterMutePauseAndRouteChange() throws {
         let mic = MicTap(url: FileManager.default.temporaryDirectory.appendingPathComponent("mic.caf"),
                          failure: MeetingWriteFailure {}, source: nil) { _ in }

@@ -65,12 +65,14 @@ public final class MicTap: @unchecked Sendable {
 
     func missingBuffers(muted: Bool, now: Double) -> Bool {
         let state = clock.snapshot
-        guard !muted, state.pausedAt == nil, !mute.withLock({ $0.pending || $0.untimed }),
+        let exclusion = mute.withLock { $0 }
+        guard !muted, state.pausedAt == nil, !exclusion.pending, !exclusion.untimed,
               ioQueue.sync(execute: { track.waitingForBuffer }) else {
             waitingSince = nil
             return false
         }
-        let since = max(waitingSince ?? now, state.resumedAt ?? 0)
+        // A short dictation can start and finish between monitor ticks.
+        let since = max(waitingSince ?? now, state.resumedAt ?? 0, exclusion.dictations.last?.upperBound ?? 0)
         waitingSince = since
         return now - since >= 5
     }
@@ -107,6 +109,7 @@ public final class MicTap: @unchecked Sendable {
                 state.dictations[state.dictations.count - 1] = last.lowerBound ..< time
             }
         }
+        if active { control.async { [weak self] in self?.monitor?.refresh() } }
     }
 
     /// Without input timestamps keep the old, conservative drain boundary.
@@ -177,7 +180,7 @@ public final class MicTap: @unchecked Sendable {
             writer?.close(); writer = nil
             throw error
         }
-        monitor = RecordingMicMonitor(queue: control, route: { [weak self] in
+        let monitor = RecordingMicMonitor(queue: control, route: { [weak self] in
             guard let self else { return nil }
             let call = self.source.flatMap(CallDetector.processes(for:))
             return .recorded(self.deviceID, call: call?.inputDevice)
@@ -189,6 +192,7 @@ public final class MicTap: @unchecked Sendable {
             self.updateLocalMute(local)
             DispatchQueue.main.async { self.muteChanged(snapshot) }
         })
+        control.sync { self.monitor = monitor }
         _ = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &defaultInputAddress, control, deviceListener)
         listening = true
     }

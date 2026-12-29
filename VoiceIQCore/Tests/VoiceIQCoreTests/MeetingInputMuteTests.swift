@@ -280,6 +280,19 @@ final class MeetingInputMuteTests: XCTestCase {
         XCTAssertEqual(writes, [true])
     }
 
+    func testWarningClearingDoesNotDropMuteOrAllowStaleUnmute() {
+        let session = start()
+        session.propertyChanged(mic)
+        var warning = session.snapshot
+        warning.missingBuffers = true
+        XCTAssertTrue(session.snapshot.acceptsToggle(from: warning))
+        session.toggle(displayed: warning) { self.mic }
+        XCTAssertEqual(writes, [true])
+        let muted = session.snapshot
+        session.propertyChanged(.init(id: 12, uid: "replacement"))
+        XCTAssertFalse(session.snapshot.acceptsToggle(from: muted))
+    }
+
     func testInitialMuteCannotFollowAReplacement() {
         let session = start()
         session.propertyChanged(mic)

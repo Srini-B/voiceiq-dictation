@@ -22,6 +22,12 @@ public struct RecordingMic: Equatable, Sendable {
     public var isMuted: Bool { state.isMuted }
     fileprivate let revision = UUID()
     public static let live = RecordingMic(state: .live, name: "Microphone")
+
+    func acceptsToggle(from displayed: RecordingMic) -> Bool {
+        // The first-buffer warning changes the display, not the route.
+        if displayed.isMuted { return self == displayed }
+        return state == .live && revision == displayed.revision
+    }
 }
 
 /// All operations run on the recording's serial control queue. A notification
@@ -139,8 +145,7 @@ final class MeetingInputMute {
         if displayed.isMuted {
             guard snapshot == displayed else { return }
             unmute(current, displayed: displayed.state)
-        } else if snapshot.revision == displayed.revision {
-            // The first-buffer warning changes the display, not the route.
+        } else if snapshot.acceptsToggle(from: displayed) {
             mute(current)
         } else {
             // Never redirect a stale Mute click to the replacement mic.
