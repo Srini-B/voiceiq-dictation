@@ -917,7 +917,7 @@ enum DictationBoundaries {
             return !(20...90).contains(value) || value % 10 != 0 || (i > 1 && ["a", "an"].contains(tokens[i - 2]))
                 || (i + 1 < tokens.count && durationNouns.contains(tokens[i + 1]))
         }
-        func numbers(_ tokens: [String]) -> [String] {
+        func numbers(_ tokens: [String], keepingWords: Bool = false) -> [String] {
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count, !durationSecond(tokens, at: i) else { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
@@ -943,7 +943,7 @@ enum DictationBoundaries {
                 let value: String
                 if token.first?.isNumber == true { value = token }
                 else if let part = ValidationGate.openingNumber([token]) { value = String(part.value) }
-                else { return nil }
+                else { return keepingWords ? token : nil }
                 let sign = i > 0 && ["minus", "negative"].contains(tokens[i - 1]) ? "-" : ""
                 let next = i + 1 < tokens.count ? tokens[i + 1] : ""
                 if let unit = ordinal(at: i + 1), unit < 10, let tens = Int(value),
@@ -966,20 +966,12 @@ enum DictationBoundaries {
             for note in PromptV1.spelledWords(corrected).reversed() {
                 if let replacement = note.spelled { spelled.replaceSubrange(note.span, with: replacement) }
             }
-            func content(_ tokens: [String]) -> [String] {
-                numericContent(tokens).map { word in
-                    let token = word == "sec" ? "second" : word
-                    if token == "are" { return "is" }
-                    if let value = ValidationGate.ordinalValue(token) { return "ordinal\(value)" }
-                    if let match = token.wholeMatch(of: #/(\d+)(?:st|nd|rd|th)/#) { return "ordinal" + match.1 }
-                    return ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
-                }
-            }
             func expandedContact(_ text: String) -> [String] {
                 // Only fold the article at a sentence boundary, never after
                 // a recipient verb ("Call Bill" and "Call the bill").
                 let status = text.replacing(#/(^|[.!?\n]\s*)the (?=(?:report|invoice|file|document|attachment) (?:is )?(?:ready|late|due|available|missing|pending|complete)\b)/#) { String($0.1) }
-                return content(words(status.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")))
+                let tokens = words(status.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is"))
+                return numbers(tokens.map { $0 == "are" ? "is" : $0 == "sec" ? "second" : $0 }, keepingWords: true)
             }
             let left = expandedContact(spelled == corrected ? original : datesAndTimes(spelled)), right = expandedContact(proposal)
             if left.count != right.count {

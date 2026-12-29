@@ -50,6 +50,9 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("Call Priya on May twenty first.", "Call Priya on May 21st.", ["Call Maya on May 21st.", "Call Priya on May 1st."]),
+            ("Email Jo on March twenty second.", "Email Jo on March 22.", ["Email Jo on May 22.", "Email Jo on March 2."]),
+            ("Remind Arun on July 31st.", "Remind Arun on July thirty first.", ["Remind Arun on July thirtieth."]),
             ("Send invoice to Priya.", "Send the invoice to Priya.", ["Send the invoice to Maya.", "Send the invoice to Priya and Jo."]),
             ("Call Priya. Report ready.", "Call Priya. The report is ready.", ["Call Maya. The report is ready.", "Call Priya. The report was ready.", "Call Priya. The report is not ready."]),
             ("Call Priya. Send Bill to Maya.", "Call Priya. Send Bill to Maya.", ["Call Priya. Send the bill to Maya."]),
