@@ -25,6 +25,29 @@ public struct DictionarySnapshot: Codable, Equatable, Sendable {
     /// offline with an old copy.
     static let tombstoneLifetime: TimeInterval = 180 * 86_400
 
+    /// A local change must beat the version we saw, even if the clock went
+    /// backwards. Equal timestamps can merge removed forms back into an edit.
+    func saving(_ edited: [DictionaryEntry], now: Date) -> DictionarySnapshot {
+        let previous = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func stamp(_ id: UUID) -> Date {
+            let latest = max(previous[id]?.updatedAt ?? .distantPast, tombstones[id.uuidString] ?? .distantPast)
+            return now > latest ? now : Date(timeIntervalSinceReferenceDate: latest.timeIntervalSinceReferenceDate.nextUp)
+        }
+
+        var result = self
+        result.entries = edited.map { entry in
+            if let old = previous[entry.id], old.sameContent(as: entry) { return old }
+            var changed = entry
+            changed.updatedAt = stamp(entry.id)
+            return changed
+        }
+        let kept = Set(edited.map(\.id))
+        for id in previous.keys where !kept.contains(id) {
+            result.tombstones[id.uuidString] = stamp(id)
+        }
+        return result
+    }
+
     /// Combines two copies. The same result on every device, whatever the
     /// order: the newer version of each entry wins, a deletion wins over any
     /// version it postdates, and two entries for the same word (added

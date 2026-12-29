@@ -1497,7 +1497,11 @@ key-value storage value, `dictionary.v1`, in the store both apps share
 Every local edit and every change from iCloud merges the two copies with
 `DictionarySnapshot.merge` and writes the result to both sides:
 
-- each entry carries `updatedAt`; the newer version wins;
+- each entry carries `updatedAt`; the newer version wins. Local edits and
+  deletions use the clock or, if it hasn't advanced, the next representable
+  time after that ID's last known edit or deletion. Unchanged words keep
+  their stored times. Independent edits made before either device syncs
+  still depend on the two clocks;
 - deletions are kept as tombstones for 180 days, so an older copy on another
   device does not bring a deleted word back;
 - the same word added on two devices becomes one entry (the older one,

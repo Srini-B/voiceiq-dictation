@@ -166,19 +166,7 @@ public struct DictionaryStore: Sendable {
     /// `updatedAt` and removed ones a tombstone, so sync can tell the edit
     /// from an older copy on another device.
     public func save(_ entries: [DictionaryEntry]) {
-        let now = Date()
-        let previous = Dictionary(self.entries().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var stamped = entries
-        for index in stamped.indices {
-            if let old = previous[stamped[index].id], old.sameContent(as: stamped[index]) { continue }
-            stamped[index].updatedAt = now
-        }
-        var tombstones = self.tombstones()
-        let kept = Set(stamped.map(\.id))
-        for id in previous.keys where !kept.contains(id) {
-            tombstones[id.uuidString] = now
-        }
-        write(DictionarySnapshot(entries: stamped, tombstones: tombstones), origin: "local")
+        write(snapshot().saving(entries, now: Date()), origin: "local")
     }
 
     // MARK: - Sync

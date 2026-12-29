@@ -315,6 +315,44 @@ final class DictionaryImportTests: XCTestCase {
         XCTAssertEqual(store.entries().map(\.term), ["Qrinzo", "Qrinzox"])
     }
 
+    func testDictionaryChangesSurviveClockRollback() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var word = DictionaryEntry(term: "Qrinzo", misspellings: ["krinzo"], starred: true)
+        word.updatedAt = now.addingTimeInterval(100)
+        let stale = DictionarySnapshot(entries: [word])
+        word.starred = false
+        word.misspellings = []
+        let saved = stale.saving([word], now: now)
+        let edited = try JSONDecoder().decode(DictionarySnapshot.self, from: JSONEncoder().encode(saved))
+        XCTAssertGreaterThan(try XCTUnwrap(edited.entries.first).updatedAt, word.updatedAt)
+        let deleted = edited.saving([], now: now)
+        let restored = deleted.saving([word], now: now)
+        for (new, old) in [(edited, stale), (deleted, stale), (deleted, edited), (restored, deleted)] {
+            XCTAssertEqual(DictionarySnapshot.merge(new, old, now: now), new)
+            XCTAssertEqual(DictionarySnapshot.merge(old, new, now: now), new)
+        }
+    }
+
+    func testDictionaryDevicesKeepIndependentEditsAndLaterRename() {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var first = DictionaryEntry(term: "Qrinzo")
+        var second = DictionaryEntry(term: "Vexlo")
+        first.createdAt = now.addingTimeInterval(-2)
+        second.createdAt = now.addingTimeInterval(-1)
+        let base = DictionarySnapshot().saving([first, second], now: now)
+        first.term = "Qrinza"
+        second.starred = true
+        let mac = base.saving([first, second], now: now.addingTimeInterval(1))
+        first.term = "Qrinzi"
+        let later = now.addingTimeInterval(2)
+        let phone = base.saving([first, base.entries[1]], now: later)
+        first.updatedAt = later
+        second.updatedAt = now.addingTimeInterval(1)
+        let expected = DictionarySnapshot(entries: [first, second])
+        XCTAssertEqual(DictionarySnapshot.merge(mac, phone, now: later), expected)
+        XCTAssertEqual(DictionarySnapshot.merge(phone, mac, now: later), expected)
+    }
+
     /// The same word added on two devices, heard different ways, syncs to
     /// one entry heard both ways.
     func testSyncJoinsTheHeardFormsOfOneWordAddedOnTwoDevices() {
