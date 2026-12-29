@@ -41,3 +41,16 @@ the panel is visible, Option-M after a covered call ends or detection stops,
 and focus during dictation and recording in signed Mac test mode.
 To disable, turn off meeting start alerts; the next refresh clears only
 VoiceiQ meeting notifications.
+
+## 2026-12-29: One titled panel before release
+
+After #492 merged, cyron asked for the invite title and one notification.
+Keep the persistent window and remove system delivery, including its permission
+prompt. No release shipped the old scheduling path. The panel requires a running
+Mac app and shows titles on screen, including during Focus. No titles enter
+Notification Center. The auto-stop change will reuse the same window and its
+ID-scoped dismissal so a stale calendar refresh cannot hide a stop question.
+
+The synthetic policy check covers simultaneous starts, a renamed invite,
+dismissal, recording, and a matching call followed by a different call on the
+same service. Turn off **Notify me when meetings start** to disable start offers.

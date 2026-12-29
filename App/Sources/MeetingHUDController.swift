@@ -15,7 +15,6 @@ final class MeetingHUDController {
     private var cancellables: Set<AnyCancellable> = []
     private var pendingPrompt: CallSource?
     private var promptDismiss: Task<Void, Never>?
-    private var offerCheck: Task<Void, Never>?
     var notifications: MeetingNotifications?
 
     /// Set by DictationController: paint a pill state (honours the idle-dot preference).
@@ -54,12 +53,8 @@ final class MeetingHUDController {
         meetings.onCallDetected = { [weak self] source in
             guard let self else { return }
             withdrawOffer()
-            offerCheck = Task { [weak self] in
-                guard let self else { return }
-                let offered = await notifications?.alreadyOffered(source) == true
-                guard !Task.isCancelled, meetings.phase == .callDetected(source) else { return }
-                if offered { meetings.dismissDetectedCall(quiet: false) } else { offer(source) }
-            }
+            if notifications?.alreadyOffered(source) == true { meetings.dismissDetectedCall(quiet: false) }
+            else { offer(source) }
         }
         meetings.onCallEnded = { [weak self] in self?.withdrawOffer() }
 
@@ -129,7 +124,6 @@ final class MeetingHUDController {
     }
 
     private func withdrawOffer() {
-        offerCheck?.cancel()
         pendingPrompt = nil
         promptDismiss?.cancel()
         if case .meetingPrompt = hud.model.state { setPill(restingPill()) }

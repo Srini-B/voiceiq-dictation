@@ -156,20 +156,18 @@ public enum CalendarMeetings {
     }
 
     #if os(macOS)
-    /// Re-query occurrences even on a cold launch. Never put an EventKit ID,
-    /// title, attendees or a meeting password in a notification request.
-    static func alerts(at now: Date, horizon: TimeInterval) -> [MeetingAlert] {
+    /// Include the next minute for the start timer and overlapping events
+    /// for revalidation. A rename keeps the same occurrence; a new link doesn't.
+    static func alerts(at now: Date) -> [MeetingAlert] {
         guard SettingsStore().calendarForMeetings, isAuthorized else { return [] }
-        // EventKit returns overlapping occurrences, even when they started
-        // before the query window. Keep the action valid for the whole event.
-        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(horizon), calendars: nil)
+        let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(120), calendars: nil)
         return store.events(matching: predicate).compactMap { event in
             guard event.endDate > now, isMeeting(event) else { return nil }
             let meeting = upcoming(event)
             let key = [event.calendarItemIdentifier, String(meeting.start.timeIntervalSince1970),
                        meeting.join?.url.absoluteString ?? ""].joined(separator: "\n")
             let digest = Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
-            return MeetingAlert(id: MeetingAlert.prefix + digest, meeting: meeting, end: event.endDate)
+            return MeetingAlert(id: digest, meeting: meeting, end: event.endDate)
         }
     }
     #endif
