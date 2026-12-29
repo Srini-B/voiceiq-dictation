@@ -50,16 +50,8 @@ public enum Tidy {
     /// its mark. "As spoken" keeps every word.
     public static func spoken(_ text: String, style: TidyStyle, language: String?) -> String {
         guard style != .asSpoken else { return text }
-        let marked = renderingMarks(text, language: language)
-        guard isEnglish(language) else { return marked }
-        // Disfluencies after the self-corrections, which read the cues and commas as said;
-        // questions last, so "did you, have you seen it" is asked by what is left.
-        let fluent = SpokenDisfluencies.removing(from: SpokenRepairs.correcting(Hesitations.removing(from: marked)))
-        return SpokenRepairs.askingQuestions(fluent)
-    }
-
-    static func renderingMarks(_ text: String, language: String?) -> String {
-        let addressed = isEnglish(language) ? SpokenAddresses.joining(in: text) : text
+        let english = isEnglish(language)
+        let addressed = english ? SpokenAddresses.joining(in: text) : text
         // Symbols first: "open quote are you ready question mark close quote"
         // converts the mark inside the quotation it opens.
         // A spoken comma survives the line break after it ("Dear Sam comma new
@@ -67,8 +59,13 @@ public enum Tidy {
         let placeholder: Character = "\u{E000}"
         let symbols = SpokenMarks.symbols(in: addressed.replacingOccurrences(of: String(placeholder), with: ""),
                                           language: language, comma: placeholder)
-        return SpokenMarks.layout(in: symbols, language: language)
+        let marked = SpokenMarks.layout(in: symbols, language: language)
             .replacingOccurrences(of: String(placeholder), with: ",")
+        guard english else { return marked }
+        // Disfluencies after the self-corrections, which read the cues and commas as said;
+        // questions last, so "did you, have you seen it" is asked by what is left.
+        let fluent = SpokenDisfluencies.removing(from: SpokenRepairs.correcting(Hesitations.removing(from: marked)))
+        return SpokenRepairs.askingQuestions(fluent)
     }
 
     /// `text` in `style`. Trimmed first; an empty dictation stays empty.

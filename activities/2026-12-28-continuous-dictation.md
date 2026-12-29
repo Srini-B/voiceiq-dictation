@@ -1,5 +1,13 @@
 # 2026-12-28: Continuous dictation (#483)
 
+## 29 December: deferred from 0.30.0
+
+After eight blocked reviews, #486 closed unmerged. `keep/continuous-repairs-486` preserves #483, #484 and the last reviewed revision (100750c2). The original branch retains the unreviewed follow-up af08b7c5. The reports remain on BlueLobster under `~/agy-reviews/voiceiq-c54f-486*.json`.
+
+Reverting #484 and #483 in that order restores the v0.29.1 formatting sources and the exact #482 cloud service and tests. The revert leaves Stop and insertion code untouched. Its PR records the differential test against v0.29.1 and the build checks. Parity includes the old limitations, not a guarantee that a writer preserves meaning. Reintroduce the feature only after reviewing the remaining failures on the retained branch.
+
+## Original implementation
+
 Fast speech is the usual case. Changing the pause timer would miss false stops inside a turn. We kept capture, provider settings, draft timing and the raw history field unchanged. The shared text path repairs narrow English patterns and checks writer output locally. A failure uses the existing fallback rather than spending another request or guessing a missing word.
 
 Offline controls pair run-ons and false stops with paced text, then inject changed conditions, negations, questions and amounts. Review caught a false rejection of equivalent money formats, so the guard reuses the existing number parser. No live accuracy claim or personal recordings. Revert the PR to restore prior behavior; no stored data changes.

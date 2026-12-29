@@ -165,10 +165,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return result
         }
         let body = context.withoutStopPhrase(transcript.text, recordingProvider: .gemini)
-        let language = transcript.language ?? SettingsStore().dictationLanguage.code ?? detectedLanguage(body)
-        let prose = Tidy.isEnglish(language) ? DictationBoundaries.repair(body) : body
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
-                                           to: prose.trimmingCharacters(in: .whitespacesAndNewlines))
+                                           to: body.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
         var result = TranscriptionResult(rawTranscript: body, cleanedTranscript: text, modelID: transcript.model)
         result.language = transcript.language
@@ -219,19 +217,16 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
-        let heardLanguage = transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-            ?? Self.detectedLanguage(raw)
-        let checkSpeech = !typed && context.outputScript == .native && Tidy.isEnglish(heardLanguage)
-        let prose = checkSpeech ? DictationBoundaries.repair(raw) : raw
-        var questionContinues: Bool {
-            context.focusedField?.surroundingText?.after.contains(#/^[^.!?\n]*\?/#) == true
+        var heardLanguage: String? {
+            transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+                ?? (typed ? Self.detectedLanguage(raw) : nil)
         }
-        func tidied(notice: String?, continuation: String? = nil) throws -> TranscriptionResult {
+        func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? continuation ?? DictationBoundaries.correcting(prose) : raw)
+            let text = keepNotes ? original : raw
             let spelled = keepNotes ? [] : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -241,10 +236,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let corrected = SoundAlikeSpelling.apply(terms, to: replaced, language: language ?? "en", protected: protectedRanges)
             var result = transcript
             result.cleanedTranscript = Tidy.styled(corrected, style: style, language: language)
-            if checkSpeech, style != .asSpoken, !raw.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
-               result.cleanedTranscript.hasSuffix("?"), questionContinues {
-                result.cleanedTranscript.removeLast()
-            }
             result.notice = notice
             guard !result.cleanedTranscript.isEmpty else { throw TranscriptionError.emptyTranscript }
             return result
@@ -253,8 +244,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
         }
         let model = settings.writingModel(for: provider)
-        let neutral = checkSpeech && settings.neutralVoice
-        let prompt = dictationPrompt(context: context, transcript: prose)
+        let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
+            && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
+        let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second
             // attempt starts after 5 s or a lost connection, and the tidied
@@ -274,7 +266,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if ValidationGate.writesAgainWithoutField(ValidationGate.stripArtifacts(written), before: before,
                                                       transcript: raw, outputScript: context.outputScript,
                                                       rules: activeRules, hasResolvedSpelling: !protected.isEmpty) {
-                let again = try await writer(dictationPrompt(context: context, transcript: prose, field: false), model, 8)
+                let again = try await writer(dictationPrompt(context: context, transcript: raw, field: false), model, 8)
                 try Task.checkCancellation()
                 guard ValidationGate.acceptedWithoutField(again.text, before: before, transcript: raw,
                                                                      outputScript: context.outputScript, rules: activeRules,
@@ -292,40 +284,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                                           terms: DictionaryStore().sanitizedVocabulary(), protected: protected) else {
                 return try tidied(notice: Self.changedNotice)
             }
-            let candidate = checkSpeech ? DictationBoundaries.repair(guarded) : guarded
-            let unechoed = ValidationGate.droppingEcho(candidate, before: before, transcript: raw, start: start)
-            if checkSpeech && !unechoed.isEmpty {
-                // Compare the same span on both sides. A restart may already
-                // have been shortened by the writer or by droppingEcho.
-                let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
-                // A restart can hide the first verb of “Call Priya, no wait,
-                // call Arun”. Restore only the spoken prefix for comparison.
-                let restore = expected != prose && prose.hasSuffix(expected) && DictationBoundaries.correcting(prose) != prose
-                var comparison = unechoed
-                if restore {
-                    let prefix = prose.dropLast(expected.count)
-                    if let last = prefix.last, let first = unechoed.first,
-                       last.isLetter || last.isNumber, first.isLetter || first.isNumber {
-                        comparison = " " + comparison
-                    }
-                    comparison = String(prefix) + comparison
-                }
-                if !DictationBoundaries.accepts(comparison, heard: restore ? prose : expected, questionContinues: questionContinues) {
-                    // The repeated verb can identify a correction. Remove it
-                    // after resolving the name but before adding bullets.
-                    if style == .lists, expected != prose {
-                        let continuation = ValidationGate.droppingEcho(DictationBoundaries.correcting(prose), before: before,
-                                                                       transcript: raw, start: start)
-                        return try tidied(notice: Self.changedNotice, continuation: continuation)
-                    }
-                    var fallback = try tidied(notice: Self.changedNotice)
-                    if expected != prose {
-                        fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
-                                                                                transcript: raw, start: start)
-                    }
-                    return fallback
-                }
-            }
+            let unechoed = ValidationGate.droppingEcho(guarded, before: before, transcript: raw, start: start)
             let continued = ValidationGate.continuingSentence(unechoed.trimmingCharacters(in: .whitespacesAndNewlines), before: before)
             let numbered = ValidationGate.restoringListNumber(continued, before: before, transcript: raw)
             // After the email layout: a spoken "new line" wins over it.
