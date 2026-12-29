@@ -126,6 +126,77 @@ enum DictationBoundaries {
         return forms
     }()
 
+    private static let imperatives: Set<String> = ["ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
+        "share", "review", "book", "schedule", "update", "create", "remove", "ask", "tell", "notify", "invite", "remind", "reply",
+        "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check",
+        "submit", "fix", "upload", "add", "write", "give", "assign", "deliver", "transfer", "push", "revert", "restart", "print", "sign", "build", "test"]
+
+    // Only a veto. Compare the whole utterance before a field restart can
+    // hide “Send”, and before resolving corrections or folding verb tense.
+    static func requiresTranscript(_ text: String, candidate: String, before: String) -> Bool {
+        let actions = imperatives.union(actionForms.values).union(["meet", "use", "walk", "take", "reach", "count", "set", "order",
+            "increase", "reduce", "quote", "watch", "skip", "keep", "let", "spend", "exceed", "show", "make", "cc", "bcc"])
+        let source = text.lowercased()
+        let field = before.lowercased().split(whereSeparator: \.isWhitespace).last
+        if let field, field != "please", actions.contains(String(field)) { return true }
+        func content(_ value: String) -> [Substring] {
+            value.matches(of: #/[\p{L}\p{M}\p{N}]+|[\p{S}%]/#).map { $0.0 }
+        }
+        let said = content(source), proposed = content(candidate.lowercased())
+        guard said != proposed else { return false }
+        if !PromptV1.spelledWords(text).isEmpty || source.contains(#/\b(?:spelled|(?:with|without) (?:a|an|the) [a-z]\b)/#) { return true }
+        // Direct objects include pronouns and multiword names, even without capitals.
+        let recipient = #/\b(?:send|forward|give|assign|deliver|transfer|copy|write)\s+(?:me|us|you|him|her|them|[\p{L}'’-]+(?: [\p{L}'’-]+){0,2} (?:this|that|these|those|the|a|an|my|your|our|their))\b/#
+        if source.contains(recipient) {
+            // Allow the local repeat cleanup only when it drops one duplicate opener.
+            return said.count < 2 || said[0] != said[1] || !said.dropFirst().elementsEqual(proposed)
+                || SpokenDisfluencies.removing(from: text).lowercased() != candidate.lowercased()
+        }
+        guard said.contains(where: { actions.contains(String($0)) }) else { return false }
+        // Check for a reply anywhere, not just at the start of the first sentence.
+        if proposed.starts(with: said), proposed.dropFirst(said.count).contains(where: { $0.first?.isLetter == true }) { return true }
+        let reply = #/\b(?:i|we|done|finished|completed|sure|happy to help|glad to help|[a-z]+ed|sent|wrote|gave|built|ran)\b/#
+        var prior = source.matches(of: reply).map { $0.0 }[...]
+        for word in candidate.lowercased().matches(of: reply) {
+            guard let index = prior.firstIndex(of: word.0) else { return true }
+            prior = prior[prior.index(after: index)...]
+        }
+        return false
+    }
+
+    // Match the complete, unshortened transcript. A cue alone never grants
+    // permission to change a name, an instruction or an adjoining clause.
+    static func markedCorrection(_ text: String, candidate: String) -> Bool? {
+        guard let cue = text.firstMatch(of: #/(?i), (no(?: wait)?|actually|i mean|sorry|scratch that|wait), /#) else { return nil }
+        let left = text[..<cue.range.lowerBound], right = text[cue.range.upperBound...]
+        if cue.1.lowercased() == "wait" {
+            // Bare “wait” isn't a correction. Require the whole request again.
+            guard let old = left.wholeMatch(of: #/(Ask|Tell) (\p{L}+)/#),
+                  let new = right.wholeMatch(of: #/(ask|tell) (\p{L}+)( to \p{L}[^.!?\n]*[.!]?)/#),
+                  old.1.lowercased() == new.1, possibleName(old.2), possibleName(new.2),
+                  old.2.lowercased() != new.2.lowercased() else { return nil }
+            return candidate == text || candidate == "\(old.1) \(new.2)\(new.3)"
+        }
+        if let old = left.wholeMatch(of: #/(?i)((?:then |please )?run (?:the )?(?:linter|tests|checks) )on the (?:whole|entire) (?:repo|repository|project)/#),
+           right.wholeMatch(of: #/(?i)only on the (?:changed|modified|staged) files[.!]?/#) != nil {
+            return candidate == text || candidate == String(old.1) + right
+        }
+        if let old = left.wholeMatch(of: #/(?i)((?:let's |please )?meet on )(\w+) at (\w+)/#),
+           let new = right.wholeMatch(of: #/(?i)(\w+) at (\w+)([.!]?)/#),
+           SpokenRepairs.weekdays.contains(old.2.lowercased()), SpokenRepairs.weekdays.contains(new.1.lowercased()),
+           let first = ValidationGate.openingNumber([old.3.lowercased()]), (1...12).contains(first.value),
+           let last = ValidationGate.openingNumber([new.2.lowercased()]), (1...12).contains(last.value) {
+            return candidate == text || candidate == String(old.1) + right || candidate == "\(old.1)\(new.1) at \(last.value)\(new.3)"
+        }
+        if let old = left.wholeMatch(of: #/((?:Send|Forward) the (?:invoice|report|document|draft) to )(\p{L}+)/#),
+           let new = right.wholeMatch(of: #/(send|forward) it to (\p{L}+),?( and copy [^.!?\n]+[.!]?)/#),
+           old.1.lowercased().hasPrefix(new.1), possibleName(old.2), possibleName(new.2),
+           old.2.lowercased() != new.2.lowercased() {
+            return candidate == text || candidate == "\(old.1)\(new.2)\(new.3)"
+        }
+        return nil
+    }
+
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule]) -> Bool {
@@ -137,6 +208,17 @@ enum DictationBoundaries {
         let amountUnits = Set(["dollar", "dollars", "pound", "pounds", "euro", "euros", "rupee", "rupees", "yen", "percent", "lb"]).union(metric.values)
         let measureUnits: Set<String> = ["second", "minute", "hour", "day", "week", "month", "year", "cup", "mile", "tablet", "capsule", "meter", "foot", "inch", "ounce", "gallon"]
         let aliases = ["sec": "second", "min": "minute", "hr": "hour", "mi": "mile", "m": "meter", "metre": "meter", "ft": "foot", "feet": "foot", "oz": "ounce", "inches": "inch"]
+        let rawTokens = heard.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let scaled = Set(rawTokens.indices.dropFirst().compactMap { i -> String? in
+            guard places[rawTokens[i - 1]] != nil else { return nil }
+            let unit = rawTokens[i], singular = unit.hasSuffix("s") ? String(unit.dropLast()) : unit
+            return aliases[unit] != nil || aliases[singular] != nil || measureUnits.contains(singular)
+                || metric[singular] != nil || metric.values.contains(unit) ? unit : nil
+        })
+        if !scaled.isEmpty {
+            let proposed = written.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            guard rawTokens.filter(scaled.contains) == proposed.filter(scaled.contains) else { return false }
+        }
         // Keep the letter with its value when comparing “B twelve” to
         // “B12”. A missing letter or a different vitamin isn't equivalent.
         let identifiers = Set([heard, written].flatMap { text in
@@ -1070,15 +1152,11 @@ enum DictationBoundaries {
             tokens.indices.dropFirst().compactMap { i in
                 guard places[tokens[i - 1]] != nil, measure(tokens, at: i) == nil else { return nil }
                 let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
-                return measureUnits.contains(word) || aliases[word] != nil ? tokens[i - 1] + " " + tokens[i] : nil
+                return measureUnits.contains(word) || aliases[tokens[i]] != nil || aliases[word] != nil ? tokens[i - 1] + " " + tokens[i] : nil
             }
         }
         if unresolvedScales(source) != unresolvedScales(answer) { return false }
         // A completion report is not a transcription of an imperative.
-        let imperatives: Set<String> = ["ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
-            "share", "review", "book", "schedule", "update", "create", "remove", "ask", "tell", "notify", "invite", "remind", "reply",
-            "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check",
-            "submit", "fix", "upload", "add", "write", "give", "assign", "deliver", "transfer", "push", "revert", "restart", "print", "sign", "build", "test"]
         if let first = source.first, actionForms[first] == first || imperatives.contains(first),
            answer.first != first { return false }
         if let first = answer.first, first != source.first, !reordered,

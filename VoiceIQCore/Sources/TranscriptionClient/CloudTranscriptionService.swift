@@ -314,7 +314,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 // after item 2 is a marker, not a quantity the writer lost.
                 let heard = ValidationGate.restoringListNumber(restore ? prose : expected, before: before, transcript: raw)
                 let proposed = ValidationGate.restoringListNumber(comparison, before: before, transcript: raw)
-                if !DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues, rules: activeRules) {
+                let correction = original == heard && candidate == unechoed && candidate == proposed
+                    ? DictationBoundaries.markedCorrection(original, candidate: candidate) : nil
+                if DictationBoundaries.requiresTranscript(original, candidate: candidate, before: before)
+                    || !(correction ?? DictationBoundaries.accepts(proposed, heard: heard, questionContinues: questionContinues, rules: activeRules)) {
                     // The repeated verb can identify a correction. Remove it
                     // after resolving the name but before adding bullets.
                     if style == .lists, expected != prose {
@@ -326,6 +329,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                     if expected != prose {
                         fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
                                                                                 transcript: raw, start: start)
+                        // A repeated field prefix can leave identical continuations.
+                        // Keep the transcript result without claiming the words changed.
+                        if fallback.cleanedTranscript == unechoed { fallback.notice = nil }
                     }
                     return fallback
                 }

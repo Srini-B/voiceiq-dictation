@@ -46,6 +46,103 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testContinuousSpeechDeclinesInstructionAndSpellingChanges() async throws {
+        let cases = [
+            ("Send me this invoice", ["Send him this invoice", "Send this invoice"]),
+            ("Forward her that report", ["Forward him that report", "Forward that report"]),
+            ("Send me $50", ["Send him $50"]), ("Copy us these notes", ["Copy them these notes"]),
+            ("Send d’Angelo the invoice", ["Send the invoice"]), ("Forward de Silva the report", ["Forward the report"]),
+            ("Thanks. Submit the form", ["Thanks. I submitted the form"]),
+            ("OK, fix the bug", ["OK, I fixed the bug"]), ("First, push the branch", ["First, I pushed the branch"]),
+            ("Thanks. Upload the report", ["Thanks. Happy to help"]),
+            ("Delete the file.", ["Delete the file. Finished.", "Delete the file. Happy to help.", "Delete the file. I deleted it."]),
+            ("Ask Sara, without the H, to join", ["Ask Sarah, without the H, to join"]),
+            ("Ask Smyth, with a Y, to join", ["Ask Smith, with a Y, to join"]),
+            ("Walk the first thousand inches", ["Walk the first thousand yards", "Walk the first thousand steps", "Walk the first thousand boxes"]),
+            ("The first thousand inches.", ["The first thousand yards.", "The first thousand steps.", "The first thousand boxes."]),
+            ("Sara, spelled S A R A, is here.", ["Sarah, spelled S A R A, is here."]),
+            ("OK fix the bug", ["OK I fixed the bug"])
+        ]
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Send", after: ""))
+        let restart = "Send Priya the invoice."
+        let input = TranscriptionResult(rawTranscript: restart, cleanedTranscript: restart, modelID: "live")
+        for answer in [restart, "Priya the invoice."] {
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, "Priya the invoice.")
+            XCTAssertEqual(result.modelID, input.modelID)
+            XCTAssertNil(result.notice)
+        }
+        for before in ["", "I spoke to Priya.", "Send"] {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: " Next item."))
+            let rows = before == "Send" ? [("Send Priya the invoice.", ["Send Maya the invoice.", "Maya the invoice."])] : cases
+            for (raw, edits) in rows {
+                let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+                for edit in edits {
+                    let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                        { _, _, _ in (edit, .sameLine) }
+                    }
+                    XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, edit)
+                    if before == "Send" { XCTAssertEqual(result.cleanedTranscript, "Priya the invoice.") }
+                    else { XCTAssertNotEqual(result.cleanedTranscript, edit, raw) }
+                }
+            }
+        }
+    }
+
+    func testContinuousSpeechMarkedCorrectionsKeepOnlyTheExactReplacement() async throws {
+        SettingsStore().setDictationLanguage(.english)
+        let field = FocusedFieldCapture()
+        let rows = [
+            ("", "Let's meet on Tuesday at three, no wait, Wednesday at four.", "Let's meet on Wednesday at 4.",
+             ["Let's meet on Tuesday at 4.", "Let's meet on Wednesday at 3.", "Let's meet on Wednesday at 4 PM."]),
+            ("", "Send the invoice to Deepak, no wait, send it to Divya, and copy the finance team.", "Send the invoice to Divya and copy the finance team.",
+             ["Send the invoice to Deepak and copy the finance team.", "Send the invoice to Divya.", "Sent the invoice to Divya and copy the finance team."]),
+            ("Raghav is on call this week.", "Ask Raghav, wait, ask Imran to look at the pager alert.", "Ask Imran to look at the pager alert.",
+             ["Ask Raghav to look at the pager alert.", "Ask Imran to close the pager alert.", "Asked Imran to look at the pager alert."]),
+            ("", "Tell Maya, wait, tell Sara to keep the draft.", "Tell Sara to keep the draft.", ["Tell Sara to delete the draft."])
+        ]
+        for (before, raw, valid, changes) in rows {
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            for edit in [valid] + changes {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertEqual(result.cleanedTranscript, edit == valid ? valid : raw, edit)
+                XCTAssertEqual(result.modelID.contains("/writing-rules"), edit == valid, edit)
+            }
+        }
+        for raw in ["Ask Maya wait ask Sara to join.", "Ask Maya, wait, tell Sara to join.", "Ask Maya, wait, Sara to join.",
+                    "Ask Maya, ask Sara to join.", "Ask Maya to join.", "Ask Maya, wait, ask Maya to join."] {
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in ("Ask Sara to join.", .sameLine) }
+            }
+            XCTAssertEqual(result.modelID, input.modelID, raw)
+        }
+    }
+
+    func testContinuousSpeechScopeRetractionKeepsTheInstruction() async throws {
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Start with the API tests.", after: ""))
+        for marker in ["no wait", "I mean", "scratch that", "actually", "sorry"] {
+            let raw = "Then run the linter on the whole repo, \(marker), only on the changed files."
+            let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            let valid = "Then run the linter only on the changed files."
+            for edit in [valid, "Then run the linter on the changed files.", "Then run the tests only on the changed files.",
+                         "Then I ran the linter only on the changed files.", "Then run the linter only on the staged files."] {
+                let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                    { _, _, _ in (edit, .sameLine) }
+                }
+                XCTAssertEqual(result.cleanedTranscript, edit == valid ? valid : raw, edit)
+                XCTAssertEqual(result.notice == nil, edit == valid, edit)
+            }
+        }
+    }
+
     func testContinuousSpeechBoundedReplacements() async throws {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
@@ -56,7 +153,7 @@ final class CloudDictationTests: XCTestCase {
             ("Meet at 17:00. Review the video.", "Meet at 17:00. Review the video.", ["Meet at 5 PM. Review the video.", "Meet at 5 AM. Review the video."]),
             ("Call Priya, no wait, call Arun. Call Jan 15 times.", "Call Arun. Call Jan 15 times.", ["Call Arun. Call January 15 times."]),
             ("Please archive the file.", "Please archive the file.", ["Please archived the file.", "Please delete the file."]),
-            ("Ask Smith with a Y to join.", "Ask Smyth to join.", ["Ask Smith to join."]),
+            ("Ask Smith with a Y to join.", "Ask Smith with a Y to join.", ["Ask Smyth to join.", "Ask Smith to join."]),
             // The spelling parser has no correction cue here. Keep the note.
             ("Ask Sara without the H to join.", "Ask Sara without the H to join.", ["Ask Sarah to join.", "Ask Sara to join."]),
             ("Walk the first thousand miles.", "Walk the 1st thousand miles.", ["Walk the first thousand minutes."]),
@@ -716,21 +813,21 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertEqual(contacts.cleanedTranscript, "- Arun\n- Pay fifty dollars")
         SettingsStore().setTidyStyle(.sentences)
         for response in ["Call Arun. Pay $50.", "Arun. Pay $50."] {
-            let accepted = try await service.write(correction, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            let result = try await service.write(correction, context: DictationContext(focusedField: field), onHeard: nil) { _ in
                 { _, _, _ in (response, .sameLine) }
             }
-            XCTAssertNil(accepted.notice)
-            XCTAssertEqual(accepted.cleanedTranscript, "Arun. Pay $50.")
+            XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+            XCTAssertEqual(result.cleanedTranscript, "Arun. Pay fifty dollars.")
         }
         field.set(nil, surroundingText: SurroundingText(before: "Please", after: ""))
         let request = "Please, call Priya, no wait, call Arun. Pay fifty dollars."
         let polite = TranscriptionResult(rawTranscript: request, cleanedTranscript: request, modelID: "live")
         for response in ["Please call Arun. Pay $50.", "call Arun. Pay $50."] {
-            let accepted = try await service.write(polite, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            let result = try await service.write(polite, context: DictationContext(focusedField: field), onHeard: nil) { _ in
                 { _, _, _ in (response, .sameLine) }
             }
-            XCTAssertNil(accepted.notice)
-            XCTAssertEqual(accepted.cleanedTranscript, "call Arun. Pay $50.")
+            XCTAssertNil(result.notice)
+            XCTAssertEqual(result.cleanedTranscript, "call Arun. Pay $50.")
         }
     }
 
@@ -1216,11 +1313,11 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
-    func testWriterCanDropAHesitationButNotJoinNamesWithADictionaryRule() async throws {
+    func testLocalFallbackCanDropAHesitationButNotJoinNamesWithADictionaryRule() async throws {
         SettingsStore().setScreenContextEnabled(true)
         _ = DictionaryStore().add(term: "Anil", misspelling: "Neil")
         let cases: [(String, String, String, String?)] = [
-            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join.", nil),
+            ("Ask uh Hannah with two Ns without the H to join.", "Ask Hanna to join.", "Ask Hanna to join.", CloudTranscriptionService.changedNotice),
             ("Ask web with two Bs, Neil.", "Ask Webb Anil.", "Ask Webb, Anil.", CloudTranscriptionService.changedNotice)
         ]
         for (raw, answer, expected, notice) in cases {
