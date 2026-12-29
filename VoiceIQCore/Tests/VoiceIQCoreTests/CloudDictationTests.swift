@@ -50,6 +50,18 @@ final class CloudDictationTests: XCTestCase {
         // Provider text, equivalent writer output, then independent mutations.
         // These exercise the service, including its actual fallback, not a parser.
         var cases: [(String, String, [String])] = [
+            ("Call Priya, no wait, call Arun. Ask Gram to join.", "Call Arun. Ask Gram to join.", ["Call Arun. Ask G to join."]),
+            ("Ask Priya, I mean Friday.", "Ask Priya, I mean Friday.", ["Ask Friday."]),
+            ("Call Priya, no wait, call Arun. Set the ratio at a quarter to one.", "Call Arun. Set the ratio at a quarter to one.", ["Call Arun. Set the ratio at 12:45."]),
+            ("Meet at 17:00. Review the video.", "Meet at 17:00. Review the video.", ["Meet at 5 PM. Review the video.", "Meet at 5 AM. Review the video."]),
+            ("Call Priya, no wait, call Arun. Call Jan 15 times.", "Call Arun. Call Jan 15 times.", ["Call Arun. Call January 15 times."]),
+            ("Please archive the file.", "Please archive the file.", ["Please archived the file.", "Please delete the file."]),
+            ("Ask Smith with a Y to join.", "Ask Smyth to join.", ["Ask Smith to join."]),
+            // The spelling parser has no correction cue here. Keep the note.
+            ("Ask Sara without the H to join.", "Ask Sara without the H to join.", ["Ask Sarah to join.", "Ask Sara to join."]),
+            ("Walk the first thousand miles.", "Walk the 1st thousand miles.", ["Walk the first thousand minutes."]),
+            ("Walk one thousand crore miles.", "Walk one thousand crore miles.", ["Walk one thousand crore minutes."]),
+            ("Upload the report.", "Upload the report.", ["Done.", "Sure, happy to help.", "Upload the report. Done."]),
             ("I ran for an hour and a half.", "I ran for 1.5 hours.", ["I ran for 1 hour.", "I ran for 1.5 minutes."]),
             ("Add a cup and a half of flour.", "Add 1.5 cups of flour.", ["Add 0.5 cups of flour."]),
             ("Set a one hundred second timer.", "Set a 100 second timer.", ["Set a 102nd timer.", "Set a 100 minute timer."]),
@@ -380,7 +392,16 @@ final class CloudDictationTests: XCTestCase {
         for raw in ["Send the invoice to Priya.", "Forward it to Priya.", "Share the file with Priya.", "Pay Priya fifty dollars.", "Remind Priya tomorrow.", "Reply to Priya.", "Ping Priya.", "CC Priya."] {
             cases.append((raw, raw, [raw.replacingOccurrences(of: "Priya", with: "Maya")]))
         }
+        for raw in ["Send Priya the invoice.", "Forward Priya the report.", "Give Priya the file.", "Assign Priya the ticket.",
+                    "Write Priya a note.", "Copy Priya on the email.", "Deliver Priya the package.", "Transfer Priya the money."] {
+            cases.append((raw, raw, [raw.replacingOccurrences(of: "Priya", with: "Maya"), raw.replacingOccurrences(of: "Priya ", with: "")]))
+        }
         for (action, past, object) in [
+            ("Submit", "Submitted", "form"), ("Fix", "Fixed", "bug"), ("Upload", "Uploaded", "report"),
+            ("Add", "Added", "file"), ("Write", "Wrote", "email"), ("Give", "Gave", "report"),
+            ("Assign", "Assigned", "ticket"), ("Deliver", "Delivered", "letter"), ("Transfer", "Transferred", "file"),
+            ("Push", "Pushed", "branch"), ("Revert", "Reverted", "change"), ("Restart", "Restarted", "server"),
+            ("Print", "Printed", "document"), ("Sign", "Signed", "contract"), ("Build", "Built", "app"), ("Test", "Tested", "app"),
             ("Archive", "Archived", "file"), ("Forward", "Forwarded", "report"), ("Merge", "Merged", "PR"),
             ("Cancel", "Canceled", "order"), ("Save", "Saved", "file"), ("Open", "Opened", "file"),
             ("Close", "Closed", "file"), ("Share", "Shared", "file"), ("Review", "Reviewed", "report"),

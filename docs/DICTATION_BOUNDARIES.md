@@ -18,6 +18,8 @@ VoiceiQ keeps the slash and order in “reduce by 1/20 kg”. A calendar cue and
 
 “Record a twenty-second demo” can become “Record a 20-second demo”, not “Record a 22nd demo”. A video position like “Skip to 01:30 in the video” does not imply AM or PM. For “from a quarter to one million dollars”, VoiceiQ keeps the wording rather than choosing between 25 cents and a quarter million.
 
+When the recipient comes right after the verb, as in “Send Priya the invoice”, VoiceiQ can keep the original sentence rather than risk dropping or replacing the name. “Ask Priya, I mean Friday” does not identify a clear replacement. “Upload the report” stays an instruction, even if the writer replies “Done”. If an unrelated sentence mentions a video, the time check can also keep “17:00” instead of accepting “5 PM”.
+
 Gemini Transcription alone already returns edited text. VoiceiQ can repair its punctuation but cannot compare it with words Google already removed. No text-only check can recover a missing “not” from audio. These are conservative English checks, not a general parser. They can leave a run-on or prefer the original wording over a legitimate rewrite.
 
 For example, the comparison treats “it’s not” as “it is not”. When “it’s” means “it has”, as in “It’s not arrived yet”, the check can reject a correct expansion and keep the spoken contraction instead.

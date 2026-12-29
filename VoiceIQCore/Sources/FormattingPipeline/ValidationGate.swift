@@ -455,7 +455,8 @@ public enum ValidationGate {
         let names = [old.lowercased(), name.lowercased()]
         let excluded = subjects.union(other).union(["him", "her", "them", "us", "me", "his", "its", "their", "my", "our", "your",
                                                      "hers", "theirs", "mine", "ours", "yours", "himself", "herself", "themselves"])
-        guard old != name, missing.map(names.contains) ?? true, excluded.isDisjoint(with: names),
+        guard old != name, DictationBoundaries.possibleName(name),
+              missing.map(names.contains) ?? true, excluded.isDisjoint(with: names),
               !corrections.contains(where: { contains(other, $0.0) }) else { return false }
         if written == "\(prefix)\(name)\(suffix)" { return true }
         let mappings = rules.filter { $0.wrong.lowercased() == name.lowercased() }

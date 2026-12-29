@@ -45,7 +45,7 @@ enum DictationBoundaries {
 
     // “Call ASAP” changes when, not whom. “Email her manager” needs the
     // preceding name. Apply the same exclusions to local and writer repairs.
-    private static func possibleName(_ word: Substring) -> Bool {
+    static func possibleName(_ word: Substring) -> Bool {
         let first = word.lowercased()
         guard word.first?.isUppercase == true, !Hesitations.removing(from: String(word)).isEmpty,
               !timing.contains(first), !nameEnds.contains(first), ValidationGate.openingNumber([first]) == nil else { return false }
@@ -709,6 +709,14 @@ enum DictationBoundaries {
                     return years.contains(digits) ? digits : String(match.0)
                 }
         }
+        // Decline ambiguous edits before normalization can turn a recipient
+        // into a unit or month, or a ratio into a clock reading.
+        let direct = #/\b(?i:send|forward|give|assign|deliver|transfer|copy|write)\h+(?!(?i:the|a|an|it|this|that|my|your|our|their|to|with|out|back|up|down|period|comma|full stop|new line)\b)(?:\p{Lu}\p{L}*|\p{L}+(?= (?:the|a|an|on|my|your|our|their)\b))/#
+        let ambiguousName = #/(?i)\b(?:call|ask|email|text|tell|invite|notify|send|pay|remind|message|ping|to) (?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|gram|milligram|kilogram|microgram|litre|liter|millilitre|milliliter|kilometer|kilometre|millimeter|millimetre|centimeter|centimetre)\b/#
+        let task = #/(?i)^(?:please )?(?:submit|fix|upload|write|give|assign|deliver|transfer|push|revert|restart|print|sign|build|test|add the)\b/#
+        if corrected.contains(task) || corrected.contains(direct) || output.contains(direct) || corrected.contains(ambiguousName) || corrected.contains(#/(?i)\bratio\b/#) {
+            guard corrected.lowercased() == output.lowercased() else { return false }
+        }
         let original = datesAndTimes(corrected), proposal = datesAndTimes(output)
         // Tokenization loses the slash in a fraction or ambiguous numeric date.
         let slash = #/\d+(?:\h*\/\h*\d+)+/#
@@ -859,6 +867,8 @@ enum DictationBoundaries {
             }
             return remaining.isEmpty
         }
+        if source.first == "please", source.count > 1,
+           original.split(whereSeparator: { !$0.isLetter }).prefix(2) != proposal.split(whereSeparator: { !$0.isLetter }).prefix(2) { return false }
         if source == answer { return true }
         let reordered = source.count == answer.count && source.sorted() == answer.sorted()
         if reordered {
@@ -871,7 +881,9 @@ enum DictationBoundaries {
         // side. Spelling, grammar and time formatting elsewhere are free to
         // change. A moved “not” crosses a shared word even with new fillers.
         let shared = Set(source).intersection(answer)
-        if questions.contains("?") && shared.isEmpty { return false }
+        if shared.isEmpty && (questions.contains("?") || source.count > 1 && source.contains(where: { $0.first?.isLetter == true })) { return false }
+        let replies: Set<String> = ["done", "completed", "sure"]
+        if answer.filter(replies.contains) != source.filter(replies.contains) { return false }
         if source.starts(with: ["no"]) != answer.starts(with: ["no"]) { return false }
         let markers: Set<String> = ["no", "not", "never", "unless", "until", "if", "only", "without", "neither", "nor"]
         func scope(_ tokens: [String]) -> [String] {
@@ -1027,7 +1039,8 @@ enum DictationBoundaries {
                 guard keepsContactWords(left, right) else { return false }
             } else {
                 for (a, b) in zip(left, right) where a != b {
-                    guard a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
+                    guard spelled == corrected,
+                          a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
                           SoundAlikeSpelling.editDistance(a, b, limit: 1) != nil,
                           SoundAlikeSpelling.folded(a) == SoundAlikeSpelling.folded(b),
                           !SoundAlikeSpelling.differsByVowelLength(a, b) else { return false }
@@ -1042,12 +1055,23 @@ enum DictationBoundaries {
             }
         }
         if measures(source) != measures(answer) { return false }
+        func unresolvedScales(_ tokens: [String]) -> [String] {
+            tokens.indices.dropFirst().compactMap { i in
+                guard places[tokens[i - 1]] != nil, measure(tokens, at: i) == nil else { return nil }
+                let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
+                return measureUnits.contains(word) || aliases[word] != nil ? tokens[i - 1] + " " + tokens[i] : nil
+            }
+        }
+        if unresolvedScales(source) != unresolvedScales(answer) { return false }
         // A completion report is not a transcription of an imperative.
         let imperatives: Set<String> = ["ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
             "share", "review", "book", "schedule", "update", "create", "remove", "ask", "tell", "notify", "invite", "remind", "reply",
-            "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check"]
+            "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check",
+            "submit", "fix", "upload", "add", "write", "give", "assign", "deliver", "transfer", "push", "revert", "restart", "print", "sign", "build", "test"]
         if let first = source.first, actionForms[first] == first || imperatives.contains(first),
            answer.first != first { return false }
+        if let first = answer.first, first != source.first, !reordered,
+           first == "i" || first == "i've" || first == "we" || first.hasSuffix("ed") { return false }
         return true
     }
 }
