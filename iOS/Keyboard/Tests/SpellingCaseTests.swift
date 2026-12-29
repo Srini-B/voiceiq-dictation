@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class SpellingCaseTests: XCTestCase {
     func testShiftAfterInlineAbbreviations() throws {
-        for before in ["Try e.g.", "That is, i.e.", "Try (E.g."] {
+        for before in ["Try e.g.", "That is, i.e.", "Try (E.g.", "Pick fruit—e.g.", "Try–i.e.", "Use {i.e."] {
             let field = Field(text: before)
             let keys = try engine(field)
             tap(.space, keys)
@@ -23,12 +23,21 @@ final class SpellingCaseTests: XCTestCase {
         tap(.character("b"), keys)
         XCTAssertEqual(field.text, "Try e.g. Ab")
 
-        for before in ["Done. ", "Ready? ", "Go! ", "Try e.g.\n", "See page.g. ", "He said “done.” "] {
+        for before in ["Done. ", "Ready? ", "Go! ", "Try e.g.\n", "See page.g. ", "He said “e.g.” "] {
             let sentence = Field(text: before)
             let typing = try engine(sentence)
             tap(.character("a"), typing)
             XCTAssertEqual(sentence.text, before + "A")
         }
+    }
+
+    func testAbbreviationExceptionOnlyAppliesToEnglishSentenceMode() {
+        let before = "e.g. "
+        XCTAssertFalse(AutoCapitalization.shouldCapitalize(mode: .sentences, before: before, hasText: true))
+        XCTAssertTrue(AutoCapitalization.shouldCapitalize(mode: .words, before: before, hasText: true))
+        XCTAssertTrue(AutoCapitalization.shouldCapitalize(mode: .allCharacters, before: before, hasText: true))
+        XCTAssertFalse(AutoCapitalization.shouldCapitalize(mode: .none, before: before, hasText: true))
+        XCTAssertTrue(AutoCapitalization.shouldCapitalize(mode: .sentences, before: before, hasText: true, language: .greek))
     }
 
     func testSpellingsWithInnerCapitalsSurviveASentenceStart() throws {

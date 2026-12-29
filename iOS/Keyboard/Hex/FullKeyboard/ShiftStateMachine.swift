@@ -151,7 +151,7 @@ nonisolated enum AutoCapitalization {
             let suffix = trimmed.suffix(4).lowercased()
             if suffix == "e.g." || suffix == "i.e." {
                 guard let previous = trimmed.dropLast(4).last else { return false }
-                if previous.isWhitespace || "([\"'“‘".contains(previous) { return false }
+                if previous.isWhitespace || "([{\"'“‘–—".contains(previous) { return false }
             }
         }
         while let c = trimmed.last, closers.contains(c) {

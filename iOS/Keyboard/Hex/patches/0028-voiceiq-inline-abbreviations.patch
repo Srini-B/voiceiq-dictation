@@ -1,5 +1,5 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/ShiftStateMachine.swift b/iOS/Keyboard/Hex/FullKeyboard/ShiftStateMachine.swift
-index 5718b76e..02e99782 100644
+index 5718b76e..27a47455 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/ShiftStateMachine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/ShiftStateMachine.swift
 @@ -145,6 +145,15 @@ nonisolated enum AutoCapitalization {
@@ -12,7 +12,7 @@ index 5718b76e..02e99782 100644
 +            let suffix = trimmed.suffix(4).lowercased()
 +            if suffix == "e.g." || suffix == "i.e." {
 +                guard let previous = trimmed.dropLast(4).last else { return false }
-+                if previous.isWhitespace || "([\"'“‘".contains(previous) { return false }
++                if previous.isWhitespace || "([{\"'“‘–—".contains(previous) { return false }
 +            }
 +        }
          while let c = trimmed.last, closers.contains(c) {
