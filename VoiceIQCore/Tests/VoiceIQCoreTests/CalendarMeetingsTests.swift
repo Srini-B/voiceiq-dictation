@@ -60,6 +60,15 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertNil(offers.update([call], at: now, recording: false, source: nil))
         XCTAssertNil(offers.update([next], at: next.meeting.start, recording: true, source: nil))
         XCTAssertNil(offers.update([next], at: later, recording: false, source: nil))
+
+        // Joining from the panel starts capture before the detector sees Zoom.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: now, recording: true, source: zoom))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertFalse(offers.cover(zoom, in: [call], at: later))
     }
 
     /// Join goes to the call, not to the first link in the invite.

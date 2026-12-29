@@ -386,6 +386,9 @@ invite shows “Meeting”. Hover over a truncated title to read it in full.
 The panel does not take keyboard focus or post a second alert to Notification
 Center. It does not use macOS notification permissions or Focus filters.
 
+![Short invite with a Zoom link](images/meeting-start-linked.png)
+![Long invite without a link](images/meeting-start-room.png)
+
 Choose **Join & Record** to record and open the supported link, or **Record**
 for an invite without one. **Dismiss** never records. The panel stays until
 answered, withdrawn or the event ends. A matching detected call retires the

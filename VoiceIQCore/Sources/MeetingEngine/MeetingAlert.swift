@@ -29,10 +29,12 @@ struct MeetingAlert: Sendable {
         mutating func update(_ alerts: [MeetingAlert], at now: Date, recording: Bool,
                              source: CallSource?) -> MeetingAlert? {
             defer { lastCheck = now }
-            let current = alerts.filter { $0.isCurrent(at: now) }
+            // Detection doesn't offer calls during recording. Retire the
+            // evidence here so a later call can get its own offer.
+            let current = recording ? [] : alerts.filter { $0.isCurrent(at: now) }
             shown.formIntersection(current.map(\.id))
             let eligible = current.filter { alert in
-                !recording && source.map(alert.matches) != true &&
+                source.map(alert.matches) != true &&
                 (pending.contains(alert.id) || (alert.meeting.start > lastCheck && now.timeIntervalSince(alert.meeting.start) <= 60))
             }
             pending = Set(eligible.map(\.id))
