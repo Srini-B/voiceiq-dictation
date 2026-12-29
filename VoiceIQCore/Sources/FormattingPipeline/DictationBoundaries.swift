@@ -808,7 +808,8 @@ enum DictationBoundaries {
             guard remaining.isEmpty else { return false }
         }
         if source == answer { return true }
-        if source.count == answer.count && source.sorted() == answer.sorted() {
+        let reordered = source.count == answer.count && source.sorted() == answer.sorted()
+        if reordered {
             // Question inversion moves an auxiliary, not the people involved.
             let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]
             guard questions.contains("?"), source.filter(auxiliaries.contains) == answer.filter(auxiliaries.contains),
@@ -936,7 +937,7 @@ enum DictationBoundaries {
         // Keep the object of a contact instruction even when there was no
         // correction. Compare normalized words, not just capitalized names.
         let contact = #/\b(?:call|email|text|message|ask|notify|invite|reach|contact|tell|send (?:it )?to)\h+\p{L}/#
-        if recipients.isEmpty, original.contains(contact) || proposal.contains(contact) {
+        if recipients.isEmpty, !reordered, original.contains(contact) || proposal.contains(contact) {
             func content(_ tokens: [String]) -> [String] {
                 numericContent(tokens).map { token in
                     if token == "are" { return "is" }
