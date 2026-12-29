@@ -143,6 +143,7 @@ enum DictationBoundaries {
             text.matches(of: #/\b([A-Za-z]+)(?=\d+(?![\p{L}\d]))|\b[B-HJ-Z]\b/#).map { $0.0.lowercased() }
         }).subtracting(["usd", "eur", "gbp", "inr", "jpy"])
         var ambiguousScale = false
+        let durationNouns: Set<String> = ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"]
         func words(_ text: String, preserveTense: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
@@ -349,7 +350,11 @@ enum DictationBoundaries {
                     continue
                 }
                 // A bounded lookahead keeps long dictations linear.
-                let window = tokens[index...].prefix(24).prefix { $0 != "point" }
+                var window = tokens[index...].prefix(24).prefix { $0 != "point" }
+                // “Second” would make the number parser decline the whole
+                // cardinal as a possible ordinal. A timer supplies the unit.
+                if let end = window.firstIndex(of: "second"), end + 1 < tokens.count,
+                   durationNouns.contains(tokens[end + 1]) { window = window[..<end] }
                 let digits = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
                 let fractionOnly = tokens[index] == "point" && index + 1 < tokens.count
                     && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
@@ -937,12 +942,9 @@ enum DictationBoundaries {
         }
         if amounts(source) != amounts(answer) { return false }
         // Compare standalone values too, keeping AM/PM with their hour.
-        let durationNouns: Set<String> = ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"]
         func durationSecond(_ tokens: [String], at i: Int) -> Bool {
             guard i > 0, tokens[i] == "second" else { return false }
             if cardinal(tokens[i - 1]) { return true }
-            if i > 1, places[tokens[i - 1]] != nil, cardinal(tokens[i - 2]),
-               i + 1 < tokens.count, durationNouns.contains(tokens[i + 1]) { return true }
             guard let value = ValidationGate.openingNumber([tokens[i - 1]])?.value else { return false }
             return !(20...90).contains(value) || value % 10 != 0 || (i > 1 && ["a", "an"].contains(tokens[i - 2]))
                 || (i + 1 < tokens.count && durationNouns.contains(tokens[i + 1]))
