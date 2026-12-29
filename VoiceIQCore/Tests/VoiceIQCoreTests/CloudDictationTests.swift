@@ -1122,6 +1122,21 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertEqual(result.cleanedTranscript, "We should leave.")
     }
 
+    func testAmbiguousNameCorrectionDeclinesWithoutAnotherFieldCall() async throws {
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "I spoke to Priya.", after: " Next item."))
+        let raw = "Please remember to ask Priya, I mean Friday to join."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "universal-3-7")
+        let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, deadline in
+                XCTAssertNotEqual(deadline, 8)
+                return ("Please remember to ask Friday to join.", .sameLine)
+            }
+        }
+        XCTAssertEqual(result.cleanedTranscript, raw)
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+    }
+
     func testCorrectedNameUsesOnlyItsOwnDictionaryRule() async throws {
         _ = DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
         let field = FocusedFieldCapture()
