@@ -20,6 +20,47 @@ final class CloudDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testDictationKeepsBothDictionaryFormsOnlyWhenHeardTogether() async throws {
+        for (from, to, raw, expected) in [
+            ("Nathan", "Nitin", "Nathan called Nitin.", "Nathan called Nitin."),
+            ("Nathan", "Nitin", "Nitin called Nathan twice.", "Nitin called Nathan twice."),
+            ("Nathan", "Nitin", "Nathan called Nathan.", "Nitin called Nitin."),
+            ("Nathan", "Nitin", "Call Nitin.", "Call Nitin."),
+            ("flour", "flower", "Compare flour and flower.", "Compare flour and flower."),
+            ("Stacy", "Stacey", "Ask Stacy and Stacey.", "Ask Stacy and Stacey."),
+            ("Slack", "Stack", "Use Stack, then Slack.", "Use Stack, then Slack."),
+            ("ice cream", "I scream", "Compare ice cream and I scream.", "Compare ice cream and I scream."),
+            ("New York", "York", "Visit New York and York.", "Visit New York and York."),
+            ("New York", "York", "Visit New York twice.", "Visit York twice."),
+            ("cat", "dog", "The dogwood has a cat.", "The dogwood has a dog."),
+            ("cooper netties", "Kubernetes", "Deploy cooper netties.", "Deploy Kubernetes."),
+            ("brb", "be right back", "Say brb.", "Say be right back."),
+            ("github", "GitHub", "Use github and GitHub.", "Use GitHub and GitHub.")
+        ] {
+            DictionaryStore().save([DictionaryEntry(term: to, misspellings: [from])])
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            let local = try await service.write(input, context: DictationContext(), onHeard: { draft in
+                XCTAssertEqual(draft, expected, raw)
+            }) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, expected, raw)
+            let smart = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4, language: "en"),
+                context: DictationContext(), replacements: DictionaryStore().replacementRules())
+            XCTAssertEqual(smart.cleanedTranscript, expected, raw)
+            guard raw == expected else { continue }
+            for provider in CloudProvider.allCases {
+                SettingsStore().setCloudProvider(provider)
+                for answer in [raw, raw.replacingOccurrences(of: from, with: to), raw.replacingOccurrences(of: to, with: from)] {
+                    let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                        { _, _, _ in (answer, .sameLine) }
+                    }
+                    XCTAssertEqual(result.cleanedTranscript, expected, answer)
+                }
+            }
+        }
+    }
+
     func testWriterConfirmsDictionaryNamesAtSentenceStartsAndAfterTitles() async throws {
         let field = FocusedFieldCapture()
         for before in ["", "Email Stacy."] {

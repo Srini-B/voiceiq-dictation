@@ -168,7 +168,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let language = transcript.language ?? SettingsStore().dictationLanguage.code ?? detectedLanguage(body)
         let prose = Tidy.isEnglish(language) ? DictationBoundaries.repair(body) : body
         let text = ReplacementEngine.apply(Self.rules(replacements, sparing: body),
-                                           to: prose.trimmingCharacters(in: .whitespacesAndNewlines))
+                                           to: prose.trimmingCharacters(in: .whitespacesAndNewlines),
+                                           protected: ReplacementEngine.distinctForms(replacements, in: body))
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
         var result = TranscriptionResult(rawTranscript: body, cleanedTranscript: text, modelID: transcript.model)
         result.language = transcript.language
@@ -207,7 +208,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
         let writing = writer != nil
-        if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
+        let distinct = typed ? [] : ReplacementEngine.distinctForms(rules, in: original)
+        if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original, protected: distinct)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
         let needsScreen = writing || (style != .asSpoken && PromptV1.needsSpellingScreen(original))
         if needsScreen, let screen {
@@ -218,7 +220,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 Log.transcription.notice("timing: waited \(Int(waited / .milliseconds(1)), privacy: .public)ms for a screen read")
             }
         }
-        let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
+        let (raw, resolved) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
+        let protected = resolved + distinct
         let heardLanguage = transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
             ?? Self.detectedLanguage(raw)
         let checkSpeech = !typed && context.outputScript == .native && Tidy.isEnglish(heardLanguage)
@@ -233,7 +236,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
             let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? continuation ?? DictationBoundaries.correcting(prose) : raw)
-            let spelled = keepNotes ? [] : protected
+            let spelled = keepNotes ? distinct : protected
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
             let layout = checkSpeech && style != .asSpoken ? DictationBoundaries.renderingBreaks(text) : text

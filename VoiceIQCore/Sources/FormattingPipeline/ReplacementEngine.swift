@@ -23,6 +23,26 @@ public enum ReplacementEngine {
         }
     }
 
+    /// Only recognition can establish that the speaker used both forms. Never
+    /// infer this from the writer's answer or a previous replacement.
+    static func distinctForms(_ rules: [Rule], in transcript: String) -> [String] {
+        var protected = Set<String>()
+        for rule in rules where !rule.wrong.isEmpty && !rule.right.isEmpty {
+            guard rule.wrong.caseInsensitiveCompare(rule.right) != .orderedSame,
+                  transcript.range(of: rule.wrong, options: .caseInsensitive) != nil,
+                  transcript.range(of: rule.right, options: .caseInsensitive) != nil else { continue }
+            let heard = protectedRanges([rule.wrong], in: transcript)
+            let written = protectedRanges([rule.right], in: transcript)
+            // A word inside the longer phrase isn't an independent mention,
+            // even when the speaker repeats the phrase.
+            let (short, long) = rule.wrong.count < rule.right.count ? (heard, written) : (written, heard)
+            guard !long.isEmpty, short.contains(where: { span in !long.contains { $0.overlaps(span) } }) else { continue }
+            protected.insert(rule.wrong)
+            protected.insert(rule.right)
+        }
+        return Array(protected)
+    }
+
     public static func apply(_ rules: [Rule], to text: String, protected: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text

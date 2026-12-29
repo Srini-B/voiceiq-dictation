@@ -1,0 +1,5 @@
+# Mixed Dictionary forms in dictation, 29 December 2026
+
+Cyron chose to keep corrections when the recognizer returns only one form. The same text can represent either spoken word. Live and Standard both have the recording, but the writer receives text. AssemblyAI word confidence does not identify the alternative. Prior keyterm tests swapped valid controls (see [the December measurements](2026-12-07-issues-232-263.md)). Gemini already receives vocabulary. No second recognition pass, new provider request or offline model.
+
+When recognition contains both forms, preserve the distinction through the draft, writer guard, replacement and sound-alike passes, including Smart's direct replacement path. The shared tests replay synthetic transcripts and writer replies, not audio. To check a release, enter Nathan as a heard form for Nitin and compare the draft and insertion against the raw transcript. Expect both names if both were recognized, and the saved correction if only Nathan was recognized. No stored data changes; reverting the code restores unconditional replacement.
