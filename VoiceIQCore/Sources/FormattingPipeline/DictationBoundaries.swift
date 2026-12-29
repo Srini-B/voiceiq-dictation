@@ -156,10 +156,27 @@ enum DictationBoundaries {
         // Check for a reply anywhere, not just at the start of the first sentence.
         if proposed.starts(with: said), proposed.dropFirst(said.count).contains(where: { $0.first?.isLetter == true }) { return true }
         let reply = #/\b(?:i|we|done|finished|completed|sure|happy to help|glad to help|[a-z]+ed|sent|wrote|gave|built|ran)\b/#
-        var prior = source.matches(of: reply).map { $0.0 }[...]
-        for word in candidate.lowercased().matches(of: reply) {
-            guard let index = prior.firstIndex(of: word.0) else { return true }
-            prior = prior[prior.index(after: index)...]
+        // Lists and greetings can move an existing “I” or “we” across a
+        // paragraph break. Still reject added pronouns or reordered replies.
+        let answer = candidate.lowercased()
+        var spoken = source.matches(of: reply).map { $0.0 }[...]
+        for word in answer.matches(of: reply) {
+            guard let index = spoken.firstIndex(of: word.0) else { return true }
+            spoken = spoken[spoken.index(after: index)...]
+        }
+        // An earlier “sent” cannot vouch for “send” becoming “sent” later.
+        // A period inside a decimal or “p.m.” doesn't start a new sentence.
+        let boundary = #/[!?;\n]+|\.(?=\s|$)/#
+        let sentences = source.split(separator: boundary)
+        for (i, sentence) in answer.split(separator: boundary).enumerated() {
+            let replies = sentence.matches(of: reply).filter { $0.0 != "i" && $0.0 != "we" }
+            if replies.isEmpty { continue }
+            guard sentences.indices.contains(i) else { return true }
+            var prior = sentences[i].matches(of: reply).map { $0.0 }[...]
+            for word in replies {
+                guard let index = prior.firstIndex(of: word.0) else { return true }
+                prior = prior[prior.index(after: index)...]
+            }
         }
         return false
     }
@@ -169,13 +186,14 @@ enum DictationBoundaries {
     static func markedCorrection(_ text: String, candidate: String) -> Bool? {
         guard let cue = text.firstMatch(of: #/(?i), (no(?: wait)?|actually|i mean|sorry|scratch that|wait), /#) else { return nil }
         let left = text[..<cue.range.lowerBound], right = text[cue.range.upperBound...]
+        let reference = #/(?i)\b(?:he|she|they|him|her|them|his|hers|their|theirs|both|former|latter)\b/#
         if cue.1.lowercased() == "wait" {
             // Bare “wait” isn't a correction. Require the whole request again.
             guard let old = left.wholeMatch(of: #/(Ask|Tell) (\p{L}+)/#),
                   let new = right.wholeMatch(of: #/(ask|tell) (\p{L}+)( to \p{L}[^.!?\n]*[.!]?)/#),
                   old.1.lowercased() == new.1, possibleName(old.2), possibleName(new.2),
                   old.2.lowercased() != new.2.lowercased() else { return nil }
-            return candidate == text || candidate == "\(old.1) \(new.2)\(new.3)"
+            return candidate == text || (!new.3.contains(reference) && candidate == "\(old.1) \(new.2)\(new.3)")
         }
         if let old = left.wholeMatch(of: #/(?i)((?:then |please )?run (?:the )?(?:linter|tests|checks) )on the (?:whole|entire) (?:repo|repository|project)/#),
            right.wholeMatch(of: #/(?i)only on the (?:changed|modified|staged) files[.!]?/#) != nil {
@@ -192,7 +210,7 @@ enum DictationBoundaries {
            let new = right.wholeMatch(of: #/(send|forward) it to (\p{L}+),?( and copy [^.!?\n]+[.!]?)/#),
            old.1.lowercased().hasPrefix(new.1), possibleName(old.2), possibleName(new.2),
            old.2.lowercased() != new.2.lowercased() {
-            return candidate == text || candidate == "\(old.1)\(new.2)\(new.3)"
+            return candidate == text || (!new.3.contains(reference) && candidate == "\(old.1)\(new.2)\(new.3)")
         }
         return nil
     }
@@ -328,6 +346,10 @@ enum DictationBoundaries {
                 // Use the existing decimal parser, keeping the whole part in
                 // “one and a half” but not the article in “half a million”.
                 .replacing(#/\b(and[ -])?(?:(?:a|one)[ -])?(half|quarter|three[ -]quarters)\b(?! (?:past|to)\b)(?: of\b)?(?: an?\b)?/#) { match in
+                    // “The second half” names a section, not a quantity.
+                    if match.0.base[..<match.range.lowerBound].suffix(20).contains(#/\b(?:first|second|third|fourth|last|\d+(?:st|nd|rd|th))[ -]$/#) {
+                        return String(match.0)
+                    }
                     let digits = match.2 == "half" ? "5" : (match.2 == "quarter" ? "25" : "75")
                     if match.1 != nil, match.0.base[..<match.range.lowerBound].suffix(12).contains(#/[,.;:!?\n]\h*$/#) {
                         return "and zero point " + digits
@@ -452,6 +474,7 @@ enum DictationBoundaries {
                     && (digits.contains(tokens[index + 1]) || tokens[index + 1].allSatisfy(\.isNumber))
                 if let number = fractionOnly ? (value: 0, count: 0) : ValidationGate.openingNumber(Array(window), extendedScales: true) {
                     var value = String(number.value)
+                    let start = index
                     index += number.count
                     if index + 1 < tokens.count, tokens[index] == "point" {
                         var fraction = ""
@@ -464,7 +487,9 @@ enum DictationBoundaries {
                         }
                         if !fraction.isEmpty { value += "." + fraction; index = end }
                     }
+                    // In “one to two dozen” the lower endpoint may share the unit.
                     if index < tokens.count, tokens[index] == "dozen", index > 0,
+                       start == 0 || !["to", "through", "and", "or"].contains(tokens[start - 1]),
                        ranged[slices[index - 1].endIndex..<slices[index].startIndex].contains(#/^[ -]+$/#),
                        value.count < 30, let coefficient = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")) {
                         value = NSDecimalNumber(decimal: coefficient * 12).stringValue

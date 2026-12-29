@@ -48,6 +48,10 @@ final class CloudDictationTests: XCTestCase {
 
     func testContinuousSpeechDeclinesInstructionAndSpellingChanges() async throws {
         let cases = [
+            ("Priya sent the note. Now send it when ready.", ["Priya got the note. Sent it when ready."]),
+            ("Ask Maya, wait, ask Sara to call her manager.", ["Ask Sara to call her manager."]),
+            ("Call Priya, no wait, call Arun at noon. Review the second half.", ["Call Arun at noon. Review the second 0.5."]),
+            ("Order one to two dozen rolls.", ["Order 1 to 24 rolls."]),
             ("Send me this invoice", ["Send him this invoice", "Send this invoice"]),
             ("Forward her that report", ["Forward him that report", "Forward that report"]),
             ("Send me $50", ["Send him $50"]), ("Copy us these notes", ["Copy them these notes"]),
