@@ -49,8 +49,8 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertTrue(offers.consume(call.id))
         XCTAssertFalse(offers.consume(call.id))
         XCTAssertEqual(offers.update(snapshot, at: later, recording: false, source: nil)?.actionTitle, "Record")
-        XCTAssertTrue(offers.cover(zoom, in: snapshot, at: later))
-        XCTAssertFalse(offers.cover(zoom, in: snapshot, at: later))
+        XCTAssertEqual(offers.cover(zoom, in: snapshot, at: later), call.id)
+        XCTAssertNil(offers.cover(zoom, in: snapshot, at: later))
         XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
         XCTAssertNil(offers.update(snapshot, at: call.end, recording: false, source: nil))
         XCTAssertTrue(offers.shown.isEmpty)
@@ -68,7 +68,16 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertTrue(offers.consume(call.id))
         XCTAssertNil(offers.update([call], at: now, recording: true, source: zoom))
         XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
-        XCTAssertFalse(offers.cover(zoom, in: [call], at: later))
+        XCTAssertNil(offers.cover(zoom, in: [call], at: later))
+
+        offers = .init(lastCheck: early)
+        XCTAssertNil(offers.update([call], at: now.addingTimeInterval(61), recording: false, source: nil))
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now.addingTimeInterval(60), recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertEqual(offers.cover(zoom, in: [call], at: later), call.id)
+        XCTAssertFalse(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
     }
 
     /// Join goes to the call, not to the first link in the invite.

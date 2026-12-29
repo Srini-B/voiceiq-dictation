@@ -44,12 +44,12 @@ struct MeetingAlert: Sendable {
         mutating func presented(_ id: String) { shown.insert(id) }
 
         // A second call on the same service need not be the same meeting.
-        mutating func cover(_ source: CallSource, in alerts: [MeetingAlert], at now: Date) -> Bool {
+        mutating func cover(_ source: CallSource, in alerts: [MeetingAlert], at now: Date) -> String? {
             guard let match = alerts.first(where: { shown.contains($0.id) && $0.isCurrent(at: now) && $0.matches(source) })
-            else { return false }
+            else { return nil }
             shown.remove(match.id)
             pending.remove(match.id)
-            return true
+            return match.id
         }
 
         mutating func consume(_ id: String) -> Bool { pending.remove(id) != nil }

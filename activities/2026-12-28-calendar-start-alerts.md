@@ -54,3 +54,12 @@ ID-scoped dismissal so a stale calendar refresh cannot hide a stop question.
 The synthetic policy check covers simultaneous starts, a renamed invite,
 dismissal, recording, and a matching call followed by a different call on the
 same service. Turn off **Notify me when meetings start** to disable start offers.
+
+PR #499 Neon pass 1: 92/100, no High or Medium. 106,599 input + 66,966
+output = 173,565 tokens (65,128 thinking), 528,630 cache reads. Weekly
+remaining 69% → 68%, five-hour 76% → 71%. The four Lows covered opt-in timing,
+immediate dismissal on call detection, shadow redraw and deadline tests.
+The Mac probe confirmed both title lengths, focus, rename and scoped dismissal.
+It could not press Dismiss via Accessibility. Synthetic action replay covered
+dismissal and duplicate clicks. The second-call regression failed before the
+recording-state fix and passed afterwards.

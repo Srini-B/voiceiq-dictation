@@ -58,13 +58,25 @@ public final class MeetingNotifications {
     public func alreadyOffered(_ source: CallSource) -> Bool {
         guard enabled, !offers.shown.isEmpty else { return false }
         let now = Date()
-        return offers.cover(source, in: CalendarMeetings.alerts(at: now), at: now)
+        guard let id = offers.cover(source, in: CalendarMeetings.alerts(at: now), at: now) else { return false }
+        if displayed?.id == id {
+            panel.hideOffer(id: id)
+            displayed = nil
+        }
+        return true
     }
 
     private func refresh() {
         nextBoundary?.cancel()
         let now = Date()
-        let alerts = enabled ? CalendarMeetings.alerts(at: now) : []
+        guard enabled else {
+            // Reconnecting must not surface starts from before opt-in.
+            offers = .init(lastCheck: .distantFuture)
+            if let displayed { panel.hideOffer(id: displayed.id) }
+            displayed = nil
+            return
+        }
+        let alerts = CalendarMeetings.alerts(at: now)
         let next = alerts.flatMap { [$0.meeting.start, $0.end] }.filter { $0 > now }.min()
         if let next {
             nextBoundary = Task { [weak self] in
