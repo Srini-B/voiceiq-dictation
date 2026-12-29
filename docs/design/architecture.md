@@ -376,6 +376,8 @@ On Mac, `PillHUDController` mirrors the draft even when a host can't draw an und
 
 For a host that receives simulated keys, recheck the field between strokes. Only a read-back of the typed result can trigger Return, just as with a paste. Where a remote session doesn't expose its text, leave the result unconfirmed and never replay the keystrokes.
 
+`PasteCheck.verdict` compares the expected insertion and both field snapshots with nonbreaking spaces and curly quotes mapped to their plain equivalents. These substitutions keep UTF-16 offsets intact. Restyling an existing selection alone cannot confirm a write. A new match at the insertion point or an increased occurrence count still has to establish that the text landed.
+
 On [iPhone](../IOS.md#the-transcript-as-a-draft), only the keyboard can confirm the host write. On both platforms, History stores the writer's reason in `errorMessage` separately from a `KeptDraft` delivery report. `heard` is present only when the transcript is believed to remain in the field. The final text is available for Copy even when the field refused it.
 
 ## RISKS

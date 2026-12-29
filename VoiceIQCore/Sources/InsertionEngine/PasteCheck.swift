@@ -58,11 +58,21 @@ public enum PasteCheck {
         // "Draft"), so the text must also sit where the paste put it, and
         // must not have been there already (a selected "hello" pasted over
         // with "hello" proves nothing).
-        let placed = holds(text, at: before.caret, in: after.value) && !holds(text, at: before.caret, in: before.value)
+        // Rich editors can substitute spaces and quotes on insertion. These
+        // substitutions preserve UTF-16 offsets. Compare both snapshots the
+        // same way so restyling an existing selection cannot confirm a paste.
+        let expected = typography(text), old = typography(before.value), new = typography(after.value)
+        let placed = holds(expected, at: before.caret, in: new) && !holds(expected, at: before.caret, in: old)
         if after.value != before.value, grewBy == added - before.selectionLength, placed { return .landed }
         if after.caret == before.caret + added, added > 0, placed { return .landed }
-        if occurrences(of: text, in: after.value) > occurrences(of: text, in: before.value) { return .landed }
+        if occurrences(of: expected, in: new) > occurrences(of: expected, in: old) { return .landed }
         return after == before ? .missed : .unknown
+    }
+
+    private static func typography(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{00a0}", with: " ")
+            .replacingOccurrences(of: "‘", with: "'").replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "“", with: "\"").replacingOccurrences(of: "”", with: "\"")
     }
 
     /// Whether the field's selection offsets index a different text than

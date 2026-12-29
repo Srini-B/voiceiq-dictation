@@ -110,39 +110,28 @@ enum DictationBoundaries {
         }
     }
 
-    // For comparison only. Inflection can change without changing which
-    // action was negated; the insertion retains the writer's words.
-    private static let actionForms: [String: String] = {
-        var forms: [String: String] = [:]
-        for group in ["send sends sent sending", "delete deletes deleted deleting", "call calls called calling",
-                      "pay pays paid paying", "run runs ran running", "ship ships shipped shipping",
-                      "publish publishes published publishing", "deploy deploys deployed deploying",
-                      "approve approves approved approving", "reject rejects rejected rejecting",
-                      "pass passes passed passing", "fail fails failed failing", "wait waits waited waiting",
-                      "attach attaches attached attaching", "email emails emailed emailing", "execute executes executed executing"] {
-            let verbs = group.components(separatedBy: " ")
-            for verb in verbs { forms[verb] = verbs[0] }
-        }
-        return forms
-    }()
-
-    private static let imperatives: Set<String> = ["ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
+    private static let actions: Set<String> = ["send", "delete", "call", "pay", "run", "ship", "publish", "deploy", "approve", "reject",
+        "pass", "fail", "wait", "attach", "email", "execute", "ignore", "answer", "please", "archive", "forward", "merge", "cancel", "save", "open", "close",
         "share", "review", "book", "schedule", "update", "create", "remove", "ask", "tell", "notify", "invite", "remind", "reply",
         "text", "message", "ping", "contact", "dial", "copy", "move", "rename", "install", "start", "stop", "record", "check",
-        "submit", "fix", "upload", "add", "write", "give", "assign", "deliver", "transfer", "push", "revert", "restart", "print", "sign", "build", "test"]
+        "submit", "fix", "upload", "add", "write", "give", "assign", "deliver", "transfer", "push", "revert", "restart", "print", "sign", "build", "test",
+        "meet", "use", "walk", "take", "reach", "count", "set", "order", "increase", "reduce", "quote", "watch", "skip", "keep", "let", "spend",
+        "exceed", "show", "make", "cc", "bcc"]
 
     // Only a veto. Compare the whole utterance before a field restart can
-    // hide “Send”, and before resolving corrections or folding verb tense.
+    // hide “Send”, and before resolving corrections.
     static func requiresTranscript(_ text: String, candidate: String, before: String) -> Bool {
-        let actions = imperatives.union(actionForms.values).union(["meet", "use", "walk", "take", "reach", "count", "set", "order",
-            "increase", "reduce", "quote", "watch", "skip", "keep", "let", "spend", "exceed", "show", "make", "cc", "bcc"])
         let source = text.lowercased()
         let field = before.lowercased().split(whereSeparator: \.isWhitespace).last
-        if let field, field != "please", actions.contains(String(field)) { return true }
         func content(_ value: String) -> [Substring] {
             value.matches(of: #/[\p{L}\p{M}\p{N}]+|[\p{S}%]/#).map { $0.0 }
         }
         let said = content(source), proposed = content(candidate.lowercased())
+        // An unchanged continuation needs no warning. If the speaker
+        // repeated the field verb, let the local restart remove it once.
+        if let field, field != "please", actions.contains(String(field)) {
+            return said != proposed || said.first == field
+        }
         guard said != proposed else { return false }
         if !PromptV1.spelledWords(text).isEmpty || source.contains(#/\b(?:spelled|(?:with|without) (?:a|an|the) [a-z]\b)/#) { return true }
         // Direct objects include pronouns and multiword names, even without capitals.
@@ -245,7 +234,7 @@ enum DictationBoundaries {
         var ambiguousScale = false
         var unquantifiedMetric = false
         let durationNouns: Set<String> = ["timer", "delay", "pause", "break", "interval", "wait", "clip", "video", "recording", "timeout", "duration"]
-        func words(_ text: String, preserveTense: Bool = false) -> [String] {
+        func words(_ text: String, message: Bool = false) -> [String] {
             // Keep the unit and value. “Fifty dollars” and “$50” compare
             // alike, but neither “50” nor “$15” means the same thing.
             // Resolve explicit weight cues before expanding £ to “pounds”.
@@ -330,8 +319,11 @@ enum DictationBoundaries {
                 .replacing(#/\b(we|they|you)'re\b/#) { String($0.1) + " are" }
                 .replacing(#/\b(i|we|they|you)'ve\b/#) { String($0.1) + " have" }
                 .replacing(#/\b(i|we|they|you|he|she|it)'ll\b/#) { String($0.1) + " will" }
-                .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { preserveTense ? String($0.0) : String($0.1) + " is" }
+                .replacing(#/\b(he|she|it|that|there)'s(?= not\b)/#) { message ? String($0.0) : String($0.1) + " is" }
+                .replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")
                 .replacing(#/\b(is|are|was|were|do|does|did|have|has|had|would|could|should|must|need|might)n't\b/#) { String($0.1) + " not" }
+                // The article in “a 0.5-second pause” belongs to the noun.
+                .replacing(#/\ba (?=0\.(?:5|25|75)-second\b)/#, with: "")
                 .replacing(#/(\d)\.(?=\d)/#) { String($0.1) + " point " }
                 .replacing(#/\b(?:indian (?=rupees?\b)|japanese (?=yen\b)|(?:british|u\.? ?k\.?) (?=pounds?\b)|(?:american|u\.? ?s\.?) (?=dollars?\b))/#, with: "")
                 .replacing(#/\bper[ -]cent\b/#, with: "percent")
@@ -456,8 +448,10 @@ enum DictationBoundaries {
             }
             // Keep message boundaries without losing context across a label
             // such as “Weight: fifty pounds”. Clock colons are removed first.
-            let slices = preserveTense ? ranged.matches(of: #/[\p{L}\p{N}']+|:/#).map { $0.0 }
-                : ranged.split { !$0.isLetter && !$0.isNumber && $0 != "'" }
+            // Keep unconsumed symbols in place. A check mark can be a reply,
+            // and C++ and C are different words. Quotes outside a word are layout.
+            let slices = ranged.matches(of: #/[\p{L}\p{M}\p{N}]+(?:['‘’][\p{L}\p{M}\p{N}]+)*|[\p{S}%:]/#)
+                .compactMap { message || $0.0 != ":" ? $0.0 : nil }
             let tokens = slices.map(String.init)
             var result: [String] = []
             var index = 0
@@ -548,7 +542,7 @@ enum DictationBoundaries {
                         index += 1
                         continue
                     }
-                    result.append(index == 0 || preserveTense ? word : (actionForms[word] ?? word))
+                    result.append(word)
                     index += 1
                 }
             }
@@ -576,7 +570,13 @@ enum DictationBoundaries {
             recipients[action, default: []].insert(replacement)
             withdrawn.formUnion(names)
         }
-        let marked = Tidy.renderingMarks(correction, language: "en")
+        // An explicit mark followed by a layout cue can survive Tidy’s
+        // literal-word checks. Match the pair, never a bare “paragraph”.
+        let layout = literal(input) ? correction : correction.replacing(#/(?i)\b(period|question mark|exclamation mark) new (paragraph|line) /#) {
+            let mark = $0.1.lowercased()
+            return (mark == "period" ? "." : mark == "question mark" ? "?" : "!") + ($0.2.lowercased() == "line" ? "\n" : "\n\n")
+        }
+        let marked = Tidy.renderingMarks(layout, language: "en")
         let fluent = Hesitations.removing(from: marked)
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
@@ -616,8 +616,7 @@ enum DictationBoundaries {
             }
         }
         // Only the writer can propose dropping a whole instruction. Require
-        // two complete, affirmative frames and exactly the spoken replacement,
-        // before folding verbs ("archive" must not match "archived").
+        // two complete, affirmative frames and exactly the spoken replacement.
         let marker = #/(?i)[,.]? (?:no,? wait|i mean|(?:no,? )?scratch that|(?:actually,? )?never mind|actually)[,.]? /#
         if !literal(input), let cue = input.firstMatch(of: marker) {
             let before = input[..<cue.range.lowerBound]
@@ -664,7 +663,7 @@ enum DictationBoundaries {
                         .replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
                         .replacing(#/,(?= please\b)/#, with: "")
                         .replacing(#/[!?;\n]|[.,](?!\d)/#) { " boundary\($0.0.utf8.first ?? 0) " }
-                    return numericContent(words(marked, preserveTense: true)).map { token in
+                    return numericContent(words(marked, message: true)).map { token in
                         ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                     }
                 }
@@ -839,7 +838,8 @@ enum DictationBoundaries {
         if corrected.contains(task) || corrected.contains(direct) || output.contains(direct) || corrected.contains(ambiguousName) || corrected.contains(#/(?i)\bratio\b/#) {
             guard corrected.lowercased() == output.lowercased() else { return false }
         }
-        let original = datesAndTimes(corrected), proposal = datesAndTimes(output)
+        let original = datesAndTimes(ReplacementEngine.apply(rules, to: corrected))
+        let proposal = datesAndTimes(ReplacementEngine.apply(rules, to: output))
         // Tokenization loses the slash in a fraction or ambiguous numeric date.
         let slash = #/\d+(?:\h*\/\h*\d+)+/#
         guard original.matches(of: slash).map({ $0.0 }) == proposal.matches(of: slash).map({ $0.0 }) else { return false }
@@ -847,35 +847,18 @@ enum DictationBoundaries {
         let answer = words(proposal)
         if unquantifiedMetric && corrected.lowercased() != output.lowercased() { return false }
         if ambiguousScale && source != answer { return false }
-        // Preserve name punctuation before words() folds hyphens and verbs.
+        // Preserve name punctuation before words() folds hyphens.
         // Only the corrected action/name pairs identify recipients. Later
         // uses of “call” as a noun or “add” for money aren't corrections.
         if !recipients.isEmpty {
             func contacts(_ text: String) -> [[String]] {
                 let normalized = datesAndTimes(text)
                 let tokens = normalized.matches(of: #/\p{L}+(?:[-']\p{L}+)*|\p{N}+|[.!?,;\n]/#).map { String($0.0) }
-                // Keep the other instructions too. A verb list alone misses
-                // “Archive the report” and “Email Maya” becoming “Email Jo”.
-                // Allow present-tense agreement, never “Asked Jo” → “Ask Jo”.
-                let contactForms = ["texts": "text", "tells": "tell", "pings": "ping", "reminds": "remind",
-                                    "forwards": "forward", "messages": "message", "asks": "ask", "notifies": "notify",
-                                    "invites": "invite", "adds": "add"]
-                // Check adjacency before stripping stops: the “it” in
-                // “Send it. Emails are late” does not govern “Emails”.
-                let agreed = normalized.replacing(#/\b(he|she|it|they|we|you|i)\h+([a-z]+s)\b/#) { match in
-                    let verb = String(match.2)
-                    guard !withdrawn.contains(verb), let base = contactForms[verb] ?? actionForms[verb] else { return String(match.0) }
-                    return String(match.1) + " " + base
-                }
                 // A message boundary is meaningful in either direction:
                 // “Text Jo: pay” is not “Text Jo. Pay”. Ignore clock colons.
-                let message = agreed.replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
-                    // “Jo’s late” can expand to “Jo is late”. “Jo’s sent”
-                    // can mean “Jo has sent”, so keep the contraction.
-                    .replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is")
-                let mentions = numericContent(words(message, preserveTense: true)).map { token in
+                let message = normalized.replacing(#/(\d):(?=\d)/#) { String($0.1) + " " }
+                let mentions = numericContent(words(message, message: true)).map { token in
                     if withdrawn.contains(token) { return token }
-                    if token == "are" { return "is" }
                     return ValidationGate.openingNumber([token]).map { String($0.value) } ?? token
                 }
                 // A following day must stay on the same side of the stop,
@@ -964,90 +947,11 @@ enum DictationBoundaries {
             }
             let expected = contacts(corrected)
             let actual = contacts(output)
-            guard expected.count > 2, expected.dropFirst() == actual.dropFirst() else { return false }
-            guard keepsContactWords(expected[0], actual[0]) else { return false }
-        }
-        func keepsContactWords(_ expected: [String], _ writtenWords: [String]) -> Bool {
-            // Only allow insertions. Keep the independently checked names
-            // and schedules exact, and never skip an object or conjunction.
-            var remaining = expected[...]
-            // Lowercasing for comparison must not turn “send Bill” into
-            // “send the bill”. Keep possible names out of article repairs.
-            let capitalized = Set(corrected.replacingOccurrences(of: "’", with: "'")
-                .matches(of: #/[\p{L}']+/#).flatMap { match -> [String] in
-                    guard match.0.contains(where: \.isUppercase) else { return [] }
-                    let name = match.0.lowercased()
-                    return name.hasSuffix("'s") ? [name, String(name.dropLast(2))] : [name]
-                })
-            for (i, word) in writtenWords.enumerated() {
-                if remaining.first == word { remaining = remaining.dropFirst(); continue }
-                guard i > 0, let next = remaining.first, i + 1 < writtenWords.count,
-                      writtenWords[i + 1] == next else { return false }
-                if word == "is", ["due", "ready", "late", "available", "complete", "missing", "pending"].contains(next) { continue }
-                if ["a", "an", "the"].contains(word), ["send", "attach", "forward", "check", "review", "share"].contains(writtenWords[i - 1]),
-                   !capitalized.contains(next), !withdrawn.contains(next), !timing.contains(next), next.first?.isLetter == true { continue }
-                return false
-            }
-            return remaining.isEmpty
+            guard expected.count > 2, expected == actual else { return false }
         }
         if source.first == "please", source.count > 1,
            original.split(whereSeparator: { !$0.isLetter }).prefix(2) != proposal.split(whereSeparator: { !$0.isLetter }).prefix(2) { return false }
         if source == answer { return true }
-        let reordered = source.count == answer.count && source.sorted() == answer.sorted()
-        if reordered {
-            // Question inversion moves an auxiliary, not the people involved.
-            let auxiliaries: Set<String> = ["am", "is", "are", "was", "were", "do", "does", "did", "has", "have", "had", "will", "can", "could", "would", "should"]
-            guard questions.contains("?"), source.filter(auxiliaries.contains) == answer.filter(auxiliaries.contains),
-                  source.filter({ !auxiliaries.contains($0) }) == answer.filter({ !auxiliaries.contains($0) }) else { return false }
-        }
-        // Compare each operator against the words that survive on either
-        // side. Spelling, grammar and time formatting elsewhere are free to
-        // change. A moved “not” crosses a shared word even with new fillers.
-        let shared = Set(source).intersection(answer)
-        if shared.isEmpty && (questions.contains("?") || source.count > 1 && source.contains(where: { $0.first?.isLetter == true })) { return false }
-        let replies: Set<String> = ["done", "completed", "sure"]
-        if answer.filter(replies.contains) != source.filter(replies.contains) { return false }
-        if source.starts(with: ["no"]) != answer.starts(with: ["no"]) { return false }
-        let markers: Set<String> = ["no", "not", "never", "unless", "until", "if", "only", "without", "neither", "nor"]
-        func scope(_ tokens: [String]) -> [String] {
-            var previous = ""
-            var prior = ""
-            var result: [String] = []
-            var needsNext = false
-            for (index, token) in tokens.enumerated() {
-                if markers.contains(token) || token.hasSuffix("n't") {
-                    // “Can't” can expand to “cannot”, not to “will not”.
-                    let auxiliary = index > 0 ? tokens[index - 1] : ""
-                    let agreement = ["does": "do", "is": "are", "am": "are", "was": "were", "has": "have"]
-                    let family = agreement[auxiliary] ?? auxiliary
-                    // Keep unresolved contractions intact: ’d can mean had or would.
-                    if (token == "never" && auxiliary.hasSuffix("'s")) || (["not", "never"].contains(token) && auxiliary.hasSuffix("'d")) {
-                        result.append(auxiliary)
-                    } else if ["not", "never"].contains(token), ["can", "will", "would", "could", "should", "must", "might", "may", "need", "shall", "do", "did", "are", "were", "have", "had"].contains(family) {
-                        result.append(shared.contains(auxiliary) ? prior : previous)
-                        // “The file not ready” permits a present linking verb.
-                        // Never discard the passive marker in “is never paid”.
-                        if token != "not" || family != "are" { result.append(family) }
-                    } else { result.append(previous) }
-                    result.append(token)
-                    // The subject alone won't distinguish “if tests pass”
-                    // from “if tests fail”. Compare the local outcome too.
-                    if ["if", "until", "unless", "only"].contains(token) {
-                        let outcomes: Set<String> = ["pass", "fail", "approve", "reject"]
-                        if let outcome = tokens[(index + 1)...].prefix(4).first(where: outcomes.contains) {
-                            result.append(outcome)
-                        }
-                    }
-                    needsNext = true
-                } else if shared.contains(token) || (needsNext && actionForms[token] != nil) {
-                    if needsNext { result.append(token); needsNext = false }
-                    prior = previous
-                    previous = token
-                }
-            }
-            return result
-        }
-        guard scope(source) == scope(answer) else { return false }
         // Explicit amounts matter in affirmative statements too.
         func decimal(_ number: String, shift: Int) -> String {
             var value = number
@@ -1084,7 +988,9 @@ enum DictationBoundaries {
             return !(20...90).contains(value) || value % 10 != 0 || (i > 1 && ["a", "an"].contains(tokens[i - 2]))
                 || (i + 1 < tokens.count && durationNouns.contains(tokens[i + 1]))
         }
-        func numbers(_ tokens: [String], keepingWords: Bool = false) -> [String] {
+        // Compare every token in order. A matching quantity doesn't give
+        // the writer permission to change its object or the surrounding text.
+        func content(_ tokens: [String]) -> [String] {
             func ordinal(at i: Int) -> Int? {
                 guard i < tokens.count, !durationSecond(tokens, at: i) else { return nil }
                 return ValidationGate.ordinalValue(tokens[i])
@@ -1110,7 +1016,7 @@ enum DictationBoundaries {
                 let value: String
                 if token.first?.isNumber == true { value = token }
                 else if let part = ValidationGate.openingNumber([token]) { value = String(part.value) }
-                else { return keepingWords ? token : nil }
+                else { return measure(tokens, at: i)?.unit ?? token }
                 let sign = i > 0 && ["minus", "negative"].contains(tokens[i - 1]) ? "-" : ""
                 let next = i + 1 < tokens.count ? tokens[i + 1] : ""
                 if let unit = ordinal(at: i + 1), unit < 10, let tens = Int(value),
@@ -1122,9 +1028,6 @@ enum DictationBoundaries {
                 return label + sign + decimal(value, shift: places[next] ?? 0) + period
             }
         }
-        if numbers(source) != numbers(answer) { return false }
-        let calendar = SpokenRepairs.weekdays.union(months)
-        if source.filter(calendar.contains) != answer.filter(calendar.contains) { return false }
         func measure(_ tokens: [String], at i: Int) -> (value: String, unit: String)? {
             guard i > 0 else { return nil }
             let word = tokens[i].hasSuffix("s") ? String(tokens[i].dropLast()) : tokens[i]
@@ -1138,37 +1041,6 @@ enum DictationBoundaries {
             guard let number = ValidationGate.openingNumber([previous]),
                   unit != "second" || durationSecond(tokens, at: i) else { return nil }
             return (decimal(String(number.value), shift: shift), unit)
-        }
-        // Keep the object of a contact instruction even when there was no
-        // correction. Compare normalized words, not just capitalized names.
-        let contact = #/\b(?:call|email|text|message|ask|notify|invite|reach|contact|tell|remind|ping|cc|bcc|pay|(?:send|forward|share|reply|give|assign|deliver|transfer|copy|write)\b[^.!?;\n]*?\b(?:to|with))\h+(?!(?:period|comma|full stop|new line)\b)\p{L}/#
-        if recipients.isEmpty, !reordered, original.contains(contact) || proposal.contains(contact) {
-            var spelled = corrected
-            for note in PromptV1.spelledWords(corrected).reversed() {
-                if let replacement = note.spelled { spelled.replaceSubrange(note.span, with: replacement) }
-            }
-            func expandedContact(_ text: String) -> [String] {
-                // Only fold the article at a sentence boundary, never after
-                // a recipient verb ("Call Bill" and "Call the bill").
-                let status = text.replacing(#/(^|[.!?\n]\s*)the (?=(?:report|invoice|file|document|attachment) (?:is )?(?:ready|late|due|available|missing|pending|complete)\b)/#) { String($0.1) }
-                let tokens = words(status.replacing(#/'s(?= (?:not )?(?:late|ready|available|due)\b)/#, with: " is"))
-                let normalized = tokens.indices.map { i in
-                    measure(tokens, at: i)?.unit ?? (tokens[i] == "are" ? "is" : tokens[i])
-                }
-                return numbers(normalized, keepingWords: true)
-            }
-            let left = expandedContact(spelled == corrected ? original : datesAndTimes(spelled)), right = expandedContact(proposal)
-            if left.count != right.count {
-                guard keepsContactWords(left, right) else { return false }
-            } else {
-                for (a, b) in zip(left, right) where a != b {
-                    guard spelled == corrected,
-                          a.count >= 4, b.count >= 4, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter),
-                          SoundAlikeSpelling.editDistance(a, b, limit: 1) != nil,
-                          SoundAlikeSpelling.folded(a) == SoundAlikeSpelling.folded(b),
-                          !SoundAlikeSpelling.differsByVowelLength(a, b) else { return false }
-                }
-            }
         }
         // Keep a measurement attached to its value. Don't interpret the
         // ordinal in “the second video” as a duration.
@@ -1186,11 +1058,6 @@ enum DictationBoundaries {
             }
         }
         if unresolvedScales(source) != unresolvedScales(answer) { return false }
-        // A completion report is not a transcription of an imperative.
-        if let first = source.first, actionForms[first] == first || imperatives.contains(first),
-           answer.first != first { return false }
-        if let first = answer.first, first != source.first, !reordered,
-           first == "i" || first == "i've" || first == "we" || first.hasSuffix("ed") { return false }
-        return true
+        return content(source) == content(answer)
     }
 }
