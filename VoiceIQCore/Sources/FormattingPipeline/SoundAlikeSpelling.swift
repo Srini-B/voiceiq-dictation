@@ -38,14 +38,14 @@ public enum SoundAlikeSpelling {
         var output = ""
         var copied = text.startIndex
         let all = words(in: text)
-        // A term already present elsewhere isn't evidence of a spelling edit.
-        // Keep all candidates for ambiguity checks, then limit the winning match.
-        var added: [String: Int] = [:]
-        if let written {
-            for word in words(in: written) { added[word.stem.lowercased(), default: 0] += 1 }
-            for word in all { added[word.stem.lowercased(), default: 0] -= 1 }
-        }
+        // Align each pair of spellings in order. Formatting a number can
+        // move the name's word index without changing which mention it is.
+        let proposal = written.map { words(in: $0).map { $0.stem.lowercased() } }
+        var seen: [String: Int] = [:]
+        var mentions: [String: [String]] = [:]
         for (index, word) in all.enumerated() {
+            let heard = word.stem.lowercased()
+            if proposal != nil { seen[heard, default: 0] += 1 }
             let opensSentence = startsSentence(word.range.lowerBound, in: text)
             let followsCapital = index > 0 && !opensSentence
                 && all[index - 1].stem.first?.isUppercase == true
@@ -55,11 +55,11 @@ public enum SoundAlikeSpelling {
             guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
                   let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
-            if written != nil {
-                let heard = word.stem.lowercased(), name = term.lowercased()
-                guard added[heard, default: 0] < 0, added[name, default: 0] > 0 else { continue }
-                added[heard, default: 0] += 1
-                added[name, default: 0] -= 1
+            if let proposal {
+                let name = term.lowercased()
+                if mentions[heard] == nil { mentions[heard] = proposal.filter { $0 == heard || $0 == name } }
+                let position = seen[heard, default: 0] + seen[name, default: 0] - 1
+                guard let pair = mentions[heard], pair.indices.contains(position), pair[position] == name else { continue }
             }
             output.append(contentsOf: text[copied..<word.range.lowerBound])
             output.append(term)

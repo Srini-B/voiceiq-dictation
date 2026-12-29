@@ -8,7 +8,9 @@ With writing rules, VoiceiQ checks the writer’s text before optional voice edi
 
 Only a bounded correction can withdraw spoken content. If the check fails, VoiceiQ formats the transcript locally and shows a notice. The local formatter can still resolve a clear “Friday no make that Monday” or remove a repeated field prefix. It never draws replacement words from the rejected answer. **As spoken** skips the local correction. Fix typed text is unchanged.
 
-With “Stacey” listed without a replacement rule, “Pay Stacy fifty dollars” can become “Pay Stacy $50” or “Pay Stacey $50”. A listed spelling counts only when the writer uses it in place of a matching sound-alike. If the writer keeps “Stacy” but changes the amount, the fallback keeps “Stacy” and the original amount. Explicit Dictionary replacements still take precedence.
+With “Stacey” listed without a replacement rule, “Pay Stacy fifty dollars” can become “Pay Stacy $50” or “Pay Stacey $50”. VoiceiQ checks each mention separately, so the writer can keep the first “Stacy” and change only the second to “Stacey”. If the writer keeps “Stacy” but changes the amount, the fallback keeps “Stacy” and the original amount. Explicit Dictionary replacements still take precedence.
+
+The comparison keeps symbols that distinguish names. “C#” and “C++” cannot become “C”, and “#channel” cannot lose its leading #.
 
 When the speaker says “the release is ready period new paragraph please test it today”, local formatting can end the sentence and start the next paragraph. “During the grace period new line items are frozen” keeps the words “new line items”.
 

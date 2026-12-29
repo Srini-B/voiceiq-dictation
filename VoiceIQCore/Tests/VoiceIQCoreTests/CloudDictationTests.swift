@@ -66,6 +66,10 @@ final class CloudDictationTests: XCTestCase {
             ("OK, deploy the build.", "OK, deploying the build."),
             ("Thanks. Run the tests.", "Thanks. Running the tests."),
             ("Run the tests.", "Run the tests. ✅"),
+            ("C#", "C."),
+            ("Use F# for this module.", "Use F for this module."),
+            ("Use C for this module.", "Use C# for this module."),
+            ("Post in #channel.", "Post in channel."),
             ("Use C++ for this module.", "Use C for this module.")
         ]
         for before in ["", "Start here."] {
@@ -77,7 +81,7 @@ final class CloudDictationTests: XCTestCase {
                 let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
                     { _, _, _ in (edit, .sameLine) }
                 }
-                XCTAssertEqual(result.cleanedTranscript, raw, "\(before) → \(edit)")
+                XCTAssertEqual(result.cleanedTranscript, raw == "C#" ? "C#." : raw, "\(before) → \(edit)")
                 XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice, "\(before) → \(edit)")
             }
         }
@@ -966,6 +970,10 @@ final class CloudDictationTests: XCTestCase {
                 ("Don't email Stacy until I approve.", "Don't email Stacey until I approve."),
                 ("Don't email Stacy until I approve.", "  Don't email Stacey until I approve.  "),
                 ("Pay Stacy and John fifty dollars.", "Pay Stacey and John $50."),
+                ("Call Stacy first. Email Stacy later.", "Call Stacy first. Email Stacey later."),
+                ("Call Stacy first. Email Stacy later.", "Call Stacey first. Email Stacy later."),
+                ("Call Stacy today and call Stacy tomorrow.", "Call Stacy today and call Stacey tomorrow."),
+                ("Call Stacy today and call Stacy tomorrow.", "Call Stacey today and call Stacy tomorrow."),
                 ("Call Priya, no wait, call Stacy at five thirty.", "Call Stacy at 5:30.")
             ] {
                 var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")

@@ -472,8 +472,8 @@ enum DictationBoundaries {
             // Keep message boundaries without losing context across a label
             // such as “Weight: fifty pounds”. Clock colons are removed first.
             // Keep unconsumed symbols in place. A check mark can be a reply,
-            // and C++ and C are different words. Quotes outside a word are layout.
-            let slices = ranged.matches(of: #/[\p{L}\p{M}\p{N}]+(?:['‘’][\p{L}\p{M}\p{N}]+)*|[\p{S}%:]/#)
+            // and C++, C# and C are different words. Quotes outside a word are layout.
+            let slices = ranged.matches(of: #/[\p{L}\p{M}\p{N}]+(?:['‘’][\p{L}\p{M}\p{N}]+)*|[\p{S}%:#]/#)
                 .compactMap { message || $0.0 != ":" ? $0.0 : nil }
             let tokens = slices.map(String.init)
             var result: [String] = []
