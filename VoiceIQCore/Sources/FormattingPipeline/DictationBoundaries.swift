@@ -576,11 +576,21 @@ enum DictationBoundaries {
             let mark = $0.1.lowercased()
             return (mark == "period" ? "." : mark == "question mark" ? "?" : "!") + ($0.2.lowercased() == "line" ? "\n" : "\n\n")
         }
+        // Tidy leaves ambiguous commands as words. For a sequence of
+        // dictated marks, require an exact round trip through the writer's
+        // punctuation, including the requested break and every word.
+        let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
+        if !literal(input), !literal(output), output.contains("\n"), output.contains(",") {
+            let spoken = output.lowercased().replacingOccurrences(of: ",", with: " comma")
+                .replacingOccurrences(of: "\n\n", with: " new paragraph ")
+                .replacingOccurrences(of: "\n", with: " new line ")
+                .replacingOccurrences(of: ".", with: " period")
+            if spoken == input.lowercased() { return true }
+        }
         let marked = Tidy.renderingMarks(layout, language: "en")
         let fluent = Hesitations.removing(from: marked)
         let resolved = SpokenRepairs.correcting(fluent)
         let corrected = SpokenDisfluencies.removing(from: resolved)
-        let output = written.trimmingCharacters(in: .whitespacesAndNewlines).replacing(listMarker, with: "")
         if !literal(input), ValidationGate.keepsNameCorrection(output, transcript: input, rules: rules) { return true }
         if !literal(input), let change = input.wholeMatch(of: #/(?i)meet on (\w+)[.,] not (\w+), (\w+)\.?/#),
            change.1.lowercased() == change.2.lowercased(), SpokenRepairs.weekdays.contains(change.1.lowercased()),
