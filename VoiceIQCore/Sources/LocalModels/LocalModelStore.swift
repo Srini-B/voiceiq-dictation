@@ -34,8 +34,11 @@ public final class LocalModelStore: ObservableObject {
     public static let speakerDiarizer = LocalModelStore(manifest: .speakerDiarizer, displayName: "Speaker Separation (pyannote community-1)")
 
     public let displayName: String
+    private(set) var deletionFailed = false
     @Published public private(set) var state: LocalModelState {
         didSet {
+            if case .failed = state { deletionFailed = oldValue == .deleting }
+            else { deletionFailed = false }
             if (state == .ready || oldValue == .deleting), manifest.repository == "dkaraush/tinyasr" {
                 NotificationCenter.default.post(name: .gtSettingDidChange, object: TinyASRChoice.key)
             }
