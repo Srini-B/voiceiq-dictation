@@ -324,9 +324,11 @@ It shows the recorded invite title, or the app or site when no title is
 available. The recording pill keeps its normal controls and warnings.
 End prompts work even when calendar start alerts are off. Choose **Stop now**
 to finish or **Keep recording** to suppress automatic stop. Ignoring the
-question leaves the normal deadline unchanged. The question appears about
-5–10 s after audio stops, even if the call tab was in the background. A
-reconnect can also cause a temporary gap, so the question has no countdown.
+question leaves the normal deadline unchanged. If both tracks stay quiet,
+the question appears about 5–10 s after the app stops audio, even with the
+call tab in the background. If the mic still picks up speech, the question
+can take longer than 10 s because both tracks need 5 s of quiet.
+A reconnect can also cause a temporary gap, so the question has no countdown.
 Switching tabs alone does nothing. Another tab using audio can prevent the
 question because Core Audio reports processes, not individual tabs.
 
@@ -340,7 +342,12 @@ question because Core Audio reports processes, not individual tabs.
   counts down 10 s. Expect about 15–20 s from exit in a quiet room.
 
 Stop now finishes immediately. Keep recording suppresses both paths until
-the call returns and ends again. Pause clears the countdown. The watcher
+VoiceiQ detects live audio from the same app or browser again. On an unlocked
+Mac, playback in another tab of that browser can reset Keep recording even
+if the call never resumes. When playback stops, the watcher can ask again
+or start a countdown once the conditions above are met.
+
+Pause clears the countdown. The watcher
 rechecks the source and both tracks through the last tick. A failed process
 list read cancels the countdown. Without per-process audio (older Macs and
 iPhone), or without a detected source, stop manually.
