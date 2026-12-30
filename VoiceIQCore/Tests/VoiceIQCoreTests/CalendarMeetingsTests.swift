@@ -95,6 +95,21 @@ final class CalendarMeetingsTests: XCTestCase {
         offers = kept
         XCTAssertNil(offers.update([call], at: call.end, recording: false, source: zoom))
 
+        // Browser → app in one detector poll, before refresh sees the gap.
+        let browser = CallSource.browser(bundleID: "com.google.Chrome", host: "zoom.us")
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertEqual(offers.cover(browser, in: [call], at: now), call.id)
+        XCTAssertEqual(offers.joined?.source, browser) // Available before the first redraw.
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: browser)?.joinedSource, browser)
+        XCTAssertEqual(offers.cover(zoom, in: [call], at: now), call.id)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: zoom)?.joinedSource, zoom)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: zoom))
+        XCTAssertEqual(offers.cover(browser, in: [call], at: later), call.id)
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: browser))
+
         // A quiet call publishes a source without calling the offer handler.
         offers = .init(lastCheck: early)
         XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)

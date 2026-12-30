@@ -56,7 +56,7 @@ public final class MeetingNotifications {
     }
 
     public func alreadyOffered(_ source: CallSource) -> Bool {
-        guard enabled, !offers.shown.isEmpty else { return false }
+        guard enabled, !offers.shown.isEmpty || offers.joined != nil else { return false }
         let now = Date()
         return offers.cover(source, in: CalendarMeetings.alerts(at: now), at: now) != nil
     }
@@ -102,8 +102,8 @@ public final class MeetingNotifications {
     }
 
     private func respond(_ id: String, record shouldRecord: Bool) {
+        let joinedSource = offers.joined?.id == id ? offers.joined?.source : displayed?.source
         guard panel.occurrence == id, offers.consume(id) else { return }
-        let joinedSource = displayed?.source
         panel.hideOffer(id: id)
         displayed = nil
         defer { refresh() }

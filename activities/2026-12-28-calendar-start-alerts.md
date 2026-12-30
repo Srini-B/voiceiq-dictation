@@ -83,3 +83,10 @@ with Record after the fix. Action replay checked the detection change before
 redraw, source loss, duplicate clicks, access loss and event replacement.
 No real meetings or calls were used. Turn off meeting start alerts to revert
 to call offers alone.
+
+PR #500 pass 1: 82/100. Neon found a browser-to-app handoff could restore
+the pill (Medium), and loss of detection before redraw could reopen the URL
+(Low). Store the source when covering the call and transfer it on a matching
+handoff. Both synthetic replays failed before this change and passed after.
+94,510 input + 40,915 output = 135,425 tokens (38,568 thinking), 307,313 cache
+reads. Weekly remaining 66% → 65%, five-hour 91% → 88%.
