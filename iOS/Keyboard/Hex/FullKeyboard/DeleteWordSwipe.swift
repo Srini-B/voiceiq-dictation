@@ -32,7 +32,8 @@ final class DeleteRulerSwipe {
     func move(to x: CGFloat) -> Bool {
         let drag = max(0, startX - x)
         guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
-        let wanted = min(line.count, Int((drag / step).rounded()))
+        let requested = Int((drag / step).rounded())
+        let wanted = min(line.count, requested)
         let initial = positions.count
         while positions.count - 1 != wanted {
             guard moveOne(left: positions.count - 1 < wanted) else { break }
@@ -42,7 +43,7 @@ final class DeleteRulerSwipe {
             isActive = true
             engine.onSelectionStep?()
         }
-        distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
+        distance = positions.count - 1 == requested ? drag : CGFloat(positions.count - 1) * step
         return isActive
     }
 
@@ -64,7 +65,9 @@ final class DeleteRulerSwipe {
         let moved = String(character)
         let remaining = String(current.left.dropLast())
         let right = moved + current.right
-        if left, current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
+        // Once the prefix has shrunk, another identical character still changes its length.
+        if left, current.left.count >= before.count,
+           current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
            right.hasPrefix(current.right) { return false }
         engine.target.adjustTextPosition(byCharacterOffset: left ? -moved.utf16.count : moved.utf16.count)
         guard let next = readCursor() else { lostCursor = true; return false }

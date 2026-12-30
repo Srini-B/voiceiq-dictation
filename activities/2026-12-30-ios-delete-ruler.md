@@ -73,6 +73,16 @@ Before the change, cancelling left ten letters after the caret instead of
 eight. The new check and the other 149 Release tests passed, with the same
 skip and exclusions.
 
+Neon passed the retrace revision at 94, closing both High findings.
+The installed extension repeated the 28 → 22 → 25 reversal in Field Zoo.
+All three hosted jobs failed to acquire runners. The [Mac mini fallback](https://github.com/Srini-B/voiceiq-dictation/pull/503#issuecomment-8230269770)
+passed both builds and the Core tests on that revision. Three Low findings
+led to clamping the blue handle at the available text, allowing repeated
+letters when the prefix shrinks, and rejecting a second finger if the
+host stops reporting the caret during the first move.
+The boundary test failed three assertions before those fixes. The final
+Release keyboard suite passed 151 tests with the same skip and exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

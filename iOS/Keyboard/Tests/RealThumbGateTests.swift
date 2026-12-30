@@ -127,6 +127,8 @@ final class RealThumbGateTests: XCTestCase {
         plane.moved(id: 7, sample: sample(2))
         field.adjustTextPosition(byCharacterOffset: 2)
         field.insertText(" 🐙")
+        plane.moved(id: 7, sample: sample(5))
+        XCTAssertEqual(plane.deleteSwipe?.distance, 22)
         plane.ended(id: 7, sample: sample(2))
         XCTAssertEqual(field.text, "See you Friday 🐙")
         try tapCentered(.delete, on: plane, id: 8, at: 2)
@@ -202,6 +204,26 @@ final class RealThumbGateTests: XCTestCase {
         pattern.contextLimit = .max
         XCTAssertEqual(pattern.documentContextBeforeInput, "abababa")
         XCTAssertEqual(pattern.documentContextAfterInput, "abababab")
+    }
+
+    func testDeleteRulerStopsAtFieldBoundaryAndIgnoresTouchesAfterDisruption() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "aaaa")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 150, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "aaaa")
+        XCTAssertTrue((40...48).contains(try XCTUnwrap(plane.deleteSwipe?.distance)))
+        plane.cancelled(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+
+        plane.engine.canMoveDeleteCursor = { field.documentContextAfterInput == "" }
+        plane.began(id: 2, sample: down)
+        plane.moved(id: 2, sample: left)
+        try tapCentered(.character("x"), on: plane, id: 3, at: 1.2)
+        plane.ended(id: 2, sample: left)
+        XCTAssertEqual(field.text, "aaaa")
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {

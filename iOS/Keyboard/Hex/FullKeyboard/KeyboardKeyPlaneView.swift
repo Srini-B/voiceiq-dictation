@@ -699,7 +699,7 @@ final class KeyboardKeyPlaneView: UIView {
         if let slide = deleteSwipe {
             // Only a ruler owns the keyboard. Another key ends a repeat without
             // deleting again, or commits the pending tap before typing the letter.
-            guard !slide.isActive, let down = engine.touches[slide.touchID] else { return }
+            guard !slide.isActive, !slide.lostCursor, let down = engine.touches[slide.touchID] else { return }
             clearDeleteSwipe()
             if engine.shift.state == .locked, engine.keyKind(at: sample.point) == .shift {
                 // Shift must see the held Delete to preserve Caps Lock on rollover.
