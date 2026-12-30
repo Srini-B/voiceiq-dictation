@@ -950,7 +950,7 @@ private struct NoKeyCard: View {
             Text("Notes use your own \(name) account")
                 .font(Theme.Fonts.headline())
                 .foregroundStyle(Theme.Colors.ink)
-            Text("Notes need an approved \(name) key. You can record now. Saved notes will be sent for transcription after approval.")
+            Text("You can record now. Cloud transcription and writing notes need an approved \(name) key. TinyASR can transcribe on this device without a key.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)

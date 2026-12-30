@@ -1,4 +1,4 @@
-# On-device dictation and speaker identification
+# On-device dictation and meetings
 
 ## TinyASR dictation
 
@@ -6,7 +6,7 @@ In Settings → Dictation, turn on **Use TinyASR for dictation**, choose a langu
 
 Leave **Transcribe as I speak** off for a full-context pass after you stop. Turn it on to process speech as it arrives, including [Mac stop phrases](STOP_PHRASE.md). TinyASR revises open turns at pauses. VoiceiQ uses partial text as evidence of speech and inserts the final result. A failed or empty stream retries the recording locally. To remove a pack, select it and use the trash button. This removes its detection and formatting files too. Turn off TinyASR to use cloud transcription for new recordings. A recording started with TinyASR stays on that route for History retries and crash recovery, even after switching providers. Reinstall its pack to retry.
 
-**Writer still runs online** with the approved provider, even if the cloud Gemini mode is transcription alone. It receives text and context as described in [Privacy](PRIVACY.md). With no key or when Writer fails, the usual Tidy and Dictionary rules apply. TinyASR does not supply an offline Writer. Meeting transcription, notes and chat still need a provider. iCloud sync is independent of transcription.
+**Writer still runs online** with the approved provider, even if the cloud Gemini mode is transcription alone. It receives text and context as described in [Privacy](PRIVACY.md). With no key or when Writer fails, the usual Tidy and Dictionary rules apply. TinyASR does not supply an offline Writer. Notes and chat still need a provider. iCloud sync is independent of transcription.
 
 ### Runtime and downloads
 
@@ -30,6 +30,8 @@ On upgrade, everyone must approve each provider again on each device. An old ins
 
 ## Meetings
 
-The first meeting that needs speaker separation downloads pyannote community-1 from Hugging Face (21.6 MB, pinned in `SpeakerDiarizerManifest`). iOS asks before using cellular data. The Mac runs `LocalMeetingJob` in a helper and iOS runs it in process. Both return speaker intervals and voice embeddings. VoiceiQ matches the intervals with the provider’s words. [Voiceprints](MEETINGS.md#names-from-voices) stay with the meeting and sync with it through iCloud.
+On Apple silicon Macs and iOS, turn on **Also transcribe meetings on device** under TinyASR. Before going offline, download both the language pack and **Meeting speakers**. New recordings then use that pack after you stop, even if dictation is live. Earlier meetings retain their original local or cloud route. A missing pack or speaker model blocks local transcription. Restore the files and press Retry. Notes wait for an approved key and a connection once the transcript is saved. Chat uses the cloud too.
+
+VoiceiQ downloads pyannote community-1 from Hugging Face (21.6 MB, pinned in `SpeakerDiarizerManifest`) on request or when first needed. iOS asks before using cellular data. The Mac runs `LocalMeetingJob` in a helper and iOS runs it in process. Both return speaker intervals and voice embeddings. VoiceiQ matches the intervals with timed words. It can recognize previously named voices with enough speech. Unknown, short or ambiguous voices may stay numbered. [Voiceprints](MEETINGS.md#names-from-voices) stay with the meeting and sync with it through iCloud.
 
 Deleting the speaker model in Settings removes the download, not the meeting or its voiceprints. Upgrade cleanup removes only the named obsolete speech model directories under VoiceiQ’s `Models` folder. It leaves unknown folders, recordings, text, speaker models and shared Core ML caches alone.

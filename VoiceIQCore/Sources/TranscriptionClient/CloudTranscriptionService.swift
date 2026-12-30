@@ -63,7 +63,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             } else {
                 live?.cancel()
                 try Task.checkCancellation()
-                heard = try TinyASR.recording(audioURL, choice: choice)
+                let recording = try TinyASR.recording(audioURL, choice: choice)
+                heard = (TinyASR.text(recording.words), recording.language)
             }
             try Task.checkCancellation()
             let body = context.withoutStopPhrase(heard.text)

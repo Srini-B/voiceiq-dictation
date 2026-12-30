@@ -148,8 +148,10 @@ extension MeetingStore {
     /// or an empty transcript.
     func synced(id: MeetingID) -> SyncedMeeting? {
         guard let folder = folder(for: id),
-              let meta = try? load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")),
+              var meta = try? load(MeetingMeta.self, from: folder.appendingPathComponent("meta.json")),
               meta.status == .done else { return nil }
+        // The recording and permission to send its audio both stay here.
+        meta.tinyASR = nil
         let notes = try? loadNotes(id: id), transcript = try? loadStoredTranscript(id: id)
         let exists = { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
         let folderIDs = try? load([UUID].self, from: folder.appendingPathComponent(Self.folderIDsFile))
@@ -250,6 +252,10 @@ extension MeetingStore {
 
     private func write(_ meeting: SyncedMeeting) throws {
         let id = meeting.meta.id
+        var meta = meeting.meta
+        let url = try requiredFolder(id).appendingPathComponent("meta.json")
+        meta.tinyASR = FileManager.default.fileExists(atPath: url.path)
+            ? try load(MeetingMeta.self, from: url).tinyASR : nil
         if let notes = meeting.notes {
             try save(notes, id: id, name: "notes.json", fromSync: true)
         } else if let url = folder(for: id)?.appendingPathComponent("notes.json"),
@@ -262,7 +268,7 @@ extension MeetingStore {
         // A copy sent without voices (by a build before them) leaves this
         // device's in place; they go up again with its next change.
         if let voices = meeting.voices { try save(voices, id: id, name: SpeakerVoices.fileName, fromSync: true) }
-        try save(meeting.meta, id: id, name: "meta.json", fromSync: true)
+        try save(meta, id: id, name: "meta.json", fromSync: true)
     }
 
     /// Deleted on another device (`deletedThere`), or gone with the iCloud

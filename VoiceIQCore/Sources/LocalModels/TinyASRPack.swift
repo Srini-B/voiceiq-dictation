@@ -52,10 +52,11 @@ struct TinyASRChoice: Codable, Equatable, Sendable {
     var packName: String
     var language: String
     var live: Bool
+    var meetings = false
 
     static var current: Self? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
-        return (try? JSONDecoder().decode(Self.self, from: data)) ?? Self(packName: "", language: "", live: false)
+        return (try? JSONDecoder().decode(Self.self, from: data)) ?? Self(packName: "", language: "", live: false, meetings: true)
     }
 
     static func select(_ choice: Self?) {

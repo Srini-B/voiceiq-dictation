@@ -4,7 +4,7 @@
 
 Cloud dictation and meeting transcription send audio directly to AssemblyAI or Gemini using your key. They require internet access and explicit approval on each device. Approval includes queued and interrupted cloud recordings, which can retry automatically. A synced key, an old provider choice or an earlier approval does not authorize uploads after this upgrade.
 
-[TinyASR dictation](ON_DEVICE.md) downloads the selected pack from GitHub. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Your usual iCloud text sync settings still apply.
+[TinyASR](ON_DEVICE.md) downloads the selected pack from GitHub. It applies to dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
 
 The 21.6 MB [speaker model](ON_DEVICE.md) downloads from Hugging Face when first needed. It runs locally. The keyboard’s
 typing model downloads from GitHub by itself on Wi-Fi (below).
@@ -119,10 +119,10 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    sound and the default microphone, as with no call. A
    recording with no call detected records the default microphone and all
    system sound.
-   Recording stops only when you stop it; the stretches with speech are then
-   sent to AssemblyAI (STT-3.7, with speaker labels) for a
-   speaker-labelled transcript. That transcript is sent to the writing model
-   on AssemblyAI's LLM Gateway, with your dictionary terms and custom rules,
+   After you stop, cloud transcription sends the stretches with speech to
+   the approved provider. TinyASR transcribes locally instead when enabled for meetings.
+   Either way, online notes send the transcript to the writing model
+   with your dictionary terms and custom rules,
    for a summary and action items. Turn the setting off and no call detection runs.
    While a meeting records on the Mac, VoiceiQ reads names off the call
    window to name its speakers. With Screen Recording granted (asked during

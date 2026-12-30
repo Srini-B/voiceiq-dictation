@@ -108,7 +108,7 @@ Build the app (see Development below), move `VoiceiQ.app` into
 **Applications**, and launch it. Setup takes about two minutes and the app walks
 you through it:
 
-1. **Choose how to dictate.** For [offline dictation](docs/ON_DEVICE.md), choose Set up later, then download a TinyASR pack in Settings → Dictation. Dictation audio stays on your device. Writer still uses your approved cloud provider for text cleanup. Cloud dictation and meetings require internet access and a key. On upgrade, approve uploads on each device, including pending cloud recordings. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
+1. **Choose how to transcribe.** For [offline transcription](docs/ON_DEVICE.md), choose Set up later, then download a TinyASR pack in Settings → Dictation. To include meetings, turn on **Also transcribe meetings on device** and download the speaker model. Cloud transcription, Writer, notes and chat need internet access and an approved key. On upgrade, approve uploads on each device, including pending cloud recordings. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your Keychain, syncs to your iPhone and iPad with iCloud Keychain, and is
@@ -143,12 +143,12 @@ VoiceiQ itself is free and has no account.
 | --- | --- |
 | Dictation transcript | Optional TinyASR on device. Cloud Standard: STT-3.7, Universal-2 or Gemini Transcribe 1. Cloud Live: STT-3.7 Realtime for supported languages or Gemini Transcribe Live 1. |
 | Dictation writing | `gpt-6-luna` on the LLM Gateway |
-| Meeting transcript and speakers | STT-3.7 per track, with speaker labels |
+| Meeting transcript and speakers | AssemblyAI or Gemini, or optional TinyASR with on-device speaker separation |
 | Meeting notes and meeting chat | `gpt-6-luna` on the LLM Gateway |
 
 The writing model never hears the audio: it gets the transcript, with any
 screen text, and writes the text.
-Only [speaker identification](docs/ON_DEVICE.md) runs on device during meeting transcription.
+[Speaker identification](docs/ON_DEVICE.md#meetings) runs on device with any transcription provider.
 Settings → Advanced can pin another writing model ("Writing model").
 
 ## How it works

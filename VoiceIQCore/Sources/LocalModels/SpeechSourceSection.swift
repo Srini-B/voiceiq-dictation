@@ -24,12 +24,12 @@ public struct SpeechSourceSection<Header: View>: View {
 
     public var body: some View {
         Section {
-            Toggle("Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
+            Toggle(local?.meetings == true ? "Use TinyASR for dictation and meetings" : "Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
                 local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false) : nil
             }))
             if let choice = Binding($local) {
                 Picker("Language pack", selection: Binding(get: { choice.wrappedValue.packName }, set: { name in
-                    choice.wrappedValue = TinyASRChoice(packName: name, language: "", live: choice.wrappedValue.live)
+                    choice.wrappedValue = TinyASRChoice(packName: name, language: "", live: choice.wrappedValue.live, meetings: choice.wrappedValue.meetings)
                 })) {
                     ForEach(TinyASRPack.packs, id: \.name) { pack in
                         Text(pack.title).tag(pack.name)
@@ -42,12 +42,15 @@ public struct SpeechSourceSection<Header: View>: View {
                         ForEach(pack.languages, id: \.self) { code in Text(TinyASRPack.label(code)).tag(code) }
                     }.pickerStyle(.menu)
                     Toggle("Transcribe as I speak", isOn: choice.live)
+                    if LocalModelSupport.isAvailable {
+                        Toggle("Also transcribe meetings on device", isOn: choice.meetings)
+                    }
                 }
             }
         } header: {
             header("On this \(device)")
         } footer: {
-            Text("With TinyASR on, dictation audio stays on this device. Download a pack before recording. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup. Meetings and notes still use the cloud.")
+            Text("Download a pack before recording. TinyASR keeps the audio it transcribes on this device. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup.")
                 .foregroundStyle(VQ.Colors.muted)
         }
         .onChange(of: local) { _, value in TinyASRChoice.select(value) }
@@ -103,7 +106,11 @@ public struct SpeechSourceSection<Header: View>: View {
                     }
                     ForEach(providerNote, id: \.self) { Text($0) }
                 } else {
-                    Text("\(provider.displayName) handles Writer, meeting audio and notes. TinyASR uses its own language setting on this device.")
+                    if local?.meetings == true {
+                        Text("Meetings also need the speaker model below. Notes and chat send text to \(provider.displayName). Turning off TinyASR returns new recordings to the cloud.")
+                    } else {
+                        Text("\(provider.displayName) handles meeting audio, notes and chat. TinyASR uses its own language setting on this device.")
+                    }
                 }
             }
             .foregroundStyle(VQ.Colors.muted)
@@ -163,9 +170,9 @@ public struct SpeechSourceSection<Header: View>: View {
         }
 
         if LocalModelSupport.isAvailable {
-            if LocalModelRow.isVisible(diarizer.state, offered: false) {
+            if LocalModelRow.isVisible(diarizer.state, offered: local?.meetings == true) {
                 Section {
-                    LocalModelRow(store: diarizer, offered: false)
+                    LocalModelRow(store: diarizer, offered: local?.meetings == true)
                 } header: {
                     header("Meeting speakers")
                 } footer: {

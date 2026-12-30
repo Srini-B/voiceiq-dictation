@@ -64,12 +64,17 @@ final class MeetingSyncTests: XCTestCase {
 
     func testAnUnchangedCopyTakesTheCloudVersionAndAChangedOneKeepsItsOwnWithBothDevicesQuestions() throws {
         let id = try finishedMeeting()
+        var local = try XCTUnwrap(store.list().first)
+        local.tinyASR = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false, meetings: true)
+        try store.save(meta: local)
         var remote = try XCTUnwrap(store.synced(id: id))
+        XCTAssertNil(remote.meta.tinyASR)
         store.markSent(remote, systemFields: fields)
 
         remote.notes?.title = "Launch sync, redone on the Mac"
         remote.chat = [turn("Who owns it?", at: 10)]
         XCTAssertFalse(store.applyFromCloud(remote, systemFields: fields))
+        XCTAssertEqual(store.list().first?.tinyASR, local.tinyASR)
         XCTAssertEqual(try store.loadNotes(id: id).title, "Launch sync, redone on the Mac")
         XCTAssertEqual(store.loadChat(id: id).map(\.question), ["Who owns it?"])
         XCTAssertFalse(store.needsUpload(id: id))

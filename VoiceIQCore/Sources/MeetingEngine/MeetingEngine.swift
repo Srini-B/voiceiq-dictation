@@ -365,6 +365,7 @@ import VoiceIQSpeech
         #endif
         let id = MeetingID(), now = Date()
         var meta = MeetingMeta(id: id, startedAt: now, source: source)
+        if let choice = TinyASRChoice.current, choice.meetings { meta.tinyASR = choice }
         if SettingsStore().calendarForMeetings { meta.calendarEvent = event ?? CalendarMeetings.event(at: now, source: source) }
         do {
             let folder = try store.create(meta: meta)
@@ -574,10 +575,11 @@ import VoiceIQSpeech
                 return
             }
             try mark(&meta, .transcribing)
-            guard hasKey() else { throw MeetingFailure.noKey }
+            guard meta.tinyASR != nil || hasKey() else { throw MeetingFailure.noKey }
             let speakerModel = localMeeting.map(Self.farSideDiarizer)
             let client = clients.active
             var transcriber = MeetingTranscriber(client: client, diarizeFarSide: speakerModel)
+            transcriber.tinyASR = meta.tinyASR
             // Only Retry after the explicit cost warning. Waiting jobs and
             // Split speakers again (a completed meeting) never opt in.
             transcriber.allowReplacingOldWindows = original.waitsForService == nil
@@ -693,7 +695,7 @@ import VoiceIQSpeech
         if meta.waitsForService != nil, hasKey() { scheduleWaitingRetry(online: online) }
         let failure = (error as? TranscriptionError) == .approvalRequired ? MeetingFailure.noKey : error as? MeetingFailure
         switch failure {
-        case .incompatibleWindows: onNotice?(reason)
+        case .incompatibleWindows, .missingSpeakers: onNotice?(reason)
         case .noKey: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") once you add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key")
         case nil where meta.waitsForService != nil: onNotice?("\(MeetingFailure.noun) saved — \(step == .notes ? "its notes are written" : "it is transcribed") when \(SettingsStore().cloudProvider.displayName) can be reached")
         case nil where step == .notes: onNotice?("\(MeetingFailure.noun) notes failed — see \(MeetingFailure.listName)")
@@ -802,6 +804,7 @@ public enum MeetingFailure: Error, Equatable {
     /// The chosen provider has no key in use.
     case noKey
     case incompatibleWindows
+    case missingSpeakers
 
     static func replacementWarning(_ provider: CloudProvider) -> String {
         "The old speaker labels can’t be reused. Press Retry to send the recording to \(provider.displayName) again. You may be charged again."
@@ -843,6 +846,8 @@ public enum MeetingFailure: Error, Equatable {
         let failed = notes ? "Writing notes failed" : "Transcription failed"
         switch error {
         case MeetingFailure.incompatibleWindows: return replacementWarning(provider)
+        case MeetingFailure.missingSpeakers:
+            return "Couldn’t separate voices on this device. Check Meeting speakers in Settings → Dictation. \(fixHint)"
         case MeetingFailure.noKey:
             return "\(listName) use your own \(name) account. Add or approve your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is approved."
         case let error as TranscriptionError:
@@ -858,6 +863,7 @@ public enum MeetingFailure: Error, Equatable {
                 return "Your AssemblyAI account has no balance for this step. Notes are written on the LLM Gateway, which the free credit doesn't cover. \(fixHint)"
             case .rateLimitedTransient:
                 return "Rate limited for too long. Try again in a few minutes. \(fixHint)"
+            case .modelUnavailable("TinyASR", let detail?): return "\(detail) \(fixHint)"
             case .modelUnavailable(let model, _):
                 return "Your key can't use \(model). \(fixHint)"
             case .offline:

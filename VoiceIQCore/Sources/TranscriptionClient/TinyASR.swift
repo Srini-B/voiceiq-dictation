@@ -71,13 +71,14 @@ final class TinyASR {
 
     deinit { tinyasr_free(models) }
 
-    static func recording(_ url: URL, choice: TinyASRChoice) throws -> (text: String, language: String) {
+    static func recording(_ url: URL, choice: TinyASRChoice, detectFrom start: Double = 0) throws -> (words: [Word], language: String) {
         let audio = try AVAudioFile(forReading: url)
         let format = audio.processingFormat
         guard format.sampleRate == 16_000, format.channelCount == 1,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000) else { throw unavailable }
         var sample = [Float]()
         if choice.language.isEmpty {
+            audio.framePosition = AVAudioFramePosition(start * format.sampleRate)
             while sample.count < 30 * 16_000, audio.framePosition < audio.length {
                 try audio.read(into: buffer)
                 guard buffer.frameLength > 0, let channel = buffer.floatChannelData else { break }
@@ -106,6 +107,6 @@ final class TinyASR {
         }
         tinyasr_file_finish(file)
         try drain()
-        return (text(words), decoder.language)
+        return (words, decoder.language)
     }
 }

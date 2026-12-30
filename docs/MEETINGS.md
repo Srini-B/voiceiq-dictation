@@ -3,8 +3,8 @@
 How VoiceiQ notices a call, what audio it records, how each line goes to the
 right person (AssemblyAI's speaker labels, on-device speaker separation, and
 names from the call screen), and how the Meetings window shows
-and exports it. Meetings are transcribed by AssemblyAI's pre-recorded STT-3.7
-(Universal-2 for languages it lacks), always from the saved tracks
+and exports it. Meetings use AssemblyAI's pre-recorded STT-3.7
+(Universal-2 for languages it lacks), Gemini or optional TinyASR, always from the saved tracks
 after the recording stops; there is no live transcript while a meeting
 records. Notes and meeting chat come from the writing model (`gpt-6-luna`)
 on AssemblyAI's LLM Gateway, which needs a balance on the account. Notes ask
@@ -13,9 +13,8 @@ so the notes name far-side voices the same way from run to run and assign
 owners correctly; they take about 40 s, in the background, and allow up to
 32,000 output tokens, reasoning included. A reply cut off at that limit
 fails the notes, with its own message, instead of being asked again. Each
-notes request has 15 minutes, rate-limit waits included. There is
-no on-device meeting transcription; a meeting that cannot reach AssemblyAI waits
-with its audio and is sent when the approved provider can be reached ([ON_DEVICE.md](ON_DEVICE.md#meetings)). What is sent,
+notes request has 15 minutes, rate-limit waits included. Cloud transcription waits
+with its audio until the approved provider can be reached. [TinyASR](ON_DEVICE.md#meetings) saves a local transcript before waiting for online notes. What is sent,
 and the notes prompt, are covered in
 [PRIVACY.md](PRIVACY.md) and [design/meeting-prompt-rulebook.md](design/meeting-prompt-rulebook.md).
 
@@ -31,7 +30,11 @@ Changing the setting leaves saved notes alone. The credit below Summary
 shows the writing model requested for those notes. Older notes and imports
 without a recorded model show no credit.
 
-## The transcription request
+## On-device transcription
+
+`MeetingEngine` saves the local choice in `MeetingMeta` at recording start. `MeetingTranscriber.localWords` runs TinyASR over the uncut mono mix, then aligns word times with the speaker model's room or far-side intervals. On a call, words heard mainly on the microphone belong to you. Simultaneous speech can be lost in the mix. `SpeakerVoices.keep` reuses the cached intervals and embeddings to match known voices. Local failures never retry through a cloud recognizer.
+
+## The cloud transcription request
 
 `AssemblyAIClient.transcribeSpeakers` uploads FLAC audio and starts a
 transcript with `speaker_labels` where the request should tell voices
