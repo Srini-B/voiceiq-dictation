@@ -145,7 +145,7 @@ final class RealThumbGateTests: XCTestCase {
             field.contextLimit = limit == 9 ? .max : 5
             plane.began(id: limit, sample: down)
             plane.moved(id: limit, sample: left)
-            XCTAssertEqual(field.documentContextAfterInput, String("abcdefghi".suffix(limit)))
+            XCTAssertEqual(field.documentContextAfterInput, limit == 2 ? "efghi" : String("abcdefghi".suffix(limit)))
             XCTAssertEqual(plane.deleteSwipe?.isActive, limit > 0)
             plane.cancelled(id: limit, sample: left)
             XCTAssertEqual(field.documentContextAfterInput, "")
@@ -183,6 +183,25 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.documentContextAfterInput, "aa")
         plane.cancelled(id: 13, sample: one)
         XCTAssertEqual(field.documentContextAfterInput, "a")
+
+        let (pattern, keys, _) = try makeSwipePlane(context: "ababababababababab")
+        pattern.adjustTextPosition(byCharacterOffset: -8)
+        pattern.contextLimit = 5
+        pattern.maxLeftMove = 1
+        keys.began(id: 14, sample: down)
+        keys.moved(id: 14, sample: one)
+        keys.moved(id: 14, sample: two)
+        keys.cancelled(id: 14, sample: two)
+        pattern.contextLimit = .max
+        XCTAssertEqual(pattern.documentContextAfterInput, "abababab")
+        pattern.contextLimit = 5
+        let three = TypingLogTouchSample(point: CGPoint(x: key.midX - 33, y: key.midY), timestamp: 3)
+        keys.began(id: 15, sample: down)
+        keys.moved(id: 15, sample: three)
+        keys.ended(id: 15, sample: three)
+        pattern.contextLimit = .max
+        XCTAssertEqual(pattern.documentContextBeforeInput, "abababa")
+        XCTAssertEqual(pattern.documentContextAfterInput, "abababab")
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {

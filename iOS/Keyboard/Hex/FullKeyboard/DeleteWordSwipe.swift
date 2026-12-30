@@ -8,12 +8,10 @@ final class DeleteRulerSwipe {
     private let startX: CGFloat
     private let step: CGFloat
     private let before: String
-    private let after: String
     private let line: String
     private let document: UUID?
-    private var cursor: (left: String, right: String)
+    private var positions: [(left: String, right: String)]
     private(set) var lostCursor = false
-    private var preview = ""
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
 
@@ -24,24 +22,27 @@ final class DeleteRulerSwipe {
         step = min(12, max(10, engine.layout.letterWidth / 3))
         let target = engine.target
         document = target.documentIdentifier
-        after = target.documentContextAfterInput ?? ""
         before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
             ? "" : target.documentContextBeforeInput ?? ""
         line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
-        cursor = (before, after)
+        positions = [(before, target.documentContextAfterInput ?? "")]
     }
 
     @discardableResult
     func move(to x: CGFloat) -> Bool {
-        distance = max(0, startX - x)
-        let wanted = Int((distance / step).rounded())
-        guard !line.isEmpty, isActive || distance >= 10 else { return false }
-        // Count whole graphemes for deletion, but move UIKit's caret in UTF-16 units.
-        let text = String(line.suffix(wanted))
-        if preview != text, moveCursor(to: text) {
+        let drag = max(0, startX - x)
+        guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
+        let wanted = min(line.count, Int((drag / step).rounded()))
+        let initial = positions.count
+        while positions.count - 1 != wanted {
+            guard moveOne(left: positions.count - 1 < wanted) else { break }
+        }
+        guard !lostCursor else { return false }
+        if positions.count != initial {
             isActive = true
             engine.onSelectionStep?()
         }
+        distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
         return isActive
     }
 
@@ -52,49 +53,41 @@ final class DeleteRulerSwipe {
         return (target.documentContextBeforeInput ?? "", target.documentContextAfterInput ?? "")
     }
 
-    private func moveCursor(to text: String) -> Bool {
-        guard !lostCursor, let current = readCursor(), current == cursor else { return false }
-        // Only the outer ends of a proxy window may slide. Verify the actual
-        // characters crossing the caret, not the lengths of the two windows.
-        func matches(_ position: (left: String, right: String), at candidate: String) -> Bool {
-            if candidate.isEmpty { return position == (before, after) }
-            let delta = candidate.count - preview.count
-            if delta > 0 {
-                let moved = String(candidate.prefix(delta))
-                return position.left.hasSuffix(String(current.left.dropLast(delta)))
-                    && position.right.hasPrefix(moved) && (moved + current.right).hasPrefix(position.right)
-            }
-            let moved = String(preview.prefix(-delta))
-            return position.right.hasPrefix(String(current.right.dropFirst(-delta)))
-                && position.left.hasSuffix(moved) && (current.left + moved).hasSuffix(position.left)
+    // A bounded window in "ababab" can look the same after one or three steps.
+    // Cross one grapheme at a time, then retrace the exact snapshots on return.
+    private func moveOne(left: Bool) -> Bool {
+        guard !lostCursor, let current = readCursor(), current == positions[positions.count - 1] else {
+            lostCursor = true
+            return false
         }
-        // Don't enter a run of identical characters if both windows could stay unchanged.
-        if matches(current, at: text) && (text + after).hasPrefix(current.right)
-            && current.left.hasSuffix(String(before.dropLast(text.count))) { return false }
-        engine.target.adjustTextPosition(byCharacterOffset: preview.utf16.count - text.utf16.count)
+        guard let character = left ? current.left.last : current.right.first else { return false }
+        let moved = String(character)
+        let remaining = String(current.left.dropLast())
+        let right = moved + current.right
+        if left, current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
+           right.hasPrefix(current.right) { return false }
+        engine.target.adjustTextPosition(byCharacterOffset: left ? -moved.utf16.count : moved.utf16.count)
         guard let next = readCursor() else { lostCursor = true; return false }
         guard next != current else { return false }
-        // A clamped move can stop partway. Keep that verified position for cancellation.
-        let direction = text.count > preview.count ? -1 : 1
-        for count in stride(from: text.count, to: preview.count, by: direction) {
-            let candidate = String(line.suffix(count))
-            if matches(next, at: candidate), next.right.hasPrefix(candidate),
-               (candidate + after).hasPrefix(next.right), next.left.hasSuffix(String(before.dropLast(count))) {
-                cursor = next
-                preview = candidate
-                return true
+        if left {
+            guard next.left.hasSuffix(remaining), next.right.hasPrefix(moved), right.hasPrefix(next.right) else {
+                lostCursor = true
+                return false
             }
+            positions.append(next)
+        } else {
+            guard next == positions[positions.count - 2] else { lostCursor = true; return false }
+            positions.removeLast()
         }
-        lostCursor = true
-        return false
+        return true
     }
 
     func finish(liftX: CGFloat?) {
-        guard !preview.isEmpty else { return }
-        let shown = preview
+        guard positions.count > 1 else { return }
+        let shown = line.suffix(positions.count - 1)
         let target = engine.target
-        while !preview.isEmpty {
-            guard moveCursor(to: "") else { return }
+        while positions.count > 1 {
+            guard moveOne(left: false) else { return }
         }
         // On cancellation only restore the caret. Never delete at an unverified position,
         // or add another character because of an unseen last movement on lift.

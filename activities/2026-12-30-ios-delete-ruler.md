@@ -64,6 +64,15 @@ Two regressions failed eight assertions before these changes, including
 “Hello.a” instead of “Hello.A” and a caret one letter too far left after
 cancellation. The Release suite then passed 150 with the same skip and exclusions.
 
+Neon scored the partial-move version 62. In a field showing only five
+characters on each side, moving one or three places through “abababab”
+can produce the same result. The keyboard now advances one character per
+request and retraces those positions in reverse. Losing the verified
+position freezes the ruler and prevents deletion.
+Before the change, cancelling left ten letters after the caret instead of
+eight. The new check and the other 149 Release tests passed, with the same
+skip and exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.
