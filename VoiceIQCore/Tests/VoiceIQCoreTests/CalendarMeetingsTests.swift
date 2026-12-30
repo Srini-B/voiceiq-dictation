@@ -19,7 +19,7 @@ final class CalendarMeetingsTests: XCTestCase {
         XCTAssertEqual(sources, [zoom, nil])
     }
 
-    func testMeetingAlertRoutesOnlyExplicitCurrentActions() {
+    func testSinglePanelTracksStartsWithoutRepeatingDismissedMeetings() {
         let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
         let link = CalendarMeetings.Upcoming.Join(app: "Zoom", url: URL(string: "https://zoom.us/j/123")!)
         func alert(_ id: String, linked: Bool, offset: TimeInterval = 0, duration: TimeInterval = 1800) -> MeetingAlert {
@@ -30,56 +30,70 @@ final class CalendarMeetingsTests: XCTestCase {
         }
         let room = alert("room", linked: false)
         let call = alert("call", linked: true)
-        let later = alert("later", linked: true, offset: 15)
         let next = alert("next", linked: false, offset: 1)
-        let snapshot = [room, later, call, next, later]
+        let snapshot = [room, call, next, call]
         let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
         XCTAssertTrue(call.matches(zoom))
         XCTAssertFalse(room.matches(zoom))
         XCTAssertFalse(call.matches(.browser(bundleID: "browser", host: "meet.google.com")))
         let early = now.addingTimeInterval(-0.05)
-        XCTAssertTrue(call.canPresent(at: early, source: nil))
-        XCTAssertFalse(call.canPresent(at: early, source: zoom))
-        XCTAssertFalse(alert("empty", linked: true, duration: 0).canPresent(at: early, source: nil))
-        XCTAssertTrue(next.canPresent(at: now, source: nil))
-        XCTAssertFalse(next.canPresent(at: early, source: nil))
-        XCTAssertNil(MeetingAlert.resolve(id: call.id, action: "voiceiq.join-record", in: snapshot, at: early, busy: false))
-        XCTAssertFalse(call.isCurrent(at: early))
-        XCTAssertFalse(later.canPresent(at: now, source: nil))
-        XCTAssertFalse(call.canPresent(at: now, source: zoom))
-        XCTAssertTrue(room.canPresent(at: now, source: zoom))
-        let both = [room.id: now, call.id: now]
-        for events in [[call, room], [room, call]] {
-            XCTAssertEqual(MeetingAlert.floating(events, delivered: both, at: now.addingTimeInterval(8), banners: true, busy: false)?.id, call.id)
-        }
-        XCTAssertEqual(MeetingAlert.pending(snapshot, at: now, busy: false).map(\.id), ["next", "later"])
-        XCTAssertTrue(MeetingAlert.pending(snapshot, at: now, busy: true).isEmpty)
-        func route(_ id: String, _ action: String, busy: Bool = false,
-                   events: [MeetingAlert]? = nil) -> CalendarMeetings.Upcoming? {
-            MeetingAlert.resolve(id: id, action: action, in: events ?? snapshot, at: now, busy: busy)
-        }
-        XCTAssertEqual(route("call", "voiceiq.join-record"), call.meeting)
-        XCTAssertEqual(route("room", "voiceiq.record"), room.meeting)
-        XCTAssertNil(route("room", "voiceiq.join-record"))
-        XCTAssertNil(route("call", "default"))
-        XCTAssertNil(route("call", "dismiss"))
-        XCTAssertNil(route("call", "voiceiq.join-record", busy: true))
-        XCTAssertNil(route("call", "voiceiq.join-record", events: [room, later]))
-        XCTAssertNil(route("later", "voiceiq.join-record"))
-        XCTAssertNil(route("call", "voiceiq.record"))
-        XCTAssertEqual(MeetingAlert.Action(linked: true).title, "Join & Record")
-        XCTAssertEqual(MeetingAlert.Action(linked: false).title, "Record")
-        XCTAssertFalse(alert("ended", linked: true, offset: -60, duration: 60).isCurrent(at: now))
-        let late = alert("late", linked: true, offset: -1799)
-        XCTAssertEqual(route("late", "voiceiq.join-record", events: [late]), late.meeting)
-        let delivered = [late.id: late.meeting.start]
-        XCTAssertEqual(MeetingAlert.floating([late], delivered: delivered, at: now, banners: true, busy: false)?.id, late.id)
-        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: late.end, banners: true, busy: false))
-        XCTAssertNil(MeetingAlert.floating([late], delivered: [:], at: now, banners: true, busy: false))
-        XCTAssertNil(MeetingAlert.floating([], delivered: delivered, at: now, banners: true, busy: false))
-        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: now, banners: false, busy: false))
-        XCTAssertNil(MeetingAlert.floating([late], delivered: delivered, at: now, banners: true, busy: true))
-        XCTAssertNil(MeetingAlert.floating([call], delivered: [call.id: now], at: now, banners: true, busy: false))
+        var offers = MeetingAlert.Offers(lastCheck: early)
+        XCTAssertNil(offers.update(snapshot, at: early, recording: false, source: nil))
+        XCTAssertEqual(offers.update(snapshot, at: now, recording: false, source: nil)?.actionTitle, "Join & Record")
+        offers.presented(call.id)
+        var renamed = call.meeting
+        renamed.title = "Weekly product sync"
+        let edited = MeetingAlert(id: call.id, meeting: renamed, end: call.end)
+        let later = now.addingTimeInterval(120)
+        XCTAssertEqual(offers.update([edited, room], at: later, recording: false, source: nil)?.meeting.title, renamed.title)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertFalse(offers.consume(call.id))
+        XCTAssertEqual(offers.update(snapshot, at: later, recording: false, source: nil)?.actionTitle, "Record")
+        XCTAssertEqual(offers.cover(zoom, in: snapshot, at: later), call.id)
+        XCTAssertNil(offers.cover(zoom, in: snapshot, at: later))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertNil(offers.update(snapshot, at: call.end, recording: false, source: nil))
+        XCTAssertTrue(offers.shown.isEmpty)
+
+        offers = .init(lastCheck: early)
+        XCTAssertNil(offers.update([call], at: now, recording: false, source: zoom))
+        XCTAssertNil(offers.update([call], at: now, recording: false, source: nil))
+        XCTAssertNil(offers.update([next], at: next.meeting.start, recording: true, source: nil))
+        XCTAssertNil(offers.update([next], at: later, recording: false, source: nil))
+
+        // Joining from the panel starts capture before the detector sees Zoom.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: now, recording: true, source: zoom))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertNil(offers.cover(zoom, in: [call], at: later))
+
+        offers = .init(lastCheck: early)
+        XCTAssertNil(offers.update([call], at: now.addingTimeInterval(61), recording: false, source: nil))
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now.addingTimeInterval(60), recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertEqual(offers.cover(zoom, in: [call], at: later), call.id)
+        XCTAssertFalse(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+
+        // A quiet call publishes a source without calling the offer handler.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertNil(offers.update([call], at: now, recording: false, source: zoom))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertNil(offers.cover(zoom, in: [call], at: later))
+
+        // A backwards clock correction must not undo Dismiss or block new IDs.
+        offers = .init(lastCheck: early)
+        XCTAssertEqual(offers.update([call], at: now, recording: false, source: nil)?.id, call.id)
+        offers.presented(call.id)
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: early, recording: false, source: nil))
+        XCTAssertEqual(offers.update([call, room], at: now, recording: false, source: nil)?.id, room.id)
     }
 
     /// Join goes to the call, not to the first link in the invite.

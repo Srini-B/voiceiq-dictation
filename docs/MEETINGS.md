@@ -379,27 +379,28 @@ the calendar setting changes (`NextMeetingModel`); the menu reads the calendar e
 (`CalendarMeetings.next(after:)`). With the calendar off or access denied,
 nothing shows.
 
-**Meeting start alerts (Mac only).** Connect the calendar, then
-turn on **Notify me when meetings start** and allow notifications.
-This is separate from **Offer to record calls**. Opening or dismissing the
-notification never records. **Join & Record** uses the same recording and link
-as the card. An invited meeting without a supported link offers **Record** alone.
+**Meeting start alerts (Mac only).** Connect the calendar, then turn on
+**Notify me when meetings start**. While VoiceiQ is running, one floating
+panel shows the invite title, service (when known) and start time. An untitled
+invite shows “Meeting”. Hover over a truncated title to read it in full.
+The panel does not take keyboard focus or post a second alert to Notification
+Center. It does not use macOS notification permissions or Focus filters.
 
-For temporary Mac banners, VoiceiQ shows one floating panel after eight seconds
-while the notification remains in Notification Center. It shows the service
-and start time, never the event title, and cannot take keyboard focus. Dismiss
-removes the notification too. A matching detected call retires the offer without
-a second pill. Detection knows the service, not the meeting ID. Persistent system
-alerts use the system controls alone. The panel requires VoiceiQ to be running.
+![Short invite with a Zoom link](images/meeting-start-linked.png)
+![Long invite without a link](images/meeting-start-room.png)
 
-`MeetingNotifications` schedules up to 48 meetings over the next week. Only
-an opaque occurrence hash and generic text go to Notification Center. The app
-refreshes on calendar, setting and recording changes, on activation and once a
-minute while running. While suspended or closed it cannot refresh queued alerts,
-so an old notification may appear. Every action rechecks access, the event,
-start time, link and end time. A cancelled, moved, expired or replaced link
-cannot open or start a recording. Recording actions leave active dictation and
-meeting recordings alone. The event end withdraws the offer, never the recording.
+Choose **Join & Record** to record and open the supported link, or **Record**
+for an invite without one. **Dismiss** never records. The panel stays until
+answered, withdrawn or the event ends. A matching detected call retires the
+offer without a second pill. Detection knows the service, not the meeting ID.
+**Offer to record calls** remains a separate setting.
+
+`MeetingNotifications` checks EventKit every minute, at starts and ends, and
+on calendar, setting, activation and recording changes. It shows one start at
+a time and skips starts missed by more than a minute. It checks calendar access,
+occurrence, start, link and end again before recording. A cancelled or moved
+invite or a changed link invalidates the old action. Recording actions leave
+active dictation and recordings alone. Event end only withdraws the offer.
 
 WebKit's XPC services (`com.apple.WebKit.*`, such as "Safari Graphics and
 Media") are skipped. macOS lists them as running apps, and Safari's GPU

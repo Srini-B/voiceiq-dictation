@@ -2,25 +2,28 @@
 import AppKit
 import SwiftUI
 
-/// A companion to a temporary banner. Never become the dictation target,
-/// including when a button is clicked while another app has focus.
+/// Start and end prompts share a window. Never become the dictation target.
 @MainActor
-final class MeetingOfferPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
+public final class MeetingOfferPanel: NSPanel {
+    public override var canBecomeKey: Bool { false }
+    public override var canBecomeMain: Bool { false }
     private(set) var occurrence: String?
 
-    func hideOffer() {
-        guard occurrence != nil else { return }
+    public func hideOffer(id: String) {
+        guard occurrence == id else { return }
         orderOut(nil)
         occurrence = nil
         contentView = nil
     }
 
-    func show(_ alert: MeetingAlert, choose: @escaping (MeetingAlert.Action?) -> Void) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { hideOffer(); return }
-        guard occurrence != alert.id else { return }
-        occurrence = alert.id
+    public func show(id: String, title: String, message: Text, primary: String, secondary: String,
+                     onPrimary: @escaping () -> Void, onSecondary: @escaping () -> Void) {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            if let occurrence { hideOffer(id: occurrence) }
+            return
+        }
+        let updating = occurrence == id
+        occurrence = id
         isFloatingPanel = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -30,36 +33,36 @@ final class MeetingOfferPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
-        let join = alert.meeting.join?.app
-        let action = MeetingAlert.Action(linked: join != nil)
         let view = NSHostingView(rootView: VStack(alignment: .leading, spacing: VQ.Spacing.s) {
-            HStack(spacing: VQ.Spacing.xs) {
+            HStack(alignment: .top, spacing: VQ.Spacing.xs) {
                 if let icon = NSApp.applicationIconImage {
-                    Image(nsImage: icon).resizable().frame(width: 28, height: 28)
+                    Image(nsImage: icon).resizable().frame(width: 32, height: 32).accessibilityLabel("VoiceiQ")
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("VoiceiQ").font(.caption).foregroundStyle(VQ.Colors.muted)
-                    Text(join.map { "\($0) meeting" } ?? "Calendar meeting").font(.headline)
-                }
-                Spacer()
-                Text(alert.meeting.start, style: .time).foregroundStyle(VQ.Colors.ink2)
-            }.foregroundStyle(VQ.Colors.ink)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: title).font(.headline).foregroundStyle(VQ.Colors.ink)
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true).help(title)
+                    message.foregroundStyle(VQ.Colors.ink2).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack {
-                Button("Dismiss") { choose(nil) }
+                Button(secondary, action: onSecondary)
                 Spacer()
-                Button(action.title) { choose(action) }
+                Button(primary, action: onPrimary)
                     .buttonStyle(.borderedProminent).tint(VQ.Colors.accent)
             }.controlSize(.large)
         }
-        .padding(14).frame(width: 310)
+        .padding(14).frame(width: 340)
         .background(RoundedRectangle(cornerRadius: VQ.Radius.card).fill(VQ.Colors.surface))
         .overlay(RoundedRectangle(cornerRadius: VQ.Radius.card).strokeBorder(VQ.Colors.hairline)))
         let size = view.fittingSize
-        let frame = screen.visibleFrame
-        setFrame(NSRect(x: frame.maxX - size.width - 16, y: frame.maxY - size.height - 16,
+        let corner = updating ? NSPoint(x: frame.maxX, y: frame.maxY)
+            : NSPoint(x: screen.visibleFrame.maxX - 16, y: screen.visibleFrame.maxY - 16)
+        setFrame(NSRect(x: corner.x - size.width, y: corner.y - size.height,
                         width: size.width, height: size.height), display: false)
         contentView = view
-        orderFrontRegardless()
+        display()
+        invalidateShadow()
+        if !updating { orderFrontRegardless() }
     }
 }
 #endif

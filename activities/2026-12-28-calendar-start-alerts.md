@@ -41,3 +41,31 @@ the panel is visible, Option-M after a covered call ends or detection stops,
 and focus during dictation and recording in signed Mac test mode.
 To disable, turn off meeting start alerts; the next refresh clears only
 VoiceiQ meeting notifications.
+
+## 2026-12-29: One titled panel before release
+
+After #492 merged, cyron asked for the invite title and one notification.
+Keep the persistent window and remove system delivery, including its permission
+prompt. No release shipped the old scheduling path. The panel requires a running
+Mac app and shows titles on screen, including during Focus. No titles enter
+Notification Center. The auto-stop change will reuse the same window and its
+ID-scoped dismissal so a stale calendar refresh cannot hide a stop question.
+
+The synthetic policy check covers simultaneous starts, a renamed invite,
+dismissal, recording, and a matching call followed by a different call on the
+same service. Turn off **Notify me when meetings start** to disable start offers.
+
+PR #499 Neon pass 1: 92/100, no High or Medium. 106,599 input + 66,966
+output = 173,565 tokens (65,128 thinking), 528,630 cache reads. Weekly
+remaining 69% → 68%, five-hour 76% → 71%. The four Lows covered opt-in timing,
+immediate dismissal on call detection, shadow redraw and deadline tests.
+The Mac probe confirmed both title lengths, focus, rename and scoped dismissal.
+It could not press Dismiss via Accessibility. Synthetic action replay covered
+dismissal and duplicate clicks. The second-call regression failed before the
+recording-state fix and passed afterwards.
+
+Neon pass 2: 94/100, all four closed, no High or Medium. 45,277 input +
+19,311 output = 64,588 tokens (18,355 thinking), 77,232 cache reads. Weekly
+remaining 68% → 68%, five-hour 71% → 70%. Redraw and invalidate the shadow
+after every replacement, including a change between two differently sized
+invites (one new Low).
