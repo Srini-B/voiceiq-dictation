@@ -36,7 +36,7 @@ public final class LocalModelStore: ObservableObject {
     public let displayName: String
     @Published public private(set) var state: LocalModelState {
         didSet {
-            if (state == .ready || oldValue == .ready), manifest.repository == "dkaraush/tinyasr" {
+            if (state == .ready || oldValue == .deleting), manifest.repository == "dkaraush/tinyasr" {
                 NotificationCenter.default.post(name: .gtSettingDidChange, object: TinyASRChoice.key)
             }
         }

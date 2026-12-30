@@ -67,6 +67,9 @@ struct TinyASRChoice: Codable, Equatable, Sendable {
         if let first = installed.first {
             var choice = Self(packName: first.name, live: false, switching: true)
             choice.downloads = choice.selectedLanguages
+            if let selected = choice.downloads, selected.count == 1, let code = selected.keys.first {
+                choice.language = code
+            }
             return choice
         }
         let name = "en-ru-uk.tzf.gz"

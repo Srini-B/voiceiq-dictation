@@ -814,9 +814,11 @@ public enum MeetingFailure: Error, Equatable {
     /// Where keys live and what the list is called on each platform.
     #if os(macOS)
     static let keysPlace = "Settings → Advanced"
+    static let dictationPlace = "Settings → Dictation"
     static let listName = "Meetings", noun = "Meeting"
     #else
     static let keysPlace = "Settings › Provider keys"
+    static let dictationPlace = "Settings › Dictation"
     static let listName = "Notes", noun = "Note"
     #endif
 
@@ -847,7 +849,7 @@ public enum MeetingFailure: Error, Equatable {
         switch error {
         case MeetingFailure.incompatibleWindows: return replacementWarning(provider)
         case MeetingFailure.missingSpeakers:
-            return "Couldn’t separate voices on this device. Check Meeting speakers in Settings → Dictation. \(fixHint)"
+            return "Couldn’t separate voices on this device. Check Meeting speakers in \(dictationPlace). \(fixHint)"
         case MeetingFailure.noKey:
             return "\(listName) use your own \(name) account. Add or approve your \(name) key in \(keysPlace) to \(notes ? "write notes" : "transcribe them"). \(saved) once a key is approved."
         case let error as TranscriptionError:

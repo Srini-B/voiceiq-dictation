@@ -42,14 +42,21 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
     }
 
     private func push(_ pack: TinyASRPack, _ code: String, _ samples: [Float], _: Int) throws {
+        try checkCancellation()
         if decoder?.language != code {
             if let previous = session {
                 try consume(tinyasr_session_finish(previous))
-                close()
+                tinyasr_session_free(previous)
+                session = nil
                 sessionStart = words.count
             }
-            let model = try TinyASR(pack: pack, language: code)
-            decoder = model
+            if decoder?.packName != pack.name {
+                decoder = nil
+                decoder = try TinyASR(pack: pack, language: code)
+            }
+            guard let model = decoder else { throw TinyASR.unavailable }
+            model.language = code
+            try checkCancellation()
             session = tinyasr_session_new(model.models, model.language, nil, 4, 0, nil, 0)
             guard session != nil else { throw TinyASR.unavailable }
             tinyasr_session_set_context(session, DictionaryStore().sanitizedVocabulary().joined(separator: ", "), nil, nil, 0)
@@ -58,6 +65,7 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
     }
 
     private func consume(_ json: UnsafePointer<CChar>?) throws {
+        try checkCancellation()
         guard let json else { throw TinyASR.unavailable }
         for event in try JSONDecoder().decode([Event].self, from: Data(String(cString: json).utf8)) {
             // TinyPar only revises the current language's session.
@@ -80,18 +88,27 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
     func finish(timeout: TimeInterval) async throws -> String { try await result().text }
 
     func result() async throws -> (text: String, language: String) {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { [self] in
-                defer { close() }
-                do {
-                    guard !cancelled.withLock({ $0 }) else { throw CancellationError() }
-                    try router?.append([], finish: true, output: push)
-                    guard let language = router?.language, let session else { throw TranscriptionError.emptyTranscript }
-                    try consume(tinyasr_session_finish(session))
-                    continuation.resume(returning: (TinyASR.text(words), language))
-                } catch { continuation.resume(throwing: error) }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async { [self] in
+                    defer { close() }
+                    do {
+                        try checkCancellation()
+                        try router?.append([], finish: true, output: push)
+                        try checkCancellation()
+                        guard let language = router?.language, let session else { throw TranscriptionError.emptyTranscript }
+                        try consume(tinyasr_session_finish(session))
+                        continuation.resume(returning: (TinyASR.text(words), language))
+                    } catch { continuation.resume(throwing: error) }
+                }
             }
+        } onCancel: {
+            self.cancel()
         }
+    }
+
+    private func checkCancellation() throws {
+        if cancelled.withLock({ $0 }) { throw CancellationError() }
     }
 
     func cancel() {

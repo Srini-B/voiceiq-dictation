@@ -3,9 +3,10 @@ public extension SettingsStore {
     /// Nil hides the picker without changing the saved choice.
     var availableOutputScript: OutputScript? {
         let local = TinyASRChoice.current
-        let code = local.map { String($0.language.prefix(2)) } ?? dictationLanguage.code
-        guard let code, ["ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "kn", "ko",
-                         "ml", "mr", "pa", "ru", "ta", "te", "ur", "zh"].contains(code) else { return nil }
+        let codes = local?.selectedLanguages.keys.map { String($0.prefix(2)) } ?? [dictationLanguage.code].compactMap { $0 }
+        let supported: Set<String> = ["ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "kn", "ko",
+                                      "ml", "mr", "pa", "ru", "ta", "te", "ur", "zh"]
+        guard !supported.isDisjoint(with: codes) else { return nil }
         if local == nil, cloudProvider == .gemini, geminiConfig.dictation == .smart {
             return nil
         }

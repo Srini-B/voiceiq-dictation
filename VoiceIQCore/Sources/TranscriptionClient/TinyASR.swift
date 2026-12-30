@@ -23,7 +23,8 @@ final class TinyASR {
 
     static let unavailable = TranscriptionError.modelUnavailable(model: "TinyASR", detail: "Download the TinyASR language pack again in Dictation settings.")
     let models: OpaquePointer
-    let language: String
+    let packName: String
+    var language: String
 
     private static func read(_ name: String, in directory: URL) throws -> [UInt8] {
         guard let file = gzopen(directory.appendingPathComponent(name).path, "rb") else { throw unavailable }
@@ -40,6 +41,7 @@ final class TinyASR {
     }
 
     init(pack: TinyASRPack, language: String) throws {
+        packName = pack.name
         self.language = language
         let folder = pack.manifest.installDirectory
         let vad = try Self.read("silero_vad.onnx.gz", in: folder)
@@ -80,7 +82,10 @@ final class TinyASR {
             let selected = choice.selectedLanguages
             choices = selected
             // TinyLID returns the first matching script. Keep catalog order.
-            candidates = TinyASRPack.packs.flatMap(\.languages).filter { selected[$0] != nil }.joined(separator: ",")
+            var seen = Set<String>()
+            candidates = TinyASRPack.packs.flatMap(\.languages).filter {
+                selected[$0] != nil && seen.insert($0).inserted
+            }.joined(separator: ",")
             detecting = selected.count > 1
             switching = choice.switches && selected.count > 1
             limit = (live ? 4 : 30) * 16_000
@@ -100,7 +105,7 @@ final class TinyASR {
         func append(_ samples: [Float], finish: Bool = false, output: Output) throws {
             if !switching {
                 pending.append(contentsOf: samples)
-                if finish || !detecting || pending.count >= limit { try emit(output) }
+                if finish || !detecting || pending.count >= limit { try emit(output, finish: finish) }
                 return
             }
             // Compare 20 ms frames with the recent speech level. A single
@@ -125,15 +130,16 @@ final class TinyASR {
                 } else { quiet += frame.count }
                 pending.append(contentsOf: frame)
                 frame.removeAll(keepingCapacity: true)
-                if detecting && (pending.count >= limit || quiet == pause) { try emit(output) }
+                if detecting && (pending.count >= limit || quiet == pause) {
+                    try emit(output, finish: quiet == pause && pending.count > quiet)
+                }
             }
             if finish { pending.append(contentsOf: frame); frame.removeAll() }
-            if finish || !detecting { try emit(output) }
+            if finish || !detecting { try emit(output, finish: finish) }
         }
 
-        private func emit(_ output: Output) throws {
+        private func emit(_ output: Output, finish: Bool = false) throws {
             guard !pending.isEmpty else { return }
-            defer { position += pending.count; pending.removeAll(keepingCapacity: true) }
             if detecting, let lid {
                 var code = [CChar](repeating: 0, count: 32)
                 var confidence: Float = 0
@@ -142,13 +148,25 @@ final class TinyASR {
                 if status == 1, current == nil || (confidence >= 0.35 && pending.count - quiet >= 16_000) {
                     current = code.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                 }
-                guard current != nil else { return } // Leading silence. Keep the original time offset.
+                if current == nil {
+                    // TinyLID needs 250 ms of speech. Keep an onset that straddles
+                    // the window; at the end let ASR itself judge a short phrase.
+                    if !finish {
+                        let skip = max(0, pending.count - 8_000)
+                        position += skip
+                        pending.removeFirst(skip)
+                        return
+                    }
+                    current = candidates.split(separator: ",").first.map(String.init)
+                }
                 detecting = false
             }
             guard let current, let name = choices[current],
                   let pack = TinyASRPack.packs.first(where: { $0.name == name }) else { throw unavailable }
             if language == nil { language = current } else if language != current { language = "mul" }
             try output(pack, current, pending, position)
+            position += pending.count
+            pending.removeAll(keepingCapacity: true)
         }
     }
 
@@ -178,10 +196,13 @@ final class TinyASR {
                     try drain()
                     tinyasr_file_free(previous)
                     file = nil
-                    decoder = nil
                 }
-                let next = try TinyASR(pack: pack, language: code)
-                decoder = next
+                if decoder?.packName != pack.name {
+                    decoder = nil
+                    decoder = try TinyASR(pack: pack, language: code)
+                }
+                guard let next = decoder else { throw unavailable }
+                next.language = code
                 offset = Double(position) / format.sampleRate
                 file = tinyasr_file_new(next.models, code, 4, nil, 0)
                 guard file != nil else { throw unavailable }

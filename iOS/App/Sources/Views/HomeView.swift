@@ -370,7 +370,7 @@ private struct SetupCard: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     Button { open(.key) } label: {
-                        SetupLine(title: SettingsStore.usesTinyASR ? "TinyASR pack" : "Provider keys", done: status.hasKey)
+                        SetupLine(title: status.usesTinyASR ? "TinyASR pack" : "Provider keys", done: status.hasKey)
                     }
                     Divider().padding(.leading, 52)
                     Button { open(.keyboard) } label: {
