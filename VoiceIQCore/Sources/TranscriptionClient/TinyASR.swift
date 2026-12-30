@@ -171,7 +171,7 @@ final class TinyASR {
         }
     }
 
-    static func recording(_ url: URL, choice: TinyASRChoice) throws -> (words: [Word], language: String) {
+    static func recording(_ url: URL, choice: TinyASRChoice, gain: Float = 1) throws -> (words: [Word], language: String) {
         let audio = try AVAudioFile(forReading: url)
         let format = audio.processingFormat
         guard format.sampleRate == 16_000, format.channelCount == 1,
@@ -216,7 +216,8 @@ final class TinyASR {
             try Task.checkCancellation()
             try audio.read(into: buffer)
             guard buffer.frameLength > 0, let channel = buffer.floatChannelData else { throw unavailable }
-            try router.append(Array(UnsafeBufferPointer(start: channel[0], count: Int(buffer.frameLength))), output: push)
+            let samples = UnsafeBufferPointer(start: channel[0], count: Int(buffer.frameLength))
+            try router.append(gain == 1 ? Array(samples) : samples.map { min(1, max(-1, $0 * gain)) }, output: push)
         }
         try router.append([], finish: true, output: push)
         guard let file, let language = router.language else { throw TranscriptionError.emptyTranscript }

@@ -37,6 +37,10 @@ public struct SpeechSourceSection<Header: View>: View {
                 if LocalModelSupport.isAvailable {
                     Toggle("Also transcribe meetings on device", isOn: choice.meetings)
                 }
+            } else {
+                ForEach(TinyASRPack.packs, id: \.name) { pack in
+                    LocalModelRow(store: pack.store, offered: false)
+                }
             }
         } header: {
             header("On this \(device)")

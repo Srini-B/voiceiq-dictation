@@ -121,7 +121,12 @@ final class CloudDictationTests: XCTestCase {
                 XCTAssertTrue(received == opening + tamil)
             }
         }
-        let call = CallAudio(mic: mic, system: system, micIsEchoFree: true, detectedCall: true)
+        // A quiet headset must still switch languages independently of a loud far side.
+        let quiet = root.appendingPathComponent("quiet.caf")
+        try FarSideSpeakers.writeMix(duration: mic.duration, samples: { range in
+            try mic.samples(range).map { $0 / 40 }
+        }, to: quiet)
+        let call = CallAudio(mic: try TrackAudio(url: quiet), system: system, micIsEchoFree: true, detectedCall: true)
         XCTAssertTrue(call.isOnline)
         let worker = MeetingTranscriber(client: CloudClients.keyless.gemini, diarizeFarSide: { _ in
             LocalMeetingResult(words: [], segments: [])
@@ -130,6 +135,7 @@ final class CloudDictationTests: XCTestCase {
         try JSONEncoder().encode(LocalMeetingResult(words: [], segments: [])).write(to: cache)
         let words = try await worker.localWords(choice, audio: call, folder: root)
         XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker == MeetingSpeaker.you && $0.text.contains("satellite") })
+        XCTAssertTrue(words.contains { $0.start > 7 && $0.speaker == MeetingSpeaker.you && $0.text.contains("இந்திய") })
         XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker != MeetingSpeaker.you && $0.text.contains("இந்திய") })
         XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
         for (file, first, second) in [("test-mixedET.wav", "satellite", "இந்திய"), ("test-mixedTE.wav", "இந்திய", "satellite")] {
