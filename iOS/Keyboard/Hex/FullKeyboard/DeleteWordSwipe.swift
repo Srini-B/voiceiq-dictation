@@ -10,7 +10,8 @@ final class DeleteRulerSwipe {
     private let before: String
     private let line: String
     private let document: UUID?
-    private var positions: [(context: (left: String, right: String), offset: Int)]
+    private typealias Cursor = (left: String, right: String)
+    private var positions: [(context: Cursor, path: [Cursor])]
     private(set) var lostCursor = false
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
@@ -25,7 +26,7 @@ final class DeleteRulerSwipe {
         before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
             ? "" : target.documentContextBeforeInput ?? ""
         line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
-        positions = [((before, target.documentContextAfterInput ?? ""), 0)]
+        positions = [((before, target.documentContextAfterInput ?? ""), [])]
     }
 
     @discardableResult
@@ -46,11 +47,22 @@ final class DeleteRulerSwipe {
         return isActive
     }
 
-    private func readCursor() -> (left: String, right: String)? {
+    private func readCursor() -> Cursor? {
         let target = engine.target
         guard engine.canMoveDeleteCursor(), target.documentIdentifier == document,
               target.isSecureTextEntry != true, target.selectedText?.isEmpty != false else { return nil }
         return (target.documentContextBeforeInput ?? "", target.documentContextAfterInput ?? "")
+    }
+
+    private func retrace(_ path: [Cursor]) -> Bool {
+        for expected in path.reversed() {
+            engine.target.adjustTextPosition(byCharacterOffset: 1)
+            guard let next = readCursor(), next == expected else {
+                lostCursor = true
+                return false
+            }
+        }
+        return true
     }
 
     // A bounded window in "ababab" can look the same after one or three steps.
@@ -62,47 +74,47 @@ final class DeleteRulerSwipe {
             return false
         }
         if !left {
-            engine.target.adjustTextPosition(byCharacterOffset: previous.offset)
-            guard let next = readCursor(), next == positions[positions.count - 2].context else {
-                lostCursor = true
-                return false
-            }
+            guard retrace(previous.path) else { return false }
             positions.removeLast()
             return true
         }
         guard let character = current.left.last else { return false }
         let moved = String(character)
-        let remaining = String(current.left.dropLast())
+        // The outer edge of a UTF-16 window can bisect a surrogate pair.
+        let prefix = current.left.dropLast()
+        let remaining = String(prefix.first == "\u{FFFD}" ? prefix.dropFirst() : prefix)
         let right = moved + current.right
         // A rolling UTF-16 window may reveal extra characters while shrinking in graphemes.
         let windowMaySlide = positions.count == 1 || current.left.count > before.count - (positions.count - 1)
         if windowMaySlide,
            current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
            right.hasPrefix(current.right) { return false }
-        // Some hosts count graphemes, others UTF-16 units. Start with one and
-        // finish the cluster only if the proxy shows the exact one-unit split.
-        var offset = 1
-        engine.target.adjustTextPosition(byCharacterOffset: -1)
-        guard var next = readCursor() else { lostCursor = true; return false }
-        guard next != current else { return false }
-        if moved.utf16.count > 1,
-           next.left.hasSuffix(remaining + String(decoding: moved.utf16.dropLast(), as: UTF16.self)),
-           next.right.hasPrefix(String(decoding: moved.utf16.suffix(1), as: UTF16.self)) {
-            offset = moved.utf16.count
-            engine.target.adjustTextPosition(byCharacterOffset: 1 - offset)
-            guard let whole = readCursor() else { lostCursor = true; return false }
-            if whole == next {
-                engine.target.adjustTextPosition(byCharacterOffset: 1)
+        // A host step can be a grapheme, scalar or UTF-16 unit. Only continue
+        // through a split cluster if a strictly smaller prefix remains.
+        var path = [current]
+        var units = moved.utf16.count
+        while units > 0 {
+            engine.target.adjustTextPosition(byCharacterOffset: -1)
+            guard let next = readCursor() else { lostCursor = true; return false }
+            if next == path[path.count - 1] {
+                path.removeLast()
+                _ = retrace(path)
                 return false
             }
-            next = whole
+            if next.left.hasSuffix(remaining), next.right.hasPrefix(moved),
+               String(decoding: right.utf16.prefix(next.right.utf16.count), as: UTF16.self) == next.right {
+                positions.append((next, path))
+                return true
+            }
+            guard let split = (1..<units).reversed().first(where: { index in
+                let prefix = String(decoding: moved.utf16.prefix(index), as: UTF16.self)
+                let suffix = String(decoding: moved.utf16.dropFirst(index), as: UTF16.self)
+                return next.left.hasSuffix(remaining + prefix) && next.right.hasPrefix(suffix)
+            }) else { lostCursor = true; return false }
+            units = split
+            path.append(next)
         }
-        guard next.left.hasSuffix(remaining), next.right.hasPrefix(moved), right.hasPrefix(next.right) else {
-            lostCursor = true
-            return false
-        }
-        positions.append((next, offset))
-        return true
+        return false
     }
 
     func finish(liftX: CGFloat?) {

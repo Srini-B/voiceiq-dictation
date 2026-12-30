@@ -96,6 +96,15 @@ an emoji or combining accent, and a held Return inserting a newline. The
 Release suite passed 152 tests with one optional skip and six exclusions.
 Both offset conventions used simulated fields. No Safari checks ran.
 
+Neon scored the offset revision 84 because a host that moves one Unicode
+scalar at a time could stop inside a compound emoji. The ruler now verifies
+each intermediate position and reverses it one unit at a time. The UTF-16
+test field initially overflowed when slicing with an unlimited length.
+With the fixture corrected, 17 assertions failed on the previous version.
+All 152 Release tests passed with the same skip and exclusions, including
+commit and cancellation for a skin tone, flag and family emoji, and
+cancellation in a short sliding window.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

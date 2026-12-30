@@ -233,11 +233,13 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.text, "aaaa")
     }
 
-    func testDeleteRulerRetracesBothHostOffsetUnits() throws {
-        for last in ["!", "😀", "e\u{301}"] {
-            for utf16 in [false, true] {
-                let (field, plane, _) = try makeSwipePlane(context: "ab" + last)
-                if utf16 { field.utf16Cursor = field.text.utf16.count }
+    func testDeleteRulerRetracesHostOffsetUnits() throws {
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        for last in ["!", "😀", "e\u{301}", "👍🏽", "🇺🇸", "👨‍👩‍👧‍👦"] {
+            for unit in ["character", "utf16", "scalar"] {
+                let (field, plane, _) = try makeSwipePlane(context: "ab" + last, model: model)
+                if unit != "character" { field.utf16Cursor = field.text.utf16.count }
+                field.snapsSurrogates = unit == "scalar"
                 let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
                 let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
                 let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 1.1)
@@ -248,8 +250,25 @@ final class RealThumbGateTests: XCTestCase {
                 plane.cancelled(id: 1, sample: left)
                 XCTAssertEqual(field.documentContextBeforeInput, "ab" + last)
                 XCTAssertEqual(field.documentContextAfterInput, "")
+                plane.began(id: 2, sample: down)
+                plane.moved(id: 2, sample: left)
+                plane.ended(id: 2, sample: left)
+                XCTAssertEqual(field.text, "ab")
+                XCTAssertEqual(field.documentContextBeforeInput, "ab")
             }
         }
+
+        let (field, plane, _) = try makeSwipePlane(context: String(repeating: "🐙", count: 8) + "aa", model: model)
+        field.utf16Cursor = field.text.utf16.count
+        field.contextLimit = 10
+        field.afterLimit = 4
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 55, y: key.midY), timestamp: 1.1)
+        plane.began(id: 3, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 3, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "🐙🐙")
+        plane.cancelled(id: 3, sample: left)
+        XCTAssertEqual(field.utf16Cursor, field.text.utf16.count)
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {

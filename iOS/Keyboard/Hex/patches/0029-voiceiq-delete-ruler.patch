@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2aa..e40c35d1 100644
+index d94bd2aa..7b6885b1 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,137 @@
+@@ -1,119 +1,149 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -24,7 +24,8 @@ index d94bd2aa..e40c35d1 100644
 +    private let before: String
 +    private let line: String
 +    private let document: UUID?
-+    private var positions: [(context: (left: String, right: String), offset: Int)]
++    private typealias Cursor = (left: String, right: String)
++    private var positions: [(context: Cursor, path: [Cursor])]
 +    private(set) var lostCursor = false
 +    private(set) var distance: CGFloat = 0
      private(set) var isActive = false
@@ -40,7 +41,7 @@ index d94bd2aa..e40c35d1 100644
 +        before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
 +            ? "" : target.documentContextBeforeInput ?? ""
 +        line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
-+        positions = [((before, target.documentContextAfterInput ?? ""), 0)]
++        positions = [((before, target.documentContextAfterInput ?? ""), [])]
      }
 
 -    var deletedWordCount: Int { deleted.count }
@@ -99,7 +100,7 @@ index d94bd2aa..e40c35d1 100644
 -        ])
 -        engine.typingLog?.context("delete_swipe")
 -        deleted.removeAll()
-+    private func readCursor() -> (left: String, right: String)? {
++    private func readCursor() -> Cursor? {
 +        let target = engine.target
 +        guard engine.canMoveDeleteCursor(), target.documentIdentifier == document,
 +              target.isSecureTextEntry != true, target.selectedText?.isEmpty != false else { return nil }
@@ -120,57 +121,16 @@ index d94bd2aa..e40c35d1 100644
 -        engine.forgetTextAroundKeys()
 -        for _ in 0..<count {
 -            engine.target.deleteBackward()
-+    // A bounded window in "ababab" can look the same after one or three steps.
-+    // Cross one grapheme at a time, then retrace the exact snapshots on return.
-+    private func moveOne(left: Bool) -> Bool {
-+        let previous = positions[positions.count - 1]
-+        guard !lostCursor, let current = readCursor(), current == previous.context else {
-+            lostCursor = true
-+            return false
-+        }
-+        if !left {
-+            engine.target.adjustTextPosition(byCharacterOffset: previous.offset)
-+            guard let next = readCursor(), next == positions[positions.count - 2].context else {
++    private func retrace(_ path: [Cursor]) -> Bool {
++        for expected in path.reversed() {
++            engine.target.adjustTextPosition(byCharacterOffset: 1)
++            guard let next = readCursor(), next == expected else {
 +                lostCursor = true
 +                return false
 +            }
-+            positions.removeLast()
-+            return true
-+        }
-+        guard let character = current.left.last else { return false }
-+        let moved = String(character)
-+        let remaining = String(current.left.dropLast())
-+        let right = moved + current.right
-+        // A rolling UTF-16 window may reveal extra characters while shrinking in graphemes.
-+        let windowMaySlide = positions.count == 1 || current.left.count > before.count - (positions.count - 1)
-+        if windowMaySlide,
-+           current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
-+           right.hasPrefix(current.right) { return false }
-+        // Some hosts count graphemes, others UTF-16 units. Start with one and
-+        // finish the cluster only if the proxy shows the exact one-unit split.
-+        var offset = 1
-+        engine.target.adjustTextPosition(byCharacterOffset: -1)
-+        guard var next = readCursor() else { lostCursor = true; return false }
-+        guard next != current else { return false }
-+        if moved.utf16.count > 1,
-+           next.left.hasSuffix(remaining + String(decoding: moved.utf16.dropLast(), as: UTF16.self)),
-+           next.right.hasPrefix(String(decoding: moved.utf16.suffix(1), as: UTF16.self)) {
-+            offset = moved.utf16.count
-+            engine.target.adjustTextPosition(byCharacterOffset: 1 - offset)
-+            guard let whole = readCursor() else { lostCursor = true; return false }
-+            if whole == next {
-+                engine.target.adjustTextPosition(byCharacterOffset: 1)
-+                return false
-+            }
-+            next = whole
          }
 -        deleted.append(text)
 -        engine.onSelectionStep?()
-+        guard next.left.hasSuffix(remaining), next.right.hasPrefix(moved), right.hasPrefix(next.right) else {
-+            lostCursor = true
-+            return false
-+        }
-+        positions.append((next, offset))
          return true
      }
 
@@ -184,16 +144,74 @@ index d94bd2aa..e40c35d1 100644
 -        while index > before.startIndex, !isWordCharacter(before[before.index(before: index)]) {
 -            index = before.index(before: index)
 -            count += 1
++    // A bounded window in "ababab" can look the same after one or three steps.
++    // Cross one grapheme at a time, then retrace the exact snapshots on return.
++    private func moveOne(left: Bool) -> Bool {
++        let previous = positions[positions.count - 1]
++        guard !lostCursor, let current = readCursor(), current == previous.context else {
++            lostCursor = true
++            return false
++        }
++        if !left {
++            guard retrace(previous.path) else { return false }
++            positions.removeLast()
++            return true
+         }
+-        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
+-            index = before.index(before: index)
+-            count += 1
++        guard let character = current.left.last else { return false }
++        let moved = String(character)
++        // The outer edge of a UTF-16 window can bisect a surrogate pair.
++        let prefix = current.left.dropLast()
++        let remaining = String(prefix.first == "\u{FFFD}" ? prefix.dropFirst() : prefix)
++        let right = moved + current.right
++        // A rolling UTF-16 window may reveal extra characters while shrinking in graphemes.
++        let windowMaySlide = positions.count == 1 || current.left.count > before.count - (positions.count - 1)
++        if windowMaySlide,
++           current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
++           right.hasPrefix(current.right) { return false }
++        // A host step can be a grapheme, scalar or UTF-16 unit. Only continue
++        // through a split cluster if a strictly smaller prefix remains.
++        var path = [current]
++        var units = moved.utf16.count
++        while units > 0 {
++            engine.target.adjustTextPosition(byCharacterOffset: -1)
++            guard let next = readCursor() else { lostCursor = true; return false }
++            if next == path[path.count - 1] {
++                path.removeLast()
++                _ = retrace(path)
++                return false
++            }
++            if next.left.hasSuffix(remaining), next.right.hasPrefix(moved),
++               String(decoding: right.utf16.prefix(next.right.utf16.count), as: UTF16.self) == next.right {
++                positions.append((next, path))
++                return true
++            }
++            guard let split = (1..<units).reversed().first(where: { index in
++                let prefix = String(decoding: moved.utf16.prefix(index), as: UTF16.self)
++                let suffix = String(decoding: moved.utf16.dropFirst(index), as: UTF16.self)
++                return next.left.hasSuffix(remaining + prefix) && next.right.hasPrefix(suffix)
++            }) else { lostCursor = true; return false }
++            units = split
++            path.append(next)
+         }
+-        return count
++        return false
+     }
+
+-    /// Letters, digits, emoji and the apostrophe inside "don't" belong to a word.
+-    private static func isWordCharacter(_ character: Character) -> Bool {
+-        if character.isLetter || character.isNumber || character == "_" { return true }
+-        if character == "'" || character == "’" { return true }
+-        return character.unicodeScalars.first?.properties.isEmojiPresentation == true
 +    func finish(liftX: CGFloat?) {
 +        guard positions.count > 1 else { return }
 +        let shown = line.suffix(positions.count - 1)
 +        let target = engine.target
 +        while positions.count > 1 {
 +            guard moveOne(left: false) else { return }
-         }
--        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
--            index = before.index(before: index)
--            count += 1
++        }
 +        // On cancellation only restore the caret. Never delete at an unverified position,
 +        // or add another character because of an unseen last movement on lift.
 +        guard let liftX else { return }
@@ -208,19 +226,12 @@ index d94bd2aa..e40c35d1 100644
 +        engine.forgetTextAroundKeys()
 +        engine.withOwnEdit {
 +            for _ in 0..<count { target.deleteBackward() }
-         }
--        return count
++        }
 +        engine.textDidChange()
 +        engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
 +        engine.onEdit?()
      }
-
--    /// Letters, digits, emoji and the apostrophe inside "don't" belong to a word.
--    private static func isWordCharacter(_ character: Character) -> Bool {
--        if character.isLetter || character.isNumber || character == "_" { return true }
--        if character == "'" || character == "’" { return true }
--        return character.unicodeScalars.first?.properties.isEmojiPresentation == true
--    }
++
  }
 
  @MainActor
