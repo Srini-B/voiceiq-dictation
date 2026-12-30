@@ -913,6 +913,21 @@ the shortcut row, the recording strip, the edit panel and the dictation
 hand-off are VoiceiQ's. The keyboard never records: Dictate hands off to the
 app as before.
 
+**Slide to delete words.** Drag left from Delete before it starts repeating.
+The whole row becomes a ruler. Each letter width adds another word to the
+struck-through preview above the keys. Slide right to keep words again.
+Lift to delete the preview: taking two words from “See you Friday after work”
+leaves “See you Friday”. Return to the start or cancel to keep everything.
+Tap Delete for the usual backspace, or hold still for accelerating repeat.
+
+`DeleteWordSwipe` snapshots the context iOS supplies. The keyboard can’t
+style existing text in another app with `UITextDocumentProxy`, so `KeyboardView`
+uses the suggestion strip. The keyboard never deletes and retypes to preview.
+It only commits if the field identifier and both sides of the cursor still
+match, with no selection. The preview stops at the available context, which
+may be only part of a document. `TypingBridge` uses the actual Delete row’s
+frames, so the ruler needs no extra keyboard height.
+
 **Layout** (`KeyboardView`). The keyboard is exactly as tall as Hex's own:
 VoiceiQ adds no row.
 

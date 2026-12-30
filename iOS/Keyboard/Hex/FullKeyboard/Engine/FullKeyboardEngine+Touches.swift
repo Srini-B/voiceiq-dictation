@@ -14,6 +14,7 @@ extension FullKeyboardEngine {
         trackpadSelectionState.session = nil
         touches.removeAll()
         touchOrder.removeAll()
+        onTouchesCancelled?()
         isSwiping = false
         swipePreview = nil
         activeAccentMenu = nil

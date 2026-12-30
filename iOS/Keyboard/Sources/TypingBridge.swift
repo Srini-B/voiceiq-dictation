@@ -11,6 +11,16 @@ final class TypingBridge: ObservableObject {
     /// Hex's suggestion row in the keyboard, between the keys' outer edges (VoiceiQ's
     /// buttons sit at its ends), and whether the emoji panel is up.
     @Published private(set) var stripRow: CGRect = .zero
+    @Published private(set) var deletePreview: DeletePreview?
+
+    struct DeletePreview {
+        let text: String
+        let row: CGRect
+        let keyWidth: CGFloat
+        let offset: CGFloat
+        let radius: CGFloat
+        let dark: Bool
+    }
     @Published private(set) var emojiOpen = false
     /// Paste last sits beside cursor control, except while a suggestion too long for its
     /// slot shows: then the row keeps one button at its left end (Paste last moves to the
@@ -68,6 +78,19 @@ final class TypingBridge: ObservableObject {
         view.letterLayoutOverride = .qwerty
         view.hexPlacementOverride = .hidden
         view.hexKey.removeFromSuperview()
+        view.plane.onDeletePreview = { [weak self, weak view] slide in
+            guard let view, let slide, let key = view.engine.layout.key(.delete) else {
+                self?.deletePreview = nil
+                return
+            }
+            let layout = view.engine.layout
+            let row = layout.keys.filter { $0.row == key.row }.reduce(key.frame) { $0.union($1.frame) }
+            self?.deletePreview = DeletePreview(
+                text: slide.preview, row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
+                offset: min(slide.distance, row.width - key.frame.width),
+                radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark
+            )
+        }
         view.allowsHaptics = { [weak self] in
             self?.controller?.hasFullAccess == true && FullKeyboardSettings().haptics
         }

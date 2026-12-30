@@ -1,19 +1,19 @@
 import UIKit
 
-/// Press and hold delete, then slide left: each key width the finger travels left of where it
-/// went down deletes one more word, sliding back right types those words back, and lifting the
-/// finger keeps what is deleted. Words are what Option-Delete removes on a Mac: the spaces and
-/// punctuation before the cursor go with the word in front of them. Only the text proxy is
-/// used: each word deleted is remembered so it can be typed back.
+/// Keep the field untouched until lift. Re-inserting deleted text cannot restore host
+/// formatting, and cancellation may arrive after the proxy has switched fields.
 @MainActor
 final class DeleteWordSwipe {
     let touchID: Int
     private let engine: FullKeyboardEngine
     private let startX: CGFloat
     private let step: CGFloat
-    /// What each step deleted, oldest first; a slide back types the last one back.
-    private var deleted: [String] = []
-    /// Once the finger is a key width left: hold-to-repeat stops and the slide owns delete.
+    private let before: String
+    private let after: String?
+    private let document: UUID?
+    private var cuts: [String.Index] = []
+    private(set) var preview = ""
+    private(set) var distance: CGFloat = 0
     private(set) var isActive = false
 
     init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
@@ -21,73 +21,56 @@ final class DeleteWordSwipe {
         self.touchID = touchID
         self.startX = startX
         step = max(1, engine.layout.letterWidth)
+        let target = engine.target
+        document = target.documentIdentifier
+        after = target.documentContextAfterInput
+        before = engine.layout.isNumberPad || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
+            ? "" : target.documentContextBeforeInput ?? ""
+        cuts = [before.endIndex]
     }
 
-    var deletedWordCount: Int { deleted.count }
-
-    /// The finger moved: delete or restore words until their count matches how far left it
-    /// is. True once the slide is active.
     @discardableResult
     func move(to x: CGFloat) -> Bool {
-        let before = engine.textBefore
-        let wanted = max(0, Int(((startX - x) / step).rounded(.down)))
-        if !isActive {
-            guard wanted > 0 else { return false }
-            isActive = true
-            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
+        distance = max(0, startX - x)
+        let wanted = Int((distance / step).rounded())
+        guard !before.isEmpty, isActive || wanted > 0 else { return false }
+        isActive = true
+        while cuts.count <= wanted, let end = cuts.last,
+              let length = Self.wordLength(before: String(before[..<end])) {
+            var start = before.index(end, offsetBy: -length)
+            // Leave the caret against the retained word, as in “Friday| after work”.
+            while start > before.startIndex, before[before.index(before: start)] == " " {
+                start = before.index(before: start)
+            }
+            cuts.append(start)
         }
-        var changed = false
-        while deleted.count < wanted, deleteWord() {
-            changed = true
-        }
-        while deleted.count > wanted, let text = deleted.popLast() {
-            engine.commitHangulComposition()
-            engine.typingLog?.edit("insert", [
-                TypingLogField("inserted", .string(text)),
-                TypingLogField("src", .string("delete_swipe_restore")),
-            ])
-            engine.forgetTextAroundKeys()
-            engine.target.insertText(text)
+        let text = String(before[cuts[min(wanted, cuts.count - 1)]...])
+        if preview != text {
+            preview = text
             engine.onSelectionStep?()
-            changed = true
-        }
-        if changed {
-            engine.textDidChange()
-            engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
-            engine.onEdit?()
         }
         return true
     }
 
-    /// The finger lifted (or the touch was cancelled): what is deleted stays deleted.
-    func finish() {
-        guard isActive else { return }
-        engine.typingLog?.ui("delete_swipe_end", [
-            TypingLogField("id", .int(touchID)),
-            TypingLogField("words", .int(deleted.count)),
-        ])
-        engine.typingLog?.context("delete_swipe")
-        deleted.removeAll()
-    }
-
-    private func deleteWord() -> Bool {
-        // A word delete writes the field directly: it ends any Hangul run first. A finger's
-        // jitter before the first word must not, so this is here, not in `move`.
+    func commit(at x: CGFloat) {
+        // A lift can take words back, never add words the user hasn't seen.
+        if x > startX - distance { move(to: x) }
+        let target = engine.target
+        guard !preview.isEmpty, target.documentIdentifier == document,
+              target.isSecureTextEntry != true, target.selectedText?.isEmpty != false,
+              target.documentContextBeforeInput == before, target.documentContextAfterInput == after else { return }
         engine.commitHangulComposition()
-        guard let before = engine.target.documentContextBeforeInput,
-              let count = Self.wordLength(before: before) else { return false }
-        let text = String(before.suffix(count))
         engine.typingLog?.edit("delete_word", [
-            TypingLogField("deleted", .string(text)),
+            TypingLogField("deleted", .string(preview)),
             TypingLogField("src", .string("delete_swipe")),
         ])
         engine.forgetTextAroundKeys()
-        for _ in 0..<count {
-            engine.target.deleteBackward()
+        engine.withOwnEdit {
+            for _ in preview { target.deleteBackward() }
         }
-        deleted.append(text)
-        engine.onSelectionStep?()
-        return true
+        engine.textDidChange()
+        engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
+        engine.onEdit?()
     }
 
     /// How many characters at the end of `before` make up its last word with the spaces and

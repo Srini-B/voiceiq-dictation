@@ -13,6 +13,7 @@ struct KeyboardView: View {
     @ObservedObject var editor: EditController
     @ObservedObject var typing: TypingBridge
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editOpen = false
 
     private var compact: Bool { verticalSizeClass == .compact }
@@ -31,7 +32,7 @@ struct KeyboardView: View {
 
     /// VoiceiQ shows something of its own where Hex's suggestions are.
     private var coversSuggestions: Bool {
-        isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
+        typing.deletePreview != nil || isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
     }
 
     var body: some View {
@@ -55,6 +56,18 @@ struct KeyboardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .topLeading) {
+            if let preview = typing.deletePreview {
+                // Catch additional fingers over the shortcuts and globe too. The first
+                // touch stays with the UIKit plane until lift or system cancellation.
+                Color.clear.contentShape(Rectangle()).onTapGesture {}
+                DeleteRuler(preview: preview)
+                    .offset(x: preview.row.minX, y: preview.row.minY)
+                    .transition(.move(edge: .trailing).combined(with: .opacity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.13)))
+            }
+        }
+        .clipped()
         .onChange(of: model.phase) { _, new in
             if new == .starting || new == .recording || new == .processing { editOpen = false }
         }
@@ -64,7 +77,15 @@ struct KeyboardView: View {
     }
 
     @ViewBuilder private var suggestionRow: some View {
-        if isLive {
+        if let preview = typing.deletePreview {
+            Text(verbatim: String(preview.text.map { $0.isNewline ? "↵" : $0 }))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .strikethrough(true, color: .red)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 8)
+        } else if isLive {
             RecordingStrip(model: model, compact: compact, buttonHeight: buttonHeight)
                 .frame(height: buttonHeight)
                 .frame(maxHeight: .infinity)
@@ -158,6 +179,46 @@ struct KeyboardView: View {
                 .frame(width: 52)
         }
         .frame(maxHeight: .infinity)
+    }
+}
+
+private struct DeleteRuler: View {
+    let preview: TypingBridge.DeletePreview
+
+    var body: some View {
+        let blue = Color(red: 0.12, green: 0.44, blue: 1)
+        let cap = RoundedRectangle(cornerRadius: preview.radius)
+        ZStack(alignment: .trailing) {
+            Canvas { context, size in
+                let bounds = CGRect(origin: .zero, size: size)
+                let center = size.width - preview.offset - preview.keyWidth / 2
+                let track = preview.dark ? Color(white: 0.24) : Color(red: 0.80, green: 0.82, blue: 0.84)
+                let trail = preview.dark ? Color(red: 0.14, green: 0.26, blue: 0.46) : Color(red: 0.80, green: 0.87, blue: 1)
+                context.fill(Path(bounds), with: .color(track))
+                context.fill(Path(bounds.divided(atDistance: center, from: .minXEdge).remainder), with: .color(trail))
+                let spacing = max(10, size.height / 2)
+                for i in 1...max(1, Int(size.width / spacing)) {
+                    let x = size.width - CGFloat(i) * spacing
+                    let major = i.isMultiple(of: 4)
+                    let height = size.height * (major ? 0.37 : 0.18)
+                    let width: CGFloat = major ? 1.6 : 1
+                    let tick = CGRect(x: x - width / 2, y: (size.height - height) / 2, width: width, height: height)
+                    let ink: Color = x > center ? (preview.dark ? .cyan : .blue) : (preview.dark ? .white : .black)
+                    context.fill(Path(roundedRect: tick, cornerRadius: 1), with: .color(ink.opacity(x > center ? 0.6 : 0.32)))
+                }
+            }
+            .clipShape(cap)
+            Image(systemName: "delete.left")
+                .font(.system(size: min(19, preview.row.height * 0.49)))
+                .foregroundStyle(.white)
+                .frame(width: preview.keyWidth, height: preview.row.height)
+                .background(cap.fill(blue))
+                .shadow(color: .black.opacity(0.22), radius: 2, y: 1)
+                .offset(x: -preview.offset)
+        }
+        .frame(width: preview.row.width, height: preview.row.height)
+        .background(Color(uiColor: FullKeyboardPalette(isDark: preview.dark).backdrop).padding(-2))
+        .allowsHitTesting(false)
     }
 }
 

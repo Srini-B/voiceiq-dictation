@@ -1,0 +1,333 @@
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
+index d94bd2aa..19c99d28 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
+@@ -1,19 +1,19 @@
+ import UIKit
+
+-/// Press and hold delete, then slide left: each key width the finger travels left of where it
+-/// went down deletes one more word, sliding back right types those words back, and lifting the
+-/// finger keeps what is deleted. Words are what Option-Delete removes on a Mac: the spaces and
+-/// punctuation before the cursor go with the word in front of them. Only the text proxy is
+-/// used: each word deleted is remembered so it can be typed back.
++/// Keep the field untouched until lift. Re-inserting deleted text cannot restore host
++/// formatting, and cancellation may arrive after the proxy has switched fields.
+ @MainActor
+ final class DeleteWordSwipe {
+     let touchID: Int
+     private let engine: FullKeyboardEngine
+     private let startX: CGFloat
+     private let step: CGFloat
+-    /// What each step deleted, oldest first; a slide back types the last one back.
+-    private var deleted: [String] = []
+-    /// Once the finger is a key width left: hold-to-repeat stops and the slide owns delete.
++    private let before: String
++    private let after: String?
++    private let document: UUID?
++    private var cuts: [String.Index] = []
++    private(set) var preview = ""
++    private(set) var distance: CGFloat = 0
+     private(set) var isActive = false
+
+     init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
+@@ -21,73 +21,56 @@ final class DeleteWordSwipe {
+         self.touchID = touchID
+         self.startX = startX
+         step = max(1, engine.layout.letterWidth)
++        let target = engine.target
++        document = target.documentIdentifier
++        after = target.documentContextAfterInput
++        before = engine.layout.isNumberPad || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
++            ? "" : target.documentContextBeforeInput ?? ""
++        cuts = [before.endIndex]
+     }
+
+-    var deletedWordCount: Int { deleted.count }
+-
+-    /// The finger moved: delete or restore words until their count matches how far left it
+-    /// is. True once the slide is active.
+     @discardableResult
+     func move(to x: CGFloat) -> Bool {
+-        let before = engine.textBefore
+-        let wanted = max(0, Int(((startX - x) / step).rounded(.down)))
+-        if !isActive {
+-            guard wanted > 0 else { return false }
+-            isActive = true
+-            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
+-        }
+-        var changed = false
+-        while deleted.count < wanted, deleteWord() {
+-            changed = true
++        distance = max(0, startX - x)
++        let wanted = Int((distance / step).rounded())
++        guard !before.isEmpty, isActive || wanted > 0 else { return false }
++        isActive = true
++        while cuts.count <= wanted, let end = cuts.last,
++              let length = Self.wordLength(before: String(before[..<end])) {
++            var start = before.index(end, offsetBy: -length)
++            // Leave the caret against the retained word, as in “Friday| after work”.
++            while start > before.startIndex, before[before.index(before: start)] == " " {
++                start = before.index(before: start)
++            }
++            cuts.append(start)
+         }
+-        while deleted.count > wanted, let text = deleted.popLast() {
+-            engine.commitHangulComposition()
+-            engine.typingLog?.edit("insert", [
+-                TypingLogField("inserted", .string(text)),
+-                TypingLogField("src", .string("delete_swipe_restore")),
+-            ])
+-            engine.forgetTextAroundKeys()
+-            engine.target.insertText(text)
++        let text = String(before[cuts[min(wanted, cuts.count - 1)]...])
++        if preview != text {
++            preview = text
+             engine.onSelectionStep?()
+-            changed = true
+-        }
+-        if changed {
+-            engine.textDidChange()
+-            engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
+-            engine.onEdit?()
+         }
+         return true
+     }
+
+-    /// The finger lifted (or the touch was cancelled): what is deleted stays deleted.
+-    func finish() {
+-        guard isActive else { return }
+-        engine.typingLog?.ui("delete_swipe_end", [
+-            TypingLogField("id", .int(touchID)),
+-            TypingLogField("words", .int(deleted.count)),
+-        ])
+-        engine.typingLog?.context("delete_swipe")
+-        deleted.removeAll()
+-    }
+-
+-    private func deleteWord() -> Bool {
+-        // A word delete writes the field directly: it ends any Hangul run first. A finger's
+-        // jitter before the first word must not, so this is here, not in `move`.
++    func commit(at x: CGFloat) {
++        // A lift can take words back, never add words the user hasn't seen.
++        if x > startX - distance { move(to: x) }
++        let target = engine.target
++        guard !preview.isEmpty, target.documentIdentifier == document,
++              target.isSecureTextEntry != true, target.selectedText?.isEmpty != false,
++              target.documentContextBeforeInput == before, target.documentContextAfterInput == after else { return }
+         engine.commitHangulComposition()
+-        guard let before = engine.target.documentContextBeforeInput,
+-              let count = Self.wordLength(before: before) else { return false }
+-        let text = String(before.suffix(count))
+         engine.typingLog?.edit("delete_word", [
+-            TypingLogField("deleted", .string(text)),
++            TypingLogField("deleted", .string(preview)),
+             TypingLogField("src", .string("delete_swipe")),
+         ])
+         engine.forgetTextAroundKeys()
+-        for _ in 0..<count {
+-            engine.target.deleteBackward()
++        engine.withOwnEdit {
++            for _ in preview { target.deleteBackward() }
+         }
+-        deleted.append(text)
+-        engine.onSelectionStep?()
+-        return true
++        engine.textDidChange()
++        engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
++        engine.onEdit?()
+     }
+
+     /// How many characters at the end of `before` make up its last word with the spaces and
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
+index b32d7f6c..a245271d 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
+@@ -14,6 +14,7 @@ extension FullKeyboardEngine {
+         trackpadSelectionState.session = nil
+         touches.removeAll()
+         touchOrder.removeAll()
++        onTouchesCancelled?()
+         isSwiping = false
+         swipePreview = nil
+         activeAccentMenu = nil
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+index d416ad3c..bcad3810 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
+@@ -255,6 +255,7 @@ final class FullKeyboardEngine {
+     var clock: () -> TimeInterval = { CACurrentMediaTime() }
+     /// Called whenever something visible changed (page, shift, pressed keys, suggestions, accents).
+     var onChange: (() -> Void)?
++    var onTouchesCancelled: (() -> Void)?
+     /// Called after the keys typed or deleted anything.
+     var onEdit: (() -> Void)?
+     /// Called when an accent cell ticks, for selection haptics.
+@@ -669,7 +670,8 @@ final class FullKeyboardEngine {
+             }
+             logState("shift_key")
+         case .delete:
+-            deleteBackward()
++            // The plane may turn this press into a non-destructive word preview.
++            break
+         case .layerSwitch(let next):
+             commitHangulComposition()
+             touch.returnLayer = layerState.layer
+@@ -994,7 +996,9 @@ final class FullKeyboardEngine {
+             onEmojiKey?()
+         case .dismiss:
+             onDismissKey?()
+-        case .delete, .hex, .globe:
++        case .delete:
++            if !touch.committed { deleteBackward() }
++        case .hex, .globe:
+             break
+         }
+         onChange?()
+@@ -1007,8 +1011,13 @@ final class FullKeyboardEngine {
+             activeAccentTouchID = nil
+             typingLog?.ui("accent_cancel", [TypingLogField("id", .int(id))])
+         }
+-        guard touches.removeValue(forKey: id) != nil else { return }
++        guard let touch = touches.removeValue(forKey: id) else { return }
+         touchOrder.removeAll { $0 == id }
++        if touch.key.kind == .shift { shift.shiftUp() }
++        if let layer = touch.returnLayer {
++            layerState.switchTo(layer)
++            rebuildLayout(cause: "layer_cancel")
++        }
+         onChange?()
+     }
+
+diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
+index 755359c5..49a2c863 100644
+--- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
++++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
+@@ -32,6 +32,7 @@ final class KeyboardKeyPlaneView: UIView {
+     private var deleteStartedAt: TimeInterval = 0
+     /// Hold delete and slide left to delete word by word (`DeleteWordSwipe`).
+     private(set) var deleteSwipe: DeleteWordSwipe?
++    var onDeletePreview: ((DeleteWordSwipe?) -> Void)?
+     /// Each held key's pending hold: a letter's accents, or the space bar's trackpad.
+     private var accentHoldWork: [Int: DispatchWorkItem] = [:]
+     /// Function keys just tapped, still drawn shaded (`functionLinger`).
+@@ -81,6 +82,7 @@ final class KeyboardKeyPlaneView: UIView {
+         isMultipleTouchEnabled = true
+         contentMode = .redraw
+         isAccessibilityElement = false
++        engine.onTouchesCancelled = { [weak self] in self?.clearDeleteSwipe() }
+     }
+
+     @available(*, unavailable)
+@@ -693,6 +695,12 @@ final class KeyboardKeyPlaneView: UIView {
+     // and after a move, so the line names the key the finger slid onto.
+
+     func began(id: Int, sample: TypingLogTouchSample) {
++        if let slide = deleteSwipe {
++            // Before a slide or repeat, an overlapping letter is ordinary two-thumb typing.
++            guard !slide.isActive, let down = engine.touches[slide.touchID], !down.committed else { return }
++            clearDeleteSwipe()
++            engine.touchEnded(id: slide.touchID, at: down.point)
++        }
+         // A second finger on the trackpad: Two-thumb selection takes it, or it's ignored as
+         // before (no click, no key). While its actions show, a touch only dismisses them.
+         if engine.selectionActionsShown {
+@@ -724,7 +732,6 @@ final class KeyboardKeyPlaneView: UIView {
+             let kind = active.key.kind
+             if kind == .delete {
+                 startDeleteRepeat()
+-                deleteSwipe?.finish()
+                 deleteSwipe = DeleteWordSwipe(engine: engine, touchID: id, startX: sample.point.x)
+             }
+             if case .character = kind { armAccentTimer(for: id) }
+@@ -734,6 +741,19 @@ final class KeyboardKeyPlaneView: UIView {
+     }
+
+     func moved(id: Int, sample: TypingLogTouchSample) {
++        if let slide = deleteSwipe, slide.touchID == id {
++            let wasActive = slide.isActive
++            if engine.touches[id]?.committed == false, slide.move(to: sample.point.x) {
++                stopDeleteRepeat()
++                if !wasActive {
++                    for other in engine.touches.keys where other != id {
++                        cancelled(id: other, sample: sample)
++                    }
++                }
++                onDeletePreview?(slide)
++            }
++            return
++        }
+         // Check row-2-to-space downward retargeting BEFORE swipe promotion so a low row-2
+         // thumb slide onto Space never flashes the swipe trail.
+         if swipe?.owns(id) != true,
+@@ -765,9 +785,6 @@ final class KeyboardKeyPlaneView: UIView {
+                 armAccentTimer(for: id)
+             }
+         }
+-        if let swipe = deleteSwipe, swipe.touchID == id, swipe.move(to: sample.point.x) {
+-            stopDeleteRepeat()
+-        }
+     }
+
+     func ended(id: Int, sample: TypingLogTouchSample) {
+@@ -779,8 +796,13 @@ final class KeyboardKeyPlaneView: UIView {
+         }
+         swipe?.forget(id)
+         let lingering = lingerKind(forEnding: id)
+-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
+-        finishDeleteSwipe(for: id)
++        if let slide = deleteSwipe, slide.touchID == id {
++            if slide.isActive, engine.touches[id] != nil {
++                engine.touches[id]?.committed = true
++                slide.commit(at: sample.point.x)
++            }
++            clearDeleteSwipe()
++        }
+         typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
+         engine.touchEnded(id: id, at: sample.point)
+         if let lingering { linger(lingering) }
+@@ -901,8 +923,7 @@ final class KeyboardKeyPlaneView: UIView {
+             return
+         }
+         swipe?.forget(id)
+-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
+-        finishDeleteSwipe(for: id)
++        if deleteSwipe?.touchID == id { clearDeleteSwipe() }
+         typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
+         engine.touchCancelled(id: id)
+     }
+@@ -916,17 +937,14 @@ final class KeyboardKeyPlaneView: UIView {
+         touchIDs.removeAll()
+         for work in accentHoldWork.values { work.cancel() }
+         accentHoldWork.removeAll()
+-        stopDeleteRepeat()
+-        deleteSwipe?.finish()
+-        deleteSwipe = nil
+         swipe?.cancelAll()
+         endFunctionLingers()
+         engine.cancelAllTouches()
+     }
+
+-    private func finishDeleteSwipe(for id: Int) {
+-        guard let swipe = deleteSwipe, swipe.touchID == id else { return }
+-        swipe.finish()
++    private func clearDeleteSwipe() {
++        stopDeleteRepeat()
++        if deleteSwipe?.isActive == true { onDeletePreview?(nil) }
+         deleteSwipe = nil
+     }
+
+@@ -972,7 +990,13 @@ final class KeyboardKeyPlaneView: UIView {
+                 guard let self else { return }
+                 let held = CACurrentMediaTime() - self.deleteStartedAt
+                 guard held >= FullKeyboardEngine.repeatDelay else { return }
+-                self.engine.repeatDelete(heldFor: held)
++                guard let id = self.deleteSwipe?.touchID, let touch = self.engine.touches[id] else { return }
++                if touch.committed {
++                    self.engine.repeatDelete(heldFor: held)
++                } else {
++                    self.engine.touches[id]?.committed = true
++                    self.engine.deleteBackward()
++                }
+                 self.onKeyDown?(.delete)
+             }
+         }

@@ -85,6 +85,72 @@ final class RealThumbGateTests: XCTestCase {
         plane.ended(id: id, sample: TypingLogTouchSample(point: pt, timestamp: timestamp + 0.03))
     }
 
+    func testDeleteRulerIsReadOnlyUntilLift() throws {
+        let original = "See you Friday after work!"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            let x = key.midX - steps * plane.engine.layout.letterWidth
+            return TypingLogTouchSample(point: CGPoint(x: x, y: key.midY), timestamp: 1)
+        }
+        plane.began(id: 1, sample: sample(0))
+        XCTAssertEqual(field.text, original)
+        plane.moved(id: 1, sample: sample(3))
+        XCTAssertEqual(field.text, original)
+        try tapCentered(.character("x"), on: plane, id: 2, at: 1.05)
+        try tapCentered(.delete, on: plane, id: 3, at: 1.1)
+        plane.moved(id: 1, sample: sample(2))
+        XCTAssertEqual(field.text, original)
+        plane.ended(id: 1, sample: sample(2))
+        XCTAssertEqual(field.text, "See you Friday")
+
+        for id in 4...6 {
+            plane.began(id: id, sample: sample(0))
+            plane.moved(id: id, sample: sample(2))
+            switch id {
+            case 4: plane.cancelled(id: id, sample: sample(2))
+            case 5: plane.ended(id: id, sample: sample(0))
+            default: plane.cancelAllTouches()
+            }
+            XCTAssertEqual(field.text, "See you Friday")
+        }
+        plane.began(id: 7, sample: sample(0))
+        plane.moved(id: 7, sample: sample(2))
+        field.insertText(" 🐙")
+        plane.ended(id: 7, sample: sample(2))
+        XCTAssertEqual(field.text, "See you Friday 🐙")
+        try tapCentered(.delete, on: plane, id: 8, at: 2)
+        XCTAssertEqual(field.text, "See you Friday ")
+    }
+
+    func testDeleteLiftRolloverAndFieldReset() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "Friday work!?")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 90, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, "Friday work!")
+        plane.began(id: 2, sample: down)
+        try tapCentered(.character("s"), on: plane, id: 3, at: 1.2)
+        plane.ended(id: 2, sample: down)
+        XCTAssertEqual(field.text, "Friday works")
+
+        plane.began(id: 4, sample: down)
+        plane.moved(id: 4, sample: left)
+        plane.engine.configureForField()
+        try tapCentered(.character("x"), on: plane, id: 5, at: 1.4)
+        plane.ended(id: 4, sample: left)
+        XCTAssertEqual(field.text, "Friday worksx")
+
+        field.adjustTextPosition(byCharacterOffset: -6)
+        field.selected = 6
+        plane.began(id: 6, sample: down)
+        plane.moved(id: 6, sample: left)
+        plane.ended(id: 6, sample: left)
+        XCTAssertEqual(field.text, "Friday ")
+    }
+
     private func drainStrip(on engine: FullKeyboardEngine) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             engine.suggestionWorker.queue.async {
