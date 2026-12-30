@@ -19,7 +19,8 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
     private var session: OpaquePointer?
     private var words = [TinyASR.Word]()
     private var stop: (StopPhrase, @Sendable (VoiceStop) -> Void)?
-    private var pending = [Float]()
+    private var router: TinyASR.Router?
+    private var sessionStart = 0
     private let choice: TinyASRChoice
 
     init(choice: TinyASRChoice) { self.choice = choice }
@@ -33,29 +34,34 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
     func append(_ samples: [Int16]) {
         queue.async { [self] in
             guard !cancelled.withLock({ $0 }) else { return }
-            pending.append(contentsOf: samples.map { Float($0) / 32768 })
-            if session == nil, choice.detectsLanguage, pending.count < 64_000 { return }
-            do { try push() } catch { cancel() }
+            do {
+                if router == nil { router = try TinyASR.Router(choice: choice, live: true) }
+                try router?.append(samples.map { Float($0) / 32768 }, output: push)
+            } catch { cancel() }
         }
     }
 
-    private func push() throws {
-        guard !pending.isEmpty else { return }
-        if session == nil {
-            let model = try TinyASR(choice: choice, sample: pending)
+    private func push(_ pack: TinyASRPack, _ code: String, _ samples: [Float], _: Int) throws {
+        if decoder?.language != code {
+            if let previous = session {
+                try consume(tinyasr_session_finish(previous))
+                close()
+                sessionStart = words.count
+            }
+            let model = try TinyASR(pack: pack, language: code)
             decoder = model
             session = tinyasr_session_new(model.models, model.language, nil, 4, 0, nil, 0)
             guard session != nil else { throw TinyASR.unavailable }
             tinyasr_session_set_context(session, DictionaryStore().sanitizedVocabulary().joined(separator: ", "), nil, nil, 0)
         }
-        try consume(tinyasr_session_push(session, pending, pending.count))
-        pending.removeAll(keepingCapacity: true)
+        try consume(tinyasr_session_push(session, samples, samples.count))
     }
 
     private func consume(_ json: UnsafePointer<CChar>?) throws {
         guard let json else { throw TinyASR.unavailable }
         for event in try JSONDecoder().decode([Event].self, from: Data(String(cString: json).utf8)) {
-            if event.type == "replace" { words = event.words ?? [] }
+            // TinyPar only revises the current language's session.
+            if event.type == "replace" { words.replaceSubrange(sessionStart..., with: event.words ?? []) }
             if event.type == "commit" {
                 let turn = event.words ?? []
                 if let (phrase, notify) = stop, let prefix = phrase.removingSuffix(from: TinyASR.text(turn)) {
@@ -79,10 +85,10 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
                 defer { close() }
                 do {
                     guard !cancelled.withLock({ $0 }) else { throw CancellationError() }
-                    try push()
-                    guard let decoder, let session else { throw TranscriptionError.emptyTranscript }
+                    try router?.append([], finish: true, output: push)
+                    guard let language = router?.language, let session else { throw TranscriptionError.emptyTranscript }
                     try consume(tinyasr_session_finish(session))
-                    continuation.resume(returning: (TinyASR.text(words), decoder.language))
+                    continuation.resume(returning: (TinyASR.text(words), language))
                 } catch { continuation.resume(throwing: error) }
             }
         }

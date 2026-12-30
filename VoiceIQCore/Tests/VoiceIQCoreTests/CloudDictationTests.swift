@@ -48,6 +48,62 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertEqual(TinyASR.text(try JSONDecoder().decode([TinyASR.Word].self, from: Data(json.utf8))), "One!\n\nTwo")
     }
 
+    func testTinyASRLanguageSelection() throws {
+        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true, meetings: true)
+        choice.choose("ta", enabled: true)
+        XCTAssertTrue(choice.switches)
+        XCTAssertEqual(choice.downloads, ["en": "en-ru-uk.tzf.gz", "ta": "ta-te-kn-ml.tzf.gz"])
+        let saved = try JSONDecoder().decode(TinyASRChoice.self, from: JSONEncoder().encode(choice))
+        XCTAssertEqual(saved, choice)
+        choice.choose("en", enabled: false)
+        XCTAssertFalse(choice.detectsLanguage)
+        XCTAssertEqual(choice.language, "ta")
+        XCTAssertEqual(choice.packName, "ta-te-kn-ml.tzf.gz")
+        choice.choose("ta", enabled: false)
+        XCTAssertEqual(choice.selectedLanguages, ["ta": "ta-te-kn-ml.tzf.gz"])
+    }
+
+    /// Public FLEURS validation clips in both orders, separated by one second.
+    func testTinyASRLanguageSwitching() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TINYASR_BILINGUAL"] else { throw XCTSkip("No bilingual fixtures requested") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        FileLayout.overrideRoot = root
+        defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
+        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true)
+        choice.choose("ta", enabled: true)
+        for pack in TinyASRPack.packs where choice.selectedLanguages.values.contains(pack.name) {
+            try await LocalModelInstaller.install(pack.manifest) { _ in }
+        }
+        for (file, first, second) in [("test-mixedET.wav", "satellite", "இந்திய"), ("test-mixedTE.wav", "இந்திய", "satellite")] {
+            let url = URL(fileURLWithPath: path).appendingPathComponent(file)
+            let recording = try TinyASR.recording(url, choice: choice)
+            XCTAssertEqual(recording.language, "mul")
+            let before = try XCTUnwrap(recording.words.first { $0.text.contains(first) })
+            let after = try XCTUnwrap(recording.words.first { $0.text.contains(second) })
+            XCTAssertLessThan(before.end, 7)
+            XCTAssertGreaterThan(after.start, 7)
+            XCTAssertLessThan(after.end, 14)
+            let live = TinyASRStream(choice: choice)
+            let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 997))
+            while audio.framePosition < audio.length {
+                let start = Int(audio.framePosition)
+                try audio.read(into: buffer)
+                // A steady 100 Hz hum at about -60 dBFS, including in the gap.
+                let samples = UnsafeBufferPointer(start: buffer.int16ChannelData![0], count: Int(buffer.frameLength))
+                live.append(samples.enumerated().map { index, sample in
+                    let hum = 46 * sin(Double(start + index) * .pi / 80)
+                    return Int16(clamping: Int(sample) + Int(hum))
+                })
+            }
+            let result = try await live.result()
+            XCTAssertEqual(result.language, "mul")
+            let a = try XCTUnwrap(result.text.range(of: first))
+            let b = try XCTUnwrap(result.text.range(of: second))
+            XCTAssertLessThan(a.lowerBound, b.lowerBound)
+        }
+    }
+
     /// Opt in with the public 16 kHz jfk.wav sample. Regular CI never downloads models.
     func testTinyASROfflineSample() async throws {
         guard let path = ProcessInfo.processInfo.environment["TINYASR_SAMPLE"] else { throw XCTSkip("No sample requested") }
@@ -61,8 +117,8 @@ final class CloudDictationTests: XCTestCase {
         try await LocalModelInstaller.install(manifest) { _ in }
         let english = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false)
         try await LocalModelInstaller.install(try XCTUnwrap(english.pack).manifest) { _ in }
-        XCTAssertEqual(try TinyASR(choice: english, sample: []).language, "en")
         let url = URL(fileURLWithPath: path)
+        XCTAssertEqual(try TinyASR.recording(url, choice: english).language, "en")
         let result = try await service.transcribe(audioURL: url, durationSeconds: 11, context: context)
         XCTAssertTrue(result.rawTranscript.contains("country"))
         XCTAssertEqual(result.language, "en")

@@ -25,41 +25,23 @@ public struct SpeechSourceSection<Header: View>: View {
     public var body: some View {
         Section {
             Toggle(local?.meetings == true ? "Use TinyASR for dictation and meetings" : "Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
-                local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", live: false) : nil
+                local = enabled ? TinyASRChoice.initial : nil
             }))
             if let selected = local {
                 // SwiftUI can read a departing toggle after the parent switch clears local.
                 let choice = Binding(get: { local ?? selected }, set: { value in
                     if local != nil { local = value }
                 })
-                Picker("Language pack", selection: Binding(get: { choice.wrappedValue.packName }, set: { name in
-                    choice.wrappedValue = TinyASRChoice(packName: name, live: choice.wrappedValue.live, meetings: choice.wrappedValue.meetings)
-                })) {
-                    ForEach(TinyASRPack.packs, id: \.name) { pack in
-                        Text(pack.title).tag(pack.name)
-                    }
-                }.pickerStyle(.menu)
-                if let pack = choice.wrappedValue.pack {
-                    LocalModelRow(store: pack.store, offered: true).id(pack.name)
-                    Picker("Spoken language", selection: choice.language) {
-                        Text("Auto-detect").tag(TinyASRChoice.automatic)
-                        Text("Detect within pack").tag("")
-                        ForEach(pack.languages, id: \.self) { code in Text(TinyASRPack.label(code)).tag(code) }
-                    }.pickerStyle(.menu)
-                    if selected.language == TinyASRChoice.automatic {
-                        Text("Auto-detect picks one language per recording from all downloaded packs. Choose a language to specify a script or dialect.")
-                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
-                    }
-                    Toggle("Transcribe as I speak", isOn: choice.live)
-                    if LocalModelSupport.isAvailable {
-                        Toggle("Also transcribe meetings on device", isOn: choice.meetings)
-                    }
+                TinyASRLanguages(choice: choice)
+                Toggle("Transcribe as I speak", isOn: choice.live)
+                if LocalModelSupport.isAvailable {
+                    Toggle("Also transcribe meetings on device", isOn: choice.meetings)
                 }
             }
         } header: {
             header("On this \(device)")
         } footer: {
-            Text("Download a pack before recording. TinyASR keeps the audio it transcribes on this device. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup.")
+            Text("TinyASR keeps the audio it transcribes on this device. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup.")
                 .foregroundStyle(VQ.Colors.muted)
         }
         .onChange(of: local) { _, value in TinyASRChoice.select(value) }
@@ -226,6 +208,39 @@ public struct SpeechSourceSection<Header: View>: View {
             return ["Cloud dictation, meetings and notes use your Gemini account.",
                     mode, CloudProvider.gemini.limits ?? ""]
         }
+    }
+}
+
+private struct TinyASRLanguages: View {
+    @Binding var choice: TinyASRChoice
+    @State private var showDownloads = false
+
+    var body: some View {
+        let selected = choice.selectedLanguages
+        let codes = TinyASRPack.codes.filter { selected[$0] != nil }
+        let needed = Set(selected.values)
+        Menu {
+            ForEach(TinyASRPack.codes, id: \.self) { code in
+                Toggle(TinyASRPack.label(code), isOn: Binding(get: { selected[code] != nil }, set: {
+                    choice.choose(code, enabled: $0)
+                }))
+                .disabled(codes.count == 1 && selected[code] != nil)
+            }
+        } label: {
+            LabeledContent("Languages", value: codes.map(TinyASRPack.label).joined(separator: ", "))
+        }
+        if codes.count > 1 {
+            Toggle("Switch languages after pauses", isOn: Binding(get: { choice.switches }, set: { choice.switching = $0 }))
+            Text(choice.switches ? "VoiceiQ listens for a language change after a pause. It can miss switches within a sentence." : "VoiceiQ detects one of your languages for the whole recording.")
+                .font(.footnote).foregroundStyle(VQ.Colors.muted)
+        }
+        DisclosureGroup("Downloads (\(needed.count) required)", isExpanded: $showDownloads) {
+            ForEach(TinyASRPack.packs, id: \.name) { pack in
+                LocalModelRow(store: pack.store, offered: needed.contains(pack.name))
+            }
+        }
+        .onAppear { showDownloads = !choice.ready }
+        .onChange(of: needed) { _, _ in showDownloads = true }
     }
 }
 

@@ -4,7 +4,7 @@
 
 Cloud dictation and meeting transcription send audio directly to AssemblyAI or Gemini using your key. They require internet access and explicit approval on each device. Approval includes queued and interrupted cloud recordings, which can retry automatically. A synced key, an old provider choice or an earlier approval does not authorize uploads after this upgrade.
 
-[TinyASR](ON_DEVICE.md) downloads the selected pack from GitHub. It applies to dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
+[TinyASR](ON_DEVICE.md) downloads the packs for your chosen languages from GitHub. It detects and switches languages on your device for dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
 
 The 21.6 MB [speaker model](ON_DEVICE.md) downloads from Hugging Face when first needed. It runs locally. The keyboard’s
 typing model downloads from GitHub by itself on Wi-Fi (below).
