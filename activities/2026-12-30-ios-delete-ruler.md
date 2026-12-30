@@ -142,6 +142,11 @@ window hid a possible base. Unclipped Tamil, trailing spaces and clipped
 decomposed Hangul passed in both cursor modes. The Release suite again
 passed 159 tests with the same skip and exclusions.
 
+Neon scored the narrower check 82. A visible prefix made entirely of
+modifiers or joiners still hid the base. The ruler now rejects those
+ambiguous joins for letters and emoji. The clipped cases failed before
+the change and the same Release suite passed afterwards.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.
