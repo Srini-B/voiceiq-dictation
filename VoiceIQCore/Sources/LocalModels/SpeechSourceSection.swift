@@ -27,7 +27,11 @@ public struct SpeechSourceSection<Header: View>: View {
             Toggle(local?.meetings == true ? "Use TinyASR for dictation and meetings" : "Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
                 local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false) : nil
             }))
-            if let choice = Binding($local) {
+            if let selected = local {
+                // SwiftUI can read a departing toggle after the parent switch clears local.
+                let choice = Binding(get: { local ?? selected }, set: { value in
+                    if local != nil { local = value }
+                })
                 Picker("Language pack", selection: Binding(get: { choice.wrappedValue.packName }, set: { name in
                     choice.wrappedValue = TinyASRChoice(packName: name, language: "", live: choice.wrappedValue.live, meetings: choice.wrappedValue.meetings)
                 })) {
