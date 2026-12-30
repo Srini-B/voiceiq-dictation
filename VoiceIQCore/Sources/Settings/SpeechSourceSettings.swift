@@ -2,10 +2,11 @@ import Foundation
 public extension SettingsStore {
     /// Nil hides the picker without changing the saved choice.
     var availableOutputScript: OutputScript? {
-        let code = dictationLanguage.code
+        let local = TinyASRChoice.current
+        let code = local.map { String($0.language.prefix(2)) } ?? dictationLanguage.code
         guard let code, ["ar", "bn", "el", "fa", "gu", "he", "hi", "ja", "kn", "ko",
                          "ml", "mr", "pa", "ru", "ta", "te", "ur", "zh"].contains(code) else { return nil }
-        if cloudProvider == .gemini, geminiConfig.dictation == .smart {
+        if local == nil, cloudProvider == .gemini, geminiConfig.dictation == .smart {
             return nil
         }
         return outputScript

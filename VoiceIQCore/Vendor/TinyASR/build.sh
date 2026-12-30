@@ -9,7 +9,10 @@ git init -q "$work"
 cd "$work"
 git fetch --depth 1 --filter=blob:none https://github.com/dkaraush/tinyasr.git "$revision"
 git checkout FETCH_HEAD -- Cargo.toml src include LICENSE
-cat > include/module.modulemap <<'EOF'
+# SwiftPM flattens static XCFramework headers into one shared include folder.
+mkdir include/CTinyASR
+mv include/*.h include/CTinyASR/
+cat > include/CTinyASR/module.modulemap <<'EOF'
 module CTinyASR {
     header "tinyasr.h"
     header "tinylid.h"
@@ -31,4 +34,3 @@ xcodebuild -create-xcframework -library mac/libCTinyASR.a -headers include \
     -output "$work/CTinyASR.xcframework"
 rm -rf "$here/CTinyASR.xcframework"
 cp -R CTinyASR.xcframework "$here/"
-cp LICENSE "$here/"

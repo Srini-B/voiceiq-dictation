@@ -12,6 +12,7 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var language = SettingsStore().dictationLanguage
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @State private var tidyStyle = SettingsStore().tidyStyle
+    @State private var local = TinyASRChoice.current
     @ObservedObject private var diarizer = LocalModelStore.speakerDiarizer
 
     /// `device` names this device in the footer ("Mac", "iPhone"); `header`
@@ -23,6 +24,35 @@ public struct SpeechSourceSection<Header: View>: View {
 
     public var body: some View {
         Section {
+            Toggle("Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
+                local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false) : nil
+            }))
+            if let choice = Binding($local) {
+                Picker("Language pack", selection: Binding(get: { choice.wrappedValue.packName }, set: { name in
+                    choice.wrappedValue = TinyASRChoice(packName: name, language: "", live: choice.wrappedValue.live)
+                })) {
+                    ForEach(TinyASRPack.packs, id: \.name) { pack in
+                        Text(pack.title).tag(pack.name)
+                    }
+                }.pickerStyle(.menu)
+                if let pack = choice.wrappedValue.pack {
+                    LocalModelRow(store: pack.store, offered: true).id(pack.name)
+                    Picker("Spoken language", selection: choice.language) {
+                        Text("Detect within pack").tag("")
+                        ForEach(pack.languages, id: \.self) { code in Text(TinyASRPack.label(code)).tag(code) }
+                    }.pickerStyle(.menu)
+                    Toggle("Transcribe as I speak", isOn: choice.live)
+                }
+            }
+        } header: {
+            header("On this \(device)")
+        } footer: {
+            Text("With TinyASR on, dictation audio stays on this device. Download a pack before recording. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup. Meetings and notes still use the cloud.")
+                .foregroundStyle(VQ.Colors.muted)
+        }
+        .onChange(of: local) { _, value in TinyASRChoice.select(value) }
+
+        Section {
             Picker("Cloud provider", selection: Binding(get: { provider }, set: {
                 provider = $0
                 timing = .selected(for: $0)
@@ -32,43 +62,49 @@ public struct SpeechSourceSection<Header: View>: View {
                 ForEach(CloudProvider.allCases) { Text($0.displayName).tag($0) }
             }
             .sourcePickerStyle()
-            Picker("Transcription", selection: Binding(get: { timing }, set: {
-                timing = $0
-                timing.save(for: provider)
-            })) {
-                Text("Standard").tag(CloudDictationMode.standard)
-                Text("Live").tag(CloudDictationMode.live)
-            }
-            .sourcePickerStyle()
-            if provider == .gemini {
-                Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
-                    geminiMode = $0
-                    settings.setGeminiDictationMode($0)
-                    outputScript = settings.availableOutputScript
+            if local == nil {
+                Picker("Transcription", selection: Binding(get: { timing }, set: {
+                    timing = $0
+                    timing.save(for: provider)
                 })) {
-                    ForEach(GeminiDictationMode.allCases) { Text($0.displayName).tag($0) }
+                    Text("Standard").tag(CloudDictationMode.standard)
+                    Text("Live").tag(CloudDictationMode.live)
                 }
                 .sourcePickerStyle()
+                if provider == .gemini {
+                    Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
+                        geminiMode = $0
+                        settings.setGeminiDictationMode($0)
+                        outputScript = settings.availableOutputScript
+                    })) {
+                        ForEach(GeminiDictationMode.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    .sourcePickerStyle()
+                }
             }
         } header: {
             header("Cloud")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("iCloud syncs your provider and Live or Standard choice for each provider.")
-                ForEach(fallbackNotes, id: \.self) { Text($0) }
-                if hasKey {
-                    if timing == .live && !timing.streams(provider, language: language) {
-                        Text("AssemblyAI uploads as you speak but transcribes only after you stop. For live transcription, choose an STT-3.7 language such as English.")
-                    } else if timing == .live {
-                        Text("Live transcribes as you speak. It can be faster but may miss words. If the stream fails or is incomplete, VoiceiQ sends the recording and \(provider.displayName) may charge for both transcriptions.")
-                        if provider == .gemini {
-                            Text("Gemini Transcribe Live 1 listens for up to 10 minutes. The recording continues after that.")
+                if local == nil {
+                    Text("iCloud syncs your provider and Live or Standard choice for each provider.")
+                    ForEach(fallbackNotes, id: \.self) { Text($0) }
+                    if hasKey {
+                        if timing == .live && !timing.streams(provider, language: language) {
+                            Text("AssemblyAI uploads as you speak but transcribes only after you stop. For live transcription, choose an STT-3.7 language such as English.")
+                        } else if timing == .live {
+                            Text("Live transcribes as you speak. It can be faster but may miss words. If the stream fails or is incomplete, VoiceiQ sends the recording and \(provider.displayName) may charge for both transcriptions.")
+                            if provider == .gemini {
+                                Text("Gemini Transcribe Live 1 listens for up to 10 minutes. The recording continues after that.")
+                            }
+                        } else {
+                            Text("Standard sends the full recording to \(provider.displayName) only after you stop. Choose it for better accuracy.")
                         }
-                    } else {
-                        Text("Standard sends the full recording to \(provider.displayName) only after you stop. Choose it for better accuracy.")
                     }
+                    ForEach(providerNote, id: \.self) { Text($0) }
+                } else {
+                    Text("\(provider.displayName) handles Writer, meeting audio and notes. TinyASR uses its own language setting on this device.")
                 }
-                ForEach(providerNote, id: \.self) { Text($0) }
             }
             .foregroundStyle(VQ.Colors.muted)
         }
@@ -82,6 +118,7 @@ public struct SpeechSourceSection<Header: View>: View {
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "dictationLanguage": language = settings.dictationLanguage
+            case TinyASRChoice.key: local = TinyASRChoice.current
             case "outputScript": break
             default: return
             }

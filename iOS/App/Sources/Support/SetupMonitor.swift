@@ -27,7 +27,7 @@ struct SetupStatus: Equatable {
         }
         let record = AVAudioApplication.shared.recordPermission
         return SetupStatus(
-            hasKey: KeychainStore.hasModelKey,
+            hasKey: SettingsStore.canDictate,
             micGranted: record == .granted,
             micDenied: record == .denied,
             keyboardAdded: MobileSettings.keyboardAdded,

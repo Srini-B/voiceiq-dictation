@@ -17,6 +17,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     public func listen(context: DictationContext) -> LiveDictation? {
         let provider = settings.cloudProvider
+        if let choice = context.tinyASR {
+            return choice.live ? LiveDictation(provider: provider, stream: TinyASRStream(choice: choice)) : nil
+        }
         let language = settings.dictationLanguage
         let mode = CloudDictationMode.selected(for: provider)
         guard mode == .live, let key = KeychainStore.loadAPIKey(for: provider) else { return nil }
@@ -41,7 +44,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     }
 
     public func warmUpTranscriber() {
-        guard settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
+        guard !SettingsStore.usesTinyASR, settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpTranscriber() }
     }
 
@@ -52,6 +55,22 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                            live: LiveDictation?,
                            onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
+        if let choice = context.tinyASR {
+            guard choice.ready else { live?.cancel(); throw TinyASR.unavailable }
+            let heard: (text: String, language: String)
+            if let stream = live?.stream as? TinyASRStream, let result = try? await stream.result(), !result.text.isEmpty {
+                heard = result
+            } else {
+                live?.cancel()
+                try Task.checkCancellation()
+                heard = try TinyASR.recording(audioURL, choice: choice)
+            }
+            try Task.checkCancellation()
+            let body = context.withoutStopPhrase(heard.text)
+            var transcript = TranscriptionResult(rawTranscript: body, cleanedTranscript: body, modelID: "tinyasr/\(heard.language)")
+            transcript.language = heard.language
+            return try await write(transcript, context: context, onHeard: onHeard)
+        }
         let provider = settings.cloudProvider
         let dictation = live?.provider == provider ? live : nil
         if dictation == nil { live?.cancel() }

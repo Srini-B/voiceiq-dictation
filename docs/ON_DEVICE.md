@@ -1,8 +1,20 @@
-# On-device speaker identification
+# On-device dictation and speaker identification
 
-AssemblyAI or Gemini transcribes audio. VoiceiQ still tells speakers apart on the device. Keyboard suggestions and screen text recognition also run locally and do not transcribe recordings.
+## TinyASR dictation
 
-## Settings
+In Settings → Dictation, turn on **Use TinyASR for dictation**, choose a language pack and download it. Select a spoken language or script, or choose **Detect within pack**. Detection picks one language from the selected pack per recording. It cannot hear which script you prefer. Choose the script explicitly when that matters. The iPhone keyboard uses the containing app's selection and microphone. It does not load the model in the keyboard extension.
+
+Leave **Transcribe as I speak** off for a full-context pass after you stop. Turn it on to process speech as it arrives, including [Mac stop phrases](STOP_PHRASE.md). TinyASR revises open turns at pauses. VoiceiQ uses partial text as evidence of speech and inserts the final result. A failed or empty stream retries the recording locally. To remove a pack, select it and use the trash button. This removes its detection and formatting files too. Turn off TinyASR to use cloud transcription for new recordings. A recording started with TinyASR stays on that route for History retries and crash recovery, even after switching providers. Reinstall its pack to retry.
+
+**Writer still runs online** with the approved provider, even if the cloud Gemini mode is transcription alone. It receives text and context as described in [Privacy](PRIVACY.md). With no key or when Writer fails, the usual Tidy and Dictionary rules apply. TinyASR does not supply an offline Writer. Meeting transcription, notes and chat still need a provider. iCloud sync is independent of transcription.
+
+### Runtime and downloads
+
+The [model card](https://huggingface.co/TelegramMessenger/TinyASR) advertises 75 languages. VoiceiQ uses all 38 INT4 packs in the [native runtime snapshot](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84). Its 94 distinct codes include script and dialect choices. Each download includes Silero VAD, TinyLID and TinyPar. The app verifies sizes and SHA-256 before publishing each pack under Models. The pack and source selection are device-local. The runtime accepts 16 kHz mono samples, uses Dictionary vocabulary for context, and returns timed words, punctuation, capitalization and paragraph boundaries. Dictation saves text, not a timestamp editor or speaker labels. Float checkpoints and training, export and browser tools are outside the Apple runtime.
+
+Rebuild the static library with `bash VoiceIQCore/Vendor/TinyASR/build.sh` on a Mac with Xcode and rustup. To update the catalog, check out the same upstream revision including `models`, run `python3 VoiceIQCore/Vendor/TinyASR/catalog.py /path/to/models > VoiceIQCore/Sources/LocalModels/TinyASR.json`, and match the revision in `TinyASRPack`. The runtime and model files must match. For an isolated test with the public whisper.cpp `samples/jfk.wav`, set `TINYASR_SAMPLE` to its absolute path and run `swift test --package-path VoiceIQCore --filter testTinyASROfflineSample`. The test downloads the English pack, then uses keyless clients for recorded and live recognition and removes the pack.
+
+## Cloud settings
 
 Add or approve a key in Settings → Advanced on Mac or Settings → Provider keys on iPhone and iPad. Choose the provider and Standard or Live under Dictation. Standard sends the recording after you stop. Live can send audio as you speak and retry the full recording if the stream fails.
 
@@ -12,7 +24,7 @@ Mac setup distinguishes a failed key save from a blocked approval. If AssemblyAI
 
 ## No key
 
-Transcription needs an approved key. The iPhone keyboard opens VoiceiQ for setup before recording. Notes and meetings can still be recorded. If a dictation reaches transcription without an approved key, VoiceiQ saves it in History as `queuedForRetry` with reason `approval`. Approval lets pending audio retry automatically with a connection. Recovered text goes to History, not the active text field. A provider rejecting a submitted key is a different failure (`auth`) and does not put a fresh dictation in the automatic queue.
+Cloud transcription needs an approved key. Without a ready local pack or an approved cloud route, the iPhone keyboard opens VoiceiQ for setup before recording. Notes and meetings can still be recorded. If a cloud dictation reaches transcription without an approved key, VoiceiQ saves it in History as `queuedForRetry` with reason `approval`. Approval lets pending audio retry automatically with a connection. Recovered text goes to History, not the active text field. A provider rejecting a submitted key is a different failure (`auth`) and does not put a fresh dictation in the automatic queue.
 
 On upgrade, everyone must approve each provider again on each device. An old installation could have used local speech even with no saved source. `KeychainStore.loadAPIKey(for:)` requires a new device-only marker. Neither key sync, old consent, a provider change nor a legacy source preference grants it. Older versions on other devices keep their own settings.
 

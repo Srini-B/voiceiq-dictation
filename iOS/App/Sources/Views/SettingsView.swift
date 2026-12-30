@@ -174,7 +174,7 @@ struct DictationSettingsView: View {
                 Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate.")
             }
             Section {
-                Picker("Language", selection: $language) {
+                Picker("Cloud language", selection: $language) {
                     ForEach(DictationLanguage.all) { Text($0.name(for: provider)).tag($0) }
                 }
                 .onChange(of: language) { _, value in settings.setDictationLanguage(value) }

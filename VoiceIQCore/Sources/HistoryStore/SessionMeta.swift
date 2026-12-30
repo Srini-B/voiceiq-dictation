@@ -30,10 +30,13 @@ public struct SessionMeta: Codable, Equatable, Sendable {
     public var targetAppBundleID: String?
     public var targetAppName: String?
     var voiceStop: VoiceStop?
+    var tinyASR: TinyASRChoice?
 
     var retryContext: DictationContext {
         var context = DictationContext(targetAppBundleID: targetAppBundleID, targetAppName: targetAppName)
         context.voiceStop = voiceStop
+        // A local recording stays local even after switching back to Cloud.
+        if let tinyASR { context.tinyASR = tinyASR }
         return context
     }
 

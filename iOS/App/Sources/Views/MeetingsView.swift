@@ -950,7 +950,7 @@ private struct NoKeyCard: View {
             Text("Notes use your own \(name) account")
                 .font(Theme.Fonts.headline())
                 .foregroundStyle(Theme.Colors.ink)
-            Text("Dictation and notes need an approved \(name) key. You can record now. Saved notes will be sent for transcription after approval.")
+            Text("Notes need an approved \(name) key. You can record now. Saved notes will be sent for transcription after approval.")
                 .font(Theme.Fonts.footnote())
                 .foregroundStyle(Theme.Colors.muted)
                 .fixedSize(horizontal: false, vertical: true)

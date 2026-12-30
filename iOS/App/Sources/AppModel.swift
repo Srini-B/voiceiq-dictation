@@ -386,9 +386,9 @@ final class AppModel: ObservableObject {
     /// (iOS then ends the app, so this is read fresh on the next launch).
     private func setupBlocker() -> String? {
         #if DEBUG && targetEnvironment(simulator)
-        let hasProviderKey = KeychainStore.hasModelKey || SimulatedTranscription.make() != nil
+        let hasProviderKey = SettingsStore.canDictate || SimulatedTranscription.make() != nil
         #else
-        let hasProviderKey = KeychainStore.hasModelKey
+        let hasProviderKey = SettingsStore.canDictate
         #endif
         if !hasProviderKey { return Self.providerKeyMissing(in: "VoiceiQ") }
         if AVAudioApplication.shared.recordPermission != .granted { return "Allow the microphone in VoiceiQ" }
@@ -396,6 +396,7 @@ final class AppModel: ObservableObject {
     }
 
     private static func providerKeyMissing(in place: String) -> String {
+        if SettingsStore.usesTinyASR { return "Download a TinyASR pack in VoiceiQ Settings › Dictation." }
         return "Add or approve your \(SettingsStore().cloudProvider.displayName) key in \(place) to dictate"
     }
 
@@ -754,7 +755,7 @@ final class AppModel: ObservableObject {
         case .failed(let failure):
             switch failure {
             case .auth: return KeychainStore.hasModelKey ? "\(SettingsStore().cloudProvider.displayName) key rejected. Check it in VoiceiQ." : "Approve your provider key in VoiceiQ. It's saved in History."
-            case .modelAccess: return "Model unavailable. Check Settings › Advanced."
+            case .modelAccess: return SettingsStore.usesTinyASR ? "Check the TinyASR pack in Settings › Dictation." : "Model unavailable. Check Settings › Advanced."
             case .network: return "Couldn't reach the model. It's saved in History."
             case .rateLimited: return "Rate limited. Retry from History."
             case .quotaExhausted: return "\(SettingsStore().cloudProvider.displayName) credit or quota used up. It's in History."
