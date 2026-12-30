@@ -145,11 +145,12 @@ final class RealThumbGateTests: XCTestCase {
             field.contextLimit = limit == 9 ? .max : 5
             plane.began(id: limit, sample: down)
             plane.moved(id: limit, sample: left)
-            XCTAssertEqual(field.documentContextAfterInput, limit == 9 ? "abcdefghi" : "")
+            XCTAssertEqual(field.documentContextAfterInput, String("abcdefghi".suffix(limit)))
+            XCTAssertEqual(plane.deleteSwipe?.isActive, limit > 0)
             plane.cancelled(id: limit, sample: left)
             XCTAssertEqual(field.documentContextAfterInput, "")
         }
-        XCTAssertEqual(ticks, 1)
+        XCTAssertEqual(ticks, 2)
         field.contextLimit = 5
         plane.began(id: 10, sample: down)
         plane.moved(id: 10, sample: left)
@@ -161,6 +162,27 @@ final class RealThumbGateTests: XCTestCase {
         plane.moved(id: 11, sample: left)
         plane.ended(id: 11, sample: left)
         XCTAssertEqual(field.text, "first\nabcdefgh")
+
+        // A bounded window of identical letters cannot confirm even one step.
+        plane.engine.canMoveDeleteCursor = { true }
+        field.insertText("aaaaaaaaaaaa")
+        field.adjustTextPosition(byCharacterOffset: -6)
+        let one = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 2.1)
+        plane.began(id: 12, sample: down)
+        plane.moved(id: 12, sample: one)
+        plane.cancelled(id: 12, sample: one)
+        field.contextLimit = .max
+        XCTAssertEqual(field.documentContextAfterInput, "aaaaaa")
+
+        field.adjustTextPosition(byCharacterOffset: 5)
+        let two = TypingLogTouchSample(point: CGPoint(x: key.midX - 22, y: key.midY), timestamp: 2.0)
+        plane.began(id: 13, sample: down)
+        plane.moved(id: 13, sample: two)
+        XCTAssertEqual(field.documentContextAfterInput, "aaa")
+        plane.moved(id: 13, sample: one)
+        XCTAssertEqual(field.documentContextAfterInput, "aa")
+        plane.cancelled(id: 13, sample: one)
+        XCTAssertEqual(field.documentContextAfterInput, "a")
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {
@@ -226,6 +248,13 @@ final class RealThumbGateTests: XCTestCase {
         plane.ended(id: 10, sample: down)
         try tapCentered(.character("b"), on: plane, id: 12, at: 3.2)
         XCTAssertEqual(field.text, "Friday B")
+
+        let (sentence, auto, _) = try makeSwipePlane(context: "Hello. ", autocapitalization: .sentences)
+        auto.began(id: 13, sample: down)
+        try tapCentered(.shift, on: auto, id: 14, at: 4)
+        auto.ended(id: 13, sample: down)
+        try tapCentered(.character("a"), on: auto, id: 15, at: 4.2)
+        XCTAssertEqual(sentence.text, "Hello.A")
     }
 
     private func drainStrip(on engine: FullKeyboardEngine) async {

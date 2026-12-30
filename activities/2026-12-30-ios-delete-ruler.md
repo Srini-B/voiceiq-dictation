@@ -49,6 +49,21 @@ Shift can see a pending Delete before it commits, preserving Caps Lock
 The character version passed 150 Release Simulator tests with one optional
 model skip and six non-English exclusions.
 
+On the installed extension a 12-point AXe drag removed only the final `!`.
+In the eight-second Field Zoo recording, timed key-plane samples moved the
+caret from 28 to 22 and back to 25 one character at a time. The host kept
+“See you Friday after working” intact until lift removed only “ing”.
+The blue key appeared at 1.33 seconds and disappeared after 5.83 seconds.
+
+Neon scored that build 55. Repeated letters could hide a move or make a
+reversal look like a refusal. The keyboard now compares the last confirmed
+context on both sides, avoids indistinguishable steps before moving, and
+keeps a verified partial move for cancellation. A refused first move stays
+on ordinary Delete. Only locked Shift needs to see the pending Delete.
+Two regressions failed eight assertions before these changes, including
+“Hello.a” instead of “Hello.A” and a caret one letter too far left after
+cancellation. The Release suite then passed 150 with the same skip and exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

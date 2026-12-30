@@ -701,7 +701,7 @@ final class KeyboardKeyPlaneView: UIView {
             // deleting again, or commits the pending tap before typing the letter.
             guard !slide.isActive, let down = engine.touches[slide.touchID] else { return }
             clearDeleteSwipe()
-            if engine.keyKind(at: sample.point) == .shift {
+            if engine.shift.state == .locked, engine.keyKind(at: sample.point) == .shift {
                 // Shift must see the held Delete to preserve Caps Lock on rollover.
                 deleteAfterShift = (slide.touchID, down.point)
             } else {
@@ -759,6 +759,9 @@ final class KeyboardKeyPlaneView: UIView {
                     }
                 }
                 onDeletePreview?(slide)
+            } else if slide.lostCursor {
+                stopDeleteRepeat()
+                engine.touches[id]?.committed = true
             }
             return
         }
