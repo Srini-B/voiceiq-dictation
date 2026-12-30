@@ -32,7 +32,10 @@ import VoiceIQSpeech
         let elapsed = mic.clock.snapshot.elapsed(at: now)
         #endif
         timerStart = date.addingTimeInterval(-elapsed)
-        if paused { endingAt = nil }
+        #if os(macOS)
+        endState.resetCountdown()
+        #endif
+        if paused { endingAt = nil; asksToStop = false }
         pausedAt = paused ? date : nil
     }
     /// Meetings whose transcript and notes are being made in the background,
@@ -69,9 +72,14 @@ import VoiceIQSpeech
     private var mic: MicTap?, system: SystemAudioTap?
     private var writeFailure: MeetingWriteFailure?
     private var currentFolder: URL?, currentMeta: MeetingMeta?
-    /// Set while a recorded call has ended and the recording counts down to
-    /// stopping; nil otherwise. The pill shows Stop now and Keep recording.
+    public var recordingTitle: String {
+        if let title = currentMeta?.calendarEvent?.title, !title.isEmpty { return title }
+        return currentMeta?.source.map(Self.name) ?? "Meeting"
+    }
+    /// The end panel counts down to this deadline while the pill stays live.
     @Published public private(set) var endingAt: Date?
+    /// An early question only. Ignoring it doesn't start a countdown.
+    @Published public private(set) var asksToStop = false
     /// Whether to read speaker name tags off the screen while recording.
     #if os(macOS)
     private var screenNames: ScreenNameSampler?
@@ -113,75 +121,55 @@ import VoiceIQSpeech
         }
     }
 
-    public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
-        guard let mic else { return }
-        await InputMuteWarning.monitor(device: { mic.recordingInput }, show: show)
-    }
-
     public func toggleMicMute(displayed: RecordingMic) {
         guard isRecording, let mic, micMute.acceptsToggle(from: displayed) else { return }
         mic.toggleMute(displayed: displayed)
     }
 
     private var endWatch: Task<Void, Never>?
-    /// Keep recording was chosen; asked again only after the call comes back and ends again.
-    private var keepAfterCallEnd = false
-
-    /// The call's app let go of all its sound this long ago,
-    static let callGoneGrace: TimeInterval = 20
-    /// and neither track has heard anyone for this long, so a quiet stretch
-    /// in a call that is still going never asks.
-    static let quietBeforeAsking: TimeInterval = 45
-    static let endCountdown: TimeInterval = 30
+    private var endState = CallEndWatch()
 
     /// A recording started from a detected call stops on its own once the call
     /// is over, after a countdown the user can stop or cancel. The rules follow
     /// FluidVoice's (altic-dev/FluidVoice, `MeetingEndCountdown`); the code is ours.
     private func watchForCallEnd(_ source: CallSource, mic: MicTap, system: SystemAudioTap) -> Task<Void, Never> {
         Task { @MainActor [weak self] in
-            var goneSince: Date?
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(self?.endingAt == nil ? 5 : 1))
+                let prompting = self?.endingAt != nil || self?.asksToStop == true
+                try? await Task.sleep(for: .seconds(prompting ? 1 : 5))
                 guard let self, !Task.isCancelled else { return }
-                let browser: Bool
-                if case .browser = source { browser = true } else { browser = false }
-                let live = await Task.detached {
-                    CallDetector.processes(for: source)?.isLive(locked: CallDetector.screenLocked(), browser: browser) == true
-                }.value
+                if isPaused { continue }
+                let start = timerStart
+                let signal = await Task.detached { CallDetector.endSignal(for: source) }.value
                 // A stop during the query cancelled this watcher and cleared
                 // the countdown; don't set it again.
                 guard !Task.isCancelled else { return }
-                if isPaused { goneSince = nil; continue }
+                if isPaused || start != timerStart { continue }
                 let now = Date()
-                if live {
-                    goneSince = nil; keepAfterCallEnd = false
-                    if endingAt != nil { endingAt = nil; Log.meeting.info("call came back — recording continues") }
-                    continue
-                }
-                let gone = goneSince ?? now
-                goneSince = gone
                 let heard = max(mic.sound.lastSound, system.sound.lastSound)
-                if endingAt == nil, !keepAfterCallEnd,
-                   now.timeIntervalSince(gone) >= Self.callGoneGrace,
-                   now.timeIntervalSince(heard) >= Self.quietBeforeAsking {
-                    Log.meeting.info("call ended — stopping in \(Int(Self.endCountdown), privacy: .public)s unless kept")
-                    endingAt = now.addingTimeInterval(Self.endCountdown)
-                }
-                if let end = endingAt, now >= end {
+                if endState.update(signal, now: now, lastSound: heard) {
                     stopRecording()
                     return
+                }
+                if asksToStop != endState.asksToStop { asksToStop = endState.asksToStop }
+                if endingAt != endState.deadline {
+                    endingAt = endState.deadline
+                    if let endingAt {
+                        Log.meeting.info("call ended — stopping in \(Int(endingAt.timeIntervalSince(now)), privacy: .public)s unless kept")
+                    } else { Log.meeting.info("call end cancelled — recording continues") }
                 }
             }
         }
     }
     #endif
 
-    /// The countdown's Keep recording.
+    /// Keep recording applies to the early question and the countdown.
     public func keepRecordingAfterCallEnd() {
-        guard endingAt != nil else { return }
+        guard endingAt != nil || asksToStop else { return }
+        asksToStop = false
         endingAt = nil
         #if os(macOS)
-        keepAfterCallEnd = true
+        endState.keepRecording()
         #endif
     }
 
@@ -423,10 +411,12 @@ import VoiceIQSpeech
             screenNames?.clock = mic.clock
             screenNames?.start()
             if let source {
-                // A call that already ended before the offer was accepted has
-                // no processes to follow, but its recording still stops.
-                if call != nil { following = Self.follow(source, mic: mic, system: system) }
-                keepAfterCallEnd = false
+                endState = CallEndWatch()
+                if let call {
+                    following = Self.follow(source, mic: mic, system: system)
+                    let initial = call.endSignal(for: source, locked: CallDetector.screenLocked())
+                    _ = endState.update(initial, now: now, lastSound: now)
+                }
                 endWatch = watchForCallEnd(source, mic: mic, system: system)
             }
             #endif
@@ -448,6 +438,7 @@ import VoiceIQSpeech
         endWatch?.cancel(); endWatch = nil
         micMute = .live
         #endif
+        asksToStop = false
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil
@@ -497,6 +488,7 @@ import VoiceIQSpeech
         micMute = .live
         _ = screenNames?.stop(); screenNames = nil
         #endif
+        asksToStop = false
         endingAt = nil
         let micDuration = mic?.stop() ?? 0, systemDuration = system?.stop() ?? 0
         mic = nil; system = nil; currentFolder = nil; currentMeta = nil

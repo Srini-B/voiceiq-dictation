@@ -117,15 +117,12 @@ final class PillHUDController {
         case .notice(let message), .error(let message): text = message
         case .meetingPrompt(let name) where !dictationMicIsOpen:
             text = "Record this meeting? \(name). Nothing is recording yet."
-        case .meetingEnding(let until) where !dictationMicIsOpen:
-            let seconds = max(1, Int(until.timeIntervalSinceNow.rounded()))
-            text = "Meeting ended. The recording stops in \(seconds) seconds unless you keep recording."
         default: return
         }
         announce(text)
     }
 
-    private func announce(_ text: String) {
+    func announce(_ text: String) {
         if dictationMicIsOpen {
             pendingAnnouncements.append(text)
             Log.session.notice("pill: deferred VoiceOver announcement during capture")
@@ -298,26 +295,19 @@ final class PillHUDController {
 private struct PillRootView: View {
     @ObservedObject var model: PillModel
     let pointerInPanel: () -> CGPoint?
-    @State private var warning: (source: Source, text: String)?
+    @State private var warning: String?
 
-    private enum Source: Equatable {
-        case dictation, ending(Date)
-    }
-
-    private var source: Source? {
-        switch model.state {
-        case .listening: .dictation
-        case .meetingEnding(let until): .ending(until)
-        default: nil
-        }
+    private var listening: Bool {
+        if case .listening = model.state { return true }
+        return false
     }
 
     var body: some View {
         VStack(alignment: alignment.horizontal, spacing: 4) {
             Spacer(minLength: 0)
-            if let warning, warning.source == source {
+            if listening, let warning {
                 HStack(spacing: 8) {
-                    Text(verbatim: warning.text).truncationMode(.middle)
+                    Text(verbatim: warning).truncationMode(.middle)
                     Link("Open Sound settings", destination: URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension?input")!)
                         .fixedSize()
                 }
@@ -349,16 +339,12 @@ private struct PillRootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         .padding(.bottom, 8)
         .padding(.horizontal, 8)
-        .task(id: source) { [source] in
+        .task(id: listening) {
             warning = nil
-            guard let source else { return }
-            let show: @MainActor @Sendable (String?) -> Void = { text in
-                guard !Task.isCancelled, warning?.text != text else { return }
-                warning = text.map { (source, $0) }
-            }
-            switch source {
-            case .dictation: await InputMuteWarning.monitor(show: show)
-            case .ending: await model.meetings?.monitorInputMute(show)
+            guard listening else { return }
+            await InputMuteWarning.monitor { text in
+                guard !Task.isCancelled, warning != text else { return }
+                warning = text
             }
         }
     }

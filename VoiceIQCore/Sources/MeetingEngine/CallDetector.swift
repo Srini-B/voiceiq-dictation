@@ -148,6 +148,12 @@ import os
     /// call plays to make no difference. Nil when none of them has audio open,
     /// and before macOS 14.2.
     public nonisolated static func processes(for source: CallSource) -> CallProcesses? {
+        guard let call = snapshot(for: source), !call.objects.isEmpty else { return nil }
+        return call
+    }
+
+    /// An empty match is evidence only if the process list was readable.
+    private nonisolated static func snapshot(for source: CallSource, checkingEnd: Bool = false) -> CallProcesses? {
         guard #available(macOS 14.2, *), let list = objects(system, kAudioHardwarePropertyProcessObjectList) else { return nil }
         let bundleID: String
         switch source { case let .app(id, _), let .browser(id, _): bundleID = id }
@@ -157,7 +163,11 @@ import os
         let viaDaemons = CallApps.daemonCallApps.contains(bundleID)
         var matched: [AudioObjectID] = [], input: AudioDeviceID?, running = false, capturing = false
         for object in list {
-            guard let pid = pid(of: object), pid != getpid() else { continue }
+            guard let pid = pid(of: object) else {
+                if checkingEnd { return nil }
+                continue
+            }
+            guard pid != getpid() else { continue }
             let owner = responsiblePID?(pid)
             let ours = appPIDs.contains(pid) || owner.map(appPIDs.contains) == true
                 || string(object, kAudioProcessPropertyBundleID).map { $0 == bundleID || $0.hasPrefix(bundleID + ".helper") } == true
@@ -166,9 +176,18 @@ import os
                 || executablePath(pid).flatMap(containingBundle).map(appPaths.contains) == true
             guard ours else { continue }
             matched.append(object)
-            let objectInput = flag(object, kAudioProcessPropertyIsRunningInput)
+            let inputFlag = readFlag(object, kAudioProcessPropertyIsRunningInput)
+            let outputFlag = readFlag(object, kAudioProcessPropertyIsRunningOutput)
+            if checkingEnd && (inputFlag == nil || outputFlag == nil) { return nil }
+            let objectInput = inputFlag == true
             capturing = capturing || objectInput
-            running = running || objectInput || flag(object, kAudioProcessPropertyIsRunningOutput)
+            running = running || objectInput || outputFlag == true
+            // A client can still be doing I/O between streams. Check the
+            // process itself before treating both directions as stopped.
+            if checkingEnd, !running {
+                guard let active = readFlag(object, kAudioProcessPropertyIsRunning) else { return nil }
+                running = active
+            }
             // A process can list output-only devices (the built-in speakers)
             // here; the mic track must never follow one. From Hex (`657aa0cf`).
             if input == nil, objectInput,
@@ -176,8 +195,13 @@ import os
                 input = firstInput(devices, inputChannels: Self.inputChannels)
             }
         }
-        return matched.isEmpty ? nil : CallProcesses(objects: matched, inputDevice: input, isRunningAudio: running,
-                                                     isRunningInput: capturing)
+        return CallProcesses(objects: matched, inputDevice: input, isRunningAudio: running,
+                             isRunningInput: capturing, appRunning: !apps.isEmpty)
+    }
+
+    nonisolated static func endSignal(for source: CallSource) -> CallEndWatch.Signal {
+        guard let call = snapshot(for: source, checkingEnd: true) else { return .unknown }
+        return call.endSignal(for: source, locked: screenLocked())
     }
 
     /// The first of `devices` that has input channels.
@@ -219,9 +243,14 @@ import os
     }
 
     private nonisolated static func flag(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Bool {
+        readFlag(object, selector) == true
+    }
+
+    private nonisolated static func readFlag(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Bool? {
         var value: UInt32 = 0; var size = UInt32(MemoryLayout<UInt32>.size)
         var address = Self.address(selector)
-        return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr && value != 0
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value != 0
     }
 
     private nonisolated static func callDaemon(_ pid: pid_t) -> Bool {
@@ -439,6 +468,7 @@ public struct CallProcesses: Equatable, Sendable {
     public var isRunningAudio = false
     /// Any of them captures sound now.
     public var isRunningInput = false
+    var appRunning = false
 
     /// Whether the call still counts as going. A browser can keep its output
     /// open after its call while the Mac is locked, so then only its
@@ -446,6 +476,17 @@ public struct CallProcesses: Equatable, Sendable {
     /// of the microphone on mute. From Hex (anomalyco/hex `092a9b33`).
     public func isLive(locked: Bool, browser: Bool) -> Bool {
         locked && browser ? isRunningInput : isRunningAudio
+    }
+
+    func endSignal(for source: CallSource, locked: Bool) -> CallEndWatch.Signal {
+        let browser: Bool
+        if case .browser = source { browser = true } else { browser = false }
+        if isLive(locked: locked, browser: browser) { return .live(appRunning: appRunning) }
+        // Phone calls can outlive their UI. A missing tab, audio helper or
+        // input device isn't an app exit either.
+        if case let .app(id, _) = source, CallApps.daemonCallApps.contains(id) { return .inactive }
+        if appRunning && !isRunningAudio { return .ioStopped }
+        return !appRunning && objects.isEmpty ? .exited : .inactive
     }
 }
 
