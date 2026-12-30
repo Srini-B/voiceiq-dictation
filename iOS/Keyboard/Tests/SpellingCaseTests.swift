@@ -722,6 +722,7 @@ final class Field: KeyboardTextTarget {
     var utf16Cursor: Int?
     var snapsSurrogates = false
     var afterLimit: Int = .max
+    var refusesRightMove = false
 
     init(text: String = "", cursor: Int? = nil, nilBeforeWhenEmpty: Bool = false) {
         self.text = text
@@ -758,6 +759,7 @@ final class Field: KeyboardTextTarget {
     }
     func adjustTextPosition(byCharacterOffset offset: Int) {
         selected = 0
+        if refusesRightMove && offset > 0 { return }
         if let utf16Cursor {
             let units = Array(text.utf16)
             var next = min(units.count, max(0, utf16Cursor + max(-maxLeftMove, offset)))

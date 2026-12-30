@@ -105,6 +105,22 @@ All 152 Release tests passed with the same skip and exclusions, including
 commit and cancellation for a skin tone, flag and family emoji, and
 cancellation in a short sliding window.
 
+Neon scored the next revision 80. Rolling context could regroup flags or
+start midway through an accent. The keyboard now takes boundaries from the
+original line and compares the visible UTF-16 units on each side. The first
+test run exposed an ambiguous split in a lone family emoji. When several
+positions match, the gesture retraces its steps and skips deletion.
+The two regressions failed 34 assertions before the fix. The revised Release
+suite passed 154 tests with one optional model skip and six exclusions.
+
+In a separate Simulator probe, the installed extension placed the caret
+before “fish” in “Blue fish”. In both a UIKit text field and a text view,
+an empty mark selected nothing. `setMarkedText("fish", selectedRange:
+NSRange(location: 0, length: 4))` selected a new copy in “Blue fishfish”.
+Unmarking left both copies and collapsed the host selection, though the
+proxy still reported “fish” selected. The ruler keeps its caret preview
+to avoid rewriting existing text. No Safari or physical phone checks ran.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

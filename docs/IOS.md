@@ -923,12 +923,14 @@ Tap Delete for the usual backspace, or hold still for accelerating repeat.
 
 `DeleteRulerSwipe` snapshots the context iOS supplies. The public
 [`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)
-can move the caret but can’t select or strike through existing text in
-another app. Marking text inserts a composition, so the gesture uses only
+can move the caret but exposes no setter for another app’s selection or
+text styling. Marking text inserts a composition, so the gesture uses only
 `adjustTextPosition(byCharacterOffset:)` to preview. It never deletes and
 retypes to preview. It moves one host unit at a time, checking for an entire
 character or a smaller fragment at each step. That handles fields that count
-characters, Unicode scalars or UTF-16 units. On lift it retraces each confirmed
+characters, Unicode scalars or UTF-16 units. Character boundaries come from
+the original line because a rolling window can split accents or change how
+regional indicators pair into flags. On lift it retraces each confirmed
 step and checks both sides of the caret before deleting. A host
 that changes or delays its context can prevent a commit or caret restoration.
 The preview stops at the current line or the edge of the context the host

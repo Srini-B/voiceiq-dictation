@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2aa..7b6885b1 100644
+index d94bd2aa..c6f3e428 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,149 @@
+@@ -1,119 +1,161 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -156,25 +156,33 @@ index d94bd2aa..7b6885b1 100644
 +            guard retrace(previous.path) else { return false }
 +            positions.removeLast()
 +            return true
++        }
++        // A sliding window can regroup adjacent flags or start on a combining
++        // accent. Take the character from the original line, never the new window.
++        let index = line.index(line.endIndex, offsetBy: -positions.count)
++        let moved = Array(String(line[index]).utf16)
++        let source = Array(current.left.utf16)
++        guard source.suffix(moved.count).elementsEqual(moved) else { return false }
++        let right = moved + Array(current.right.utf16)
++        func matches(_ cursor: Cursor, remaining: Int) -> Bool {
++            guard !cursor.right.isEmpty else { return false }
++            // Decode only the visible units, including clipped surrogate pairs.
++            let visible = right.dropFirst(remaining).prefix(cursor.right.utf16.count)
++            guard String(decoding: visible, as: UTF16.self).utf16.elementsEqual(cursor.right.utf16) else { return false }
++            let prefix = source.dropLast(moved.count - remaining)
++            let expected = String(decoding: prefix.dropFirst(prefix.first == 0xFFFD ? 1 : 0), as: UTF16.self)
++            return cursor.left.utf16.suffix(expected.utf16.count).elementsEqual(expected.utf16)
          }
 -        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
 -            index = before.index(before: index)
 -            count += 1
-+        guard let character = current.left.last else { return false }
-+        let moved = String(character)
-+        // The outer edge of a UTF-16 window can bisect a surrogate pair.
-+        let prefix = current.left.dropLast()
-+        let remaining = String(prefix.first == "\u{FFFD}" ? prefix.dropFirst() : prefix)
-+        let right = moved + current.right
-+        // A rolling UTF-16 window may reveal extra characters while shrinking in graphemes.
-+        let windowMaySlide = positions.count == 1 || current.left.count > before.count - (positions.count - 1)
-+        if windowMaySlide,
-+           current.left.hasSuffix(remaining), current.right.hasPrefix(moved),
-+           right.hasPrefix(current.right) { return false }
++        let known = before.dropLast(positions.count - 1).utf16.count
++        let windowMaySlide = positions.count == 1 || source.count > known
++        if windowMaySlide && matches(current, remaining: 0) { return false }
 +        // A host step can be a grapheme, scalar or UTF-16 unit. Only continue
 +        // through a split cluster if a strictly smaller prefix remains.
 +        var path = [current]
-+        var units = moved.utf16.count
++        var units = moved.count
 +        while units > 0 {
 +            engine.target.adjustTextPosition(byCharacterOffset: -1)
 +            guard let next = readCursor() else { lostCursor = true; return false }
@@ -183,16 +191,20 @@ index d94bd2aa..7b6885b1 100644
 +                _ = retrace(path)
 +                return false
 +            }
-+            if next.left.hasSuffix(remaining), next.right.hasPrefix(moved),
-+               String(decoding: right.utf16.prefix(next.right.utf16.count), as: UTF16.self) == next.right {
++            let candidates = (0..<units).filter { matches(next, remaining: $0) }
++            guard candidates.count == 1, let split = candidates.first else {
++                // Two clipped surrogate halves can look like a whole move.
++                // Undo the ambiguous step and any earlier verified steps.
++                if !candidates.isEmpty, retrace(path) {
++                    while positions.count > 1, moveOne(left: false) {}
++                }
++                lostCursor = true
++                return false
++            }
++            if split == 0 {
 +                positions.append((next, path))
 +                return true
 +            }
-+            guard let split = (1..<units).reversed().first(where: { index in
-+                let prefix = String(decoding: moved.utf16.prefix(index), as: UTF16.self)
-+                let suffix = String(decoding: moved.utf16.dropFirst(index), as: UTF16.self)
-+                return next.left.hasSuffix(remaining + prefix) && next.right.hasPrefix(suffix)
-+            }) else { lostCursor = true; return false }
 +            units = split
 +            path.append(next)
          }
