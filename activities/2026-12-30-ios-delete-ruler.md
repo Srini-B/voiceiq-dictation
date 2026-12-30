@@ -80,8 +80,21 @@ passed both builds and the Core tests on that revision. Three Low findings
 led to clamping the blue handle at the available text, allowing repeated
 letters when the prefix shrinks, and rejecting a second finger if the
 host stops reporting the caret during the first move.
-The boundary test failed three assertions before those fixes. The final
+The boundary test failed three assertions before those fixes. The
 Release keyboard suite passed 151 tests with the same skip and exclusions.
+In the installed extension, a 150-point drag on “aaaa” stopped at 44.67
+points. Cancellation returned the caret to position four with no text edit.
+Neon confirmed the fixes at 94 and flagged three further edge cases. The
+handle now stops smoothly at the boundary. A disrupted drag cancels held
+keys too, and the keyboard checks for newly visible text in a sliding
+window even when emoji change the window’s character count.
+
+CodeRabbit flagged hosts that count a whole emoji as one cursor unit.
+The ruler now records the actual offset needed for each character. Two
+tests failed ten assertions before the fixes, including cancellation after
+an emoji or combining accent, and a held Return inserting a newline. The
+Release suite passed 152 tests with one optional skip and six exclusions.
+Both offset conventions used simulated fields. No Safari checks ran.
 
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that

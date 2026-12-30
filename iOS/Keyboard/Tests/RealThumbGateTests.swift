@@ -212,18 +212,44 @@ final class RealThumbGateTests: XCTestCase {
         let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
         let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 150, y: key.midY), timestamp: 1.1)
         plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX - 49, y: key.midY), timestamp: 1.05))
+        let boundary = try XCTUnwrap(plane.deleteSwipe?.distance)
         plane.moved(id: 1, sample: left)
         XCTAssertEqual(field.documentContextAfterInput, "aaaa")
+        XCTAssertEqual(plane.deleteSwipe?.distance, boundary)
         XCTAssertTrue((40...48).contains(try XCTUnwrap(plane.deleteSwipe?.distance)))
         plane.cancelled(id: 1, sample: left)
         XCTAssertEqual(field.documentContextAfterInput, "")
 
         plane.engine.canMoveDeleteCursor = { field.documentContextAfterInput == "" }
+        let frame = try XCTUnwrap(plane.engine.layout.key(.returnKey)).frame
+        let held = TypingLogTouchSample(point: CGPoint(x: frame.midX, y: frame.midY), timestamp: 1)
+        plane.began(id: 4, sample: held)
         plane.began(id: 2, sample: down)
         plane.moved(id: 2, sample: left)
+        plane.ended(id: 4, sample: held)
         try tapCentered(.character("x"), on: plane, id: 3, at: 1.2)
         plane.ended(id: 2, sample: left)
         XCTAssertEqual(field.text, "aaaa")
+    }
+
+    func testDeleteRulerRetracesBothHostOffsetUnits() throws {
+        for last in ["!", "😀", "e\u{301}"] {
+            for utf16 in [false, true] {
+                let (field, plane, _) = try makeSwipePlane(context: "ab" + last)
+                if utf16 { field.utf16Cursor = field.text.utf16.count }
+                let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+                let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+                let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 1.1)
+                plane.began(id: 1, sample: down)
+                plane.moved(id: 1, sample: left)
+                XCTAssertEqual(field.documentContextBeforeInput, "ab")
+                XCTAssertEqual(field.documentContextAfterInput, last)
+                plane.cancelled(id: 1, sample: left)
+                XCTAssertEqual(field.documentContextBeforeInput, "ab" + last)
+                XCTAssertEqual(field.documentContextAfterInput, "")
+            }
+        }
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {

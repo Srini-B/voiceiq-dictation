@@ -751,17 +751,19 @@ final class KeyboardKeyPlaneView: UIView {
     func moved(id: Int, sample: TypingLogTouchSample) {
         if let slide = deleteSwipe, slide.touchID == id {
             let wasActive = slide.isActive
-            if engine.touches[id]?.committed == false, slide.move(to: sample.point.x) {
+            guard engine.touches[id]?.committed == false else { return }
+            if slide.move(to: sample.point.x) || slide.lostCursor {
                 stopDeleteRepeat()
                 if !wasActive {
                     for other in engine.touches.keys where other != id {
                         cancelled(id: other, sample: sample)
                     }
                 }
-                onDeletePreview?(slide)
-            } else if slide.lostCursor {
-                stopDeleteRepeat()
-                engine.touches[id]?.committed = true
+                if slide.lostCursor {
+                    engine.touches[id]?.committed = true
+                } else {
+                    onDeletePreview?(slide)
+                }
             }
             return
         }

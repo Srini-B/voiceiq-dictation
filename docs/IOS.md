@@ -926,8 +926,9 @@ Tap Delete for the usual backspace, or hold still for accelerating repeat.
 can move the caret but can’t select or strike through existing text in
 another app. Marking text inserts a composition, so the gesture uses only
 `adjustTextPosition(byCharacterOffset:)` to preview. It never deletes and
-retypes to preview. On lift it checks the field and both sides of the caret,
-returns to the original position, then checks again before deleting. A host
+retypes to preview. It tries one unit first, completing a multi-unit character
+only when the host reports a UTF-16 split. On lift it retraces the confirmed
+offsets and checks both sides of the caret before deleting. A host
 that changes or delays its context can prevent a commit or caret restoration.
 The preview stops at the current line or the edge of the context the host
 shares, whichever comes first. If repeated characters could make both sides
