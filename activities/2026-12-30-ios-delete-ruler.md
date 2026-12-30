@@ -130,6 +130,12 @@ growth and shrinkage on opposite sides help resolve a lone emoji. The new
 cases failed 14 assertions before the fixes. The Release suite passed 158
 tests with one optional model skip and six exclusions.
 
+Neon scored that revision 82. Shorter windows hid a joiner until the
+caret moved. The ruler now checks the newly revealed boundary and backs
+out of partial characters. The regression reproduced a split family emoji
+and a Tamil consonant cluster before the fix. The Release suite passed
+159 tests with one optional model skip and six exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

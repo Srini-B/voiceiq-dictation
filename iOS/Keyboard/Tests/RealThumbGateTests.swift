@@ -305,6 +305,10 @@ final class RealThumbGateTests: XCTestCase {
     func testRulerStopsBeforeClippedFamilyAndCrossesIntactEmoji() throws {
         let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
         for (text, limit, steps, kept) in [("hello👨‍👩‍👧‍👦abcdefghi", 12, 11, "hello👨‍👩‍👧‍👦"),
+                                          ("hello👨‍👩‍👧‍👦a", 10, 2, "hello👨‍👩‍👧‍👦"),
+                                          ("hello👨‍👩‍👧‍👦", 8, 1, "hello👨‍👩‍👧‍👦"),
+                                          ("helloகா", 1, 1, "helloகா"),
+                                          ("helloக்ஷa", 2, 2, "helloக்ஷ"),
                                           ("😀", Int.max, 1, ""), ("🇪🇪", Int.max, 1, ""),
                                           ("🇺🇸🇺🇸🇺🇸🇺🇸aa", 10, 4, "🇺🇸🇺🇸")] {
             for snap in [true, false] {
@@ -358,6 +362,22 @@ final class RealThumbGateTests: XCTestCase {
         plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
         plane.moved(id: 1, sample: left)
         XCTAssertEqual(field.utf16Cursor, 4)
+        XCTAssertEqual(plane.deleteSwipe?.lostCursor, true)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testUnmatchedWholeEmojiMoveIsReversedBeforeLift() throws {
+        let text = "hello👨‍👩‍👧‍👦"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.movesByGrapheme = true
+        field.contextLimit = 8
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 11, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, text.utf16.count)
         XCTAssertEqual(plane.deleteSwipe?.lostCursor, true)
         plane.ended(id: 1, sample: left)
         XCTAssertEqual(field.text, text)
