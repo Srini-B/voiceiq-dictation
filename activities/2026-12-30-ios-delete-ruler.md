@@ -38,6 +38,17 @@ you Friday” on lift. No marked text or deletion preview in the toolbar.
 The uninstrumented Release suite passed 149 tests with one optional model
 skip and six non-English exclusions. Physical touch timing remains untested.
 
+Cyron asked for letter-by-letter control after seeing the word preview.
+The ruler now takes one step per third of a letter key (10–12 points).
+Neon scored the word-based caret version 74: a limited host could strand
+the caret, a draft could lose a normal Delete, and the ruler could appear
+before its first step. The revised version checks movement on the current
+line before giving feedback and leaves active drafts on ordinary Delete.
+Shift can see a pending Delete before it commits, preserving Caps Lock
+(Codex). The new tests failed 13 assertions on the word-based version.
+The character version passed 150 Release Simulator tests with one optional
+model skip and six non-English exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
-the vendored changes byte for byte. Revert the feature commit, including that
+the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

@@ -913,15 +913,15 @@ the shortcut row, the recording strip, the edit panel and the dictation
 hand-off are VoiceiQ's. The keyboard never records: Dictate hands off to the
 app as before.
 
-**Slide to delete words.** Drag left from Delete before it starts repeating.
-The whole row becomes a ruler. The field’s caret moves back about one word
-per two letter widths. The text between the moving caret and its starting
-point is what will go. Slide right to keep words again.
-Lift to delete: taking two words from “See you Friday after work”
-leaves “See you Friday”. Return to the start or cancel to keep everything.
+**Slide to delete characters.** Drag left from Delete before it starts repeating.
+The whole row becomes a ruler. The field’s caret moves back one character
+per third of a letter key (10–12 points). The text between the moving caret
+and its starting point is what will go. Slide right to keep characters again.
+Lift to delete: taking two characters from “work!” leaves “wor”.
+Return to the start or cancel to keep everything.
 Tap Delete for the usual backspace, or hold still for accelerating repeat.
 
-`DeleteWordSwipe` snapshots the context iOS supplies. The public
+`DeleteRulerSwipe` snapshots the context iOS supplies. The public
 [`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)
 can move the caret but can’t select or strike through existing text in
 another app. Marking text inserts a composition, so the gesture uses only
@@ -929,7 +929,8 @@ another app. Marking text inserts a composition, so the gesture uses only
 retypes to preview. On lift it checks the field and both sides of the caret,
 returns to the original position, then checks again before deleting. A host
 that changes or delays its context can prevent a commit or caret restoration.
-The preview is limited to the context the host shares. The keyboard’s own
+The preview stops at the current line or the edge of the context the host
+shares, whichever comes first. The keyboard’s own
 undo history clears on cursor movement as it does for the trackpad.
 `TypingBridge` uses the actual Delete row’s
 frames, so the ruler needs no extra keyboard height.

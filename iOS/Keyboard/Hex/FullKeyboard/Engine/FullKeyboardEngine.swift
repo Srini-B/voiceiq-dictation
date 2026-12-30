@@ -671,7 +671,7 @@ final class FullKeyboardEngine {
             }
             logState("shift_key")
         case .delete:
-            // The plane may turn this press into a non-destructive word preview.
+            // The plane may turn this press into a non-destructive caret preview.
             break
         case .layerSwitch(let next):
             commitHangulComposition()

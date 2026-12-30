@@ -717,6 +717,8 @@ final class Field: KeyboardTextTarget {
     var documentIdentifier: UUID?
     /// As a real iPhone: nil, not "", before the cursor in an empty field.
     private let nilBeforeWhenEmpty: Bool
+    var contextLimit: Int = .max
+    var maxLeftMove: Int = .max
 
     init(text: String = "", cursor: Int? = nil, nilBeforeWhenEmpty: Bool = false) {
         self.text = text
@@ -724,9 +726,9 @@ final class Field: KeyboardTextTarget {
         self.nilBeforeWhenEmpty = nilBeforeWhenEmpty
     }
     var documentContextBeforeInput: String? {
-        nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor))
+        nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor).suffix(contextLimit))
     }
-    var documentContextAfterInput: String? { String(text.dropFirst(cursor + selected)) }
+    var documentContextAfterInput: String? { String(text.dropFirst(cursor + selected).prefix(contextLimit)) }
     var hasText: Bool { !text.isEmpty }
     func insertText(_ string: String) {
         deleteSelection()
@@ -741,7 +743,7 @@ final class Field: KeyboardTextTarget {
     }
     func adjustTextPosition(byCharacterOffset offset: Int) {
         selected = 0
-        cursor = max(0, min(text.count, cursor + offset))
+        cursor = max(0, min(text.count, cursor + max(-maxLeftMove, offset)))
     }
     private func deleteSelection() {
         guard selected > 0 else { return }

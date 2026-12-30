@@ -30,9 +30,9 @@ final class KeyboardKeyPlaneView: UIView {
     private var nextTouchID = 0
     private var deleteTimer: Timer?
     private var deleteStartedAt: TimeInterval = 0
-    /// Hold delete and slide left to delete word by word (`DeleteWordSwipe`).
-    private(set) var deleteSwipe: DeleteWordSwipe?
-    var onDeletePreview: ((DeleteWordSwipe?) -> Void)?
+    /// Slide Delete left to move the host caret one character at a time.
+    private(set) var deleteSwipe: DeleteRulerSwipe?
+    var onDeletePreview: ((DeleteRulerSwipe?) -> Void)?
     /// Each held key's pending hold: a letter's accents, or the space bar's trackpad.
     private var accentHoldWork: [Int: DispatchWorkItem] = [:]
     /// Function keys just tapped, still drawn shaded (`functionLinger`).
@@ -695,12 +695,18 @@ final class KeyboardKeyPlaneView: UIView {
     // and after a move, so the line names the key the finger slid onto.
 
     func began(id: Int, sample: TypingLogTouchSample) {
+        var deleteAfterShift: (Int, CGPoint)?
         if let slide = deleteSwipe {
             // Only a ruler owns the keyboard. Another key ends a repeat without
             // deleting again, or commits the pending tap before typing the letter.
             guard !slide.isActive, let down = engine.touches[slide.touchID] else { return }
             clearDeleteSwipe()
-            engine.touchEnded(id: slide.touchID, at: down.point)
+            if engine.keyKind(at: sample.point) == .shift {
+                // Shift must see the held Delete to preserve Caps Lock on rollover.
+                deleteAfterShift = (slide.touchID, down.point)
+            } else {
+                engine.touchEnded(id: slide.touchID, at: down.point)
+            }
         }
         // A second finger on the trackpad: Two-thumb selection takes it, or it's ignored as
         // before (no click, no key). While its actions show, a touch only dismisses them.
@@ -727,13 +733,14 @@ final class KeyboardKeyPlaneView: UIView {
             log.touch(.began, id: id, sample: sample, key: engine.key(at: sample.point), under: engine.layout.hitTest(sample.point))
         }
         engine.touchBegan(id: id, at: sample.point)
+        if let (held, point) = deleteAfterShift { engine.touchEnded(id: held, at: point) }
         if var active = engine.touches[id] {
             active.downTime = sample.timestamp
             engine.touches[id] = active
             let kind = active.key.kind
             if kind == .delete {
                 startDeleteRepeat()
-                deleteSwipe = DeleteWordSwipe(engine: engine, touchID: id, startX: sample.point.x)
+                deleteSwipe = DeleteRulerSwipe(engine: engine, touchID: id, startX: sample.point.x)
             }
             if case .character = kind { armAccentTimer(for: id) }
             if kind == .space { armTrackpadHold(for: id) }

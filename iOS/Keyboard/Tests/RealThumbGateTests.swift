@@ -90,22 +90,26 @@ final class RealThumbGateTests: XCTestCase {
         let (field, plane, _) = try makeSwipePlane(context: original)
         let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
         func sample(_ steps: CGFloat) -> TypingLogTouchSample {
-            let x = key.midX - steps * 2 * plane.engine.layout.letterWidth
+            let x = key.midX - steps * 11
             return TypingLogTouchSample(point: CGPoint(x: x, y: key.midY), timestamp: 1)
         }
         plane.began(id: 1, sample: sample(0))
         XCTAssertEqual(field.text, original)
         plane.moved(id: 1, sample: sample(1))
-        XCTAssertEqual(field.documentContextAfterInput, " work!")
+        XCTAssertEqual(field.documentContextAfterInput, "!")
         plane.moved(id: 1, sample: sample(3))
-        XCTAssertEqual(field.documentContextAfterInput, " Friday after work!")
+        XCTAssertEqual(field.documentContextAfterInput, "rk!")
         XCTAssertEqual(field.text, original)
         try tapCentered(.character("x"), on: plane, id: 2, at: 1.05)
         try tapCentered(.delete, on: plane, id: 3, at: 1.1)
         plane.moved(id: 1, sample: sample(2))
-        XCTAssertEqual(field.documentContextAfterInput, " after work!")
+        XCTAssertEqual(field.documentContextAfterInput, "k!")
         XCTAssertEqual(field.text, original)
         plane.ended(id: 1, sample: sample(2))
+        XCTAssertEqual(field.text, "See you Friday after wor")
+        plane.began(id: 10, sample: sample(0))
+        plane.moved(id: 10, sample: sample(10))
+        plane.ended(id: 10, sample: sample(10))
         XCTAssertEqual(field.text, "See you Friday")
 
         for id in 4...6 {
@@ -121,12 +125,42 @@ final class RealThumbGateTests: XCTestCase {
         }
         plane.began(id: 7, sample: sample(0))
         plane.moved(id: 7, sample: sample(2))
-        field.adjustTextPosition(byCharacterOffset: 11)
+        field.adjustTextPosition(byCharacterOffset: 2)
         field.insertText(" 🐙")
         plane.ended(id: 7, sample: sample(2))
         XCTAssertEqual(field.text, "See you Friday 🐙")
         try tapCentered(.delete, on: plane, id: 8, at: 2)
         XCTAssertEqual(field.text, "See you Friday ")
+    }
+
+    func testDeleteRulerChecksHostMovement() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "first\nabcdefghi")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 130, y: key.midY), timestamp: 1.1)
+        var ticks = 0
+        plane.engine.onSelectionStep = { ticks += 1 }
+        for limit in [0, 2, 9] {
+            field.maxLeftMove = limit
+            field.contextLimit = limit == 9 ? .max : 5
+            plane.began(id: limit, sample: down)
+            plane.moved(id: limit, sample: left)
+            XCTAssertEqual(field.documentContextAfterInput, limit == 9 ? "abcdefghi" : "")
+            plane.cancelled(id: limit, sample: left)
+            XCTAssertEqual(field.documentContextAfterInput, "")
+        }
+        XCTAssertEqual(ticks, 1)
+        field.contextLimit = 5
+        plane.began(id: 10, sample: down)
+        plane.moved(id: 10, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "efghi")
+        plane.cancelled(id: 10, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+        plane.engine.canMoveDeleteCursor = { false }
+        plane.began(id: 11, sample: down)
+        plane.moved(id: 11, sample: left)
+        plane.ended(id: 11, sample: left)
+        XCTAssertEqual(field.text, "first\nabcdefgh")
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {
@@ -185,6 +219,13 @@ final class RealThumbGateTests: XCTestCase {
         plane.ended(id: 7, sample: left)
         try tapCentered(.character("a"), on: plane, id: 9, at: 2.2)
         XCTAssertEqual(field.text, "Friday a")
+
+        plane.engine.shift = ShiftStateMachine(state: .locked)
+        plane.began(id: 10, sample: down)
+        try tapCentered(.shift, on: plane, id: 11, at: 3)
+        plane.ended(id: 10, sample: down)
+        try tapCentered(.character("b"), on: plane, id: 12, at: 3.2)
+        XCTAssertEqual(field.text, "Friday B")
     }
 
     private func drainStrip(on engine: FullKeyboardEngine) async {
