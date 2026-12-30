@@ -191,6 +191,7 @@ public final class ScreenTextCapture: Equatable, @unchecked Sendable {
 
 /// Snapshot of where the user was dictating, captured at hotkey-down.
 public struct DictationContext: Equatable, Sendable {
+    var tinyASR = TinyASRChoice.current
     /// A retry without field text must use the same script as the first request.
     public let outputScript = SettingsStore().availableOutputScript ?? .native
     public var targetAppBundleID: String?

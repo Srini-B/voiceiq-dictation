@@ -30,10 +30,13 @@ public struct SessionMeta: Codable, Equatable, Sendable {
     public var targetAppBundleID: String?
     public var targetAppName: String?
     var voiceStop: VoiceStop?
+    var tinyASR: TinyASRChoice?
 
     var retryContext: DictationContext {
         var context = DictationContext(targetAppBundleID: targetAppBundleID, targetAppName: targetAppName)
         context.voiceStop = voiceStop
+        // Nil also matters: a cloud recording keeps its route after a switch.
+        context.tinyASR = tinyASR
         return context
     }
 

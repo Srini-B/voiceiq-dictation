@@ -87,7 +87,7 @@ enum LocalModelInstaller {
     /// cannot be split by model, so the others are prepared again on their
     /// next load.
     static func removeAll(_ manifest: LocalModelManifest) throws {
-        try removePreparedModels()
+        if manifest.directoryName == LocalModelManifest.speakerDiarizer.directoryName { try removePreparedModels() }
         let root = manifest.rootDirectory
         guard FileManager.default.fileExists(atPath: root.path) else { return }
         try FileManager.default.removeItem(at: root)

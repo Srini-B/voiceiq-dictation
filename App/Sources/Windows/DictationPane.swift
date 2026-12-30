@@ -70,7 +70,7 @@ struct DictationPane: View {
                 Section {
                     TextField("Stop phrase", text: $stopPhrase, prompt: Text("Off"))
                 } footer: {
-                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Requires Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Standard requires the hotkey. Clear to turn off.")
+                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Turn on Transcribe as I speak for TinyASR, or use Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Clear to turn off.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -139,7 +139,7 @@ struct DictationPane: View {
                 .onChange(of: pressReturnApps) { _, apps in settings.setPressReturnApps(apps) }
 
                 Section {
-                    SearchablePicker("Language", selection: $language,
+                    SearchablePicker("Cloud language", selection: $language,
                                      options: DictationLanguage.all.map { SearchOption(value: $0, name: $0.name(for: provider)) })
                     .onChange(of: language) { _, language in settings.setDictationLanguage(language) }
                 } footer: {

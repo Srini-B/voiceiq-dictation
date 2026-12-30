@@ -34,7 +34,13 @@ public final class LocalModelStore: ObservableObject {
     public static let speakerDiarizer = LocalModelStore(manifest: .speakerDiarizer, displayName: "Speaker Separation (pyannote community-1)")
 
     public let displayName: String
-    @Published public private(set) var state: LocalModelState
+    @Published public private(set) var state: LocalModelState {
+        didSet {
+            if (state == .ready || oldValue == .deleting), manifest.repository == "dkaraush/tinyasr" {
+                NotificationCenter.default.post(name: .gtSettingDidChange, object: TinyASRChoice.key)
+            }
+        }
+    }
     private let manifest: LocalModelManifest
 
     /// Total size of every file a download fetches.
@@ -45,10 +51,10 @@ public final class LocalModelStore: ObservableObject {
     private var cleanupTask: Task<Void, Never>?
     private var sessions: [UUID: @Sendable () async -> Void] = [:]
 
-    private init(manifest: LocalModelManifest, displayName: String) {
+    init(manifest: LocalModelManifest, displayName: String) {
         self.displayName = displayName
         self.manifest = manifest
-        guard LocalModelSupport.isAvailable else {
+        guard LocalModelSupport.isAvailable || manifest.repository == "dkaraush/tinyasr" else {
             state = .unsupported
             return
         }
@@ -163,7 +169,7 @@ public final class LocalModelStore: ObservableObject {
             await deleteTask.value
             return
         }
-        guard LocalModelSupport.isAvailable else { return }
+        guard state != .unsupported else { return }
         let task = Task { [self] in
             state = .deleting
             downloadTask?.cancel()

@@ -112,7 +112,7 @@ final class DictationController {
         // grant) is reported through the menu bar, not by re-running the
         // wizard on every launch.
         guard !SettingsStore().hasCompletedOnboarding else { return false }
-        return !KeychainStore.hasModelKey
+        return !SettingsStore.canDictate
             || !KeystrokeAccess.isReady
             || AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
     }
@@ -368,7 +368,7 @@ final class DictationController {
         if engine.start() {
             _ = globalShortcutEngine.start()
             engineActive = true
-            if !KeychainStore.hasModelKey {
+            if !SettingsStore.canDictate {
                 // New-user path: dictation can't work yet — say exactly where to go.
                 onStatusChange?(Self.noProviderKeyStatus)
                 onStatusItemState?(.attention)
@@ -454,7 +454,8 @@ final class DictationController {
     }
 
     private static var noProviderKeyStatus: String {
-        "Add or approve your \(SettingsStore().cloudProvider.displayName) key in Settings → Advanced"
+        SettingsStore.usesTinyASR ? "Download a TinyASR pack in Settings → Dictation"
+            : "Add or approve your \(SettingsStore().cloudProvider.displayName) key in Settings → Advanced"
     }
 
     func applyHotkeySettings() {
@@ -477,7 +478,7 @@ final class DictationController {
             applyHotkeySettings()
             // The menu-bar status line names the key — keep it truthful, but
             // never overwrite an attention message ("Grant Accessibility…").
-            if engineActive, KeychainStore.hasModelKey, KeystrokeAccess.mayPost {
+            if engineActive, SettingsStore.canDictate, KeystrokeAccess.mayPost {
                 onStatusChange?("Ready — press \(SettingsStore().dictationTrigger.displayName) to dictate")
             }
         case "meetingDetection":
@@ -489,8 +490,8 @@ final class DictationController {
             if !engineActive {
                 activateEngine()
             }
-        case let key where KeychainStore.affectsModelKey(key):
-            if KeychainStore.hasModelKey {
+        case let key where key == "tinyASRDictation" || KeychainStore.affectsModelKey(key):
+            if SettingsStore.canDictate {
                 // Covers the "I'll add it later" onboarding path, where the
                 // engine was never started: a key arriving in Settings must
                 // bring the whole app to life, not just flip a badge.
@@ -1120,7 +1121,7 @@ final class DictationController {
 
     // Foreground transitions can arrive after a detached approval wait.
     private var restingStatus: StatusItemController.VisualState {
-        KeychainStore.hasModelKey ? .idle : .attention
+        SettingsStore.canDictate ? .idle : .attention
     }
 
     private static var approvalNotice: String {
@@ -1385,6 +1386,7 @@ final class DictationController {
             if !KeychainStore.hasModelKey { return "Add or approve \(SettingsStore().cloudProvider == .gemini ? "a Gemini" : "an AssemblyAI") key in Settings — recording saved to History" }
             return "\(providerName) key isn't working — saved to History"
         case .modelAccess:
+            if SettingsStore.usesTinyASR { return "Check the TinyASR pack in Settings → Dictation. Saved to History." }
             return (SettingsStore().cloudProvider == .assemblyAI ? SettingsStore().writingModelOverride != nil
                 : SettingsStore().geminiWritingModelOverride != nil)
                 ? "That model isn't available to your key — check Settings → Advanced. Saved to History"

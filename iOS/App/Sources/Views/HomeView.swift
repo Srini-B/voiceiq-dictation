@@ -90,7 +90,8 @@ struct HomeView: View {
             // Outside the List: a destination inside a lazy container is ignored.
             .navigationDestination(item: $setupStep) { step in
                 switch step {
-                case .key: KeysView()
+                case .key:
+                    if SettingsStore.usesTinyASR { DictationSettingsView() } else { KeysView() }
                 case .keyboard: KeyboardSetupView()
                 }
             }
@@ -369,7 +370,7 @@ private struct SetupCard: View {
             Card(padding: 0) {
                 VStack(spacing: 0) {
                     Button { open(.key) } label: {
-                        SetupLine(title: "Provider keys", done: status.hasKey)
+                        SetupLine(title: status.usesTinyASR ? "TinyASR pack" : "Provider keys", done: status.hasKey)
                     }
                     Divider().padding(.leading, 52)
                     Button { open(.keyboard) } label: {

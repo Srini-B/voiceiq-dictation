@@ -660,6 +660,20 @@ final class MeetingTracksTests: XCTestCase {
         }
     }
 
+    func testRetryOfLocalMeetingWithMissingPackDoesNotAskCloudForAudio() async throws {
+        _ = try track("mic.caf", duration: 12, loud: [1...9])
+        _ = try track("system.caf", duration: 12, loud: [])
+        var meta = MeetingMeta(id: MeetingID(), startedAt: Date())
+        meta.tinyASR = TinyASRChoice(packName: "missing", language: "en", live: false, meetings: true)
+        let saved = try JSONEncoder().encode(meta)
+        var worker = MeetingTranscriber(client: CloudClients.keyless.gemini)
+        worker.tinyASR = try JSONDecoder().decode(MeetingMeta.self, from: saved).tinyASR
+        do {
+            _ = try await worker.transcribe(folder: root)
+            XCTFail("Missing model should block a local meeting")
+        } catch { XCTAssertEqual(error as? TranscriptionError, TinyASR.unavailable) }
+    }
+
     func testMixedRetriesIgnoreEarlierSpeakerLabelsButRoomRetriesReuseWords() async throws {
         _ = try track("system.caf", duration: 12, loud: [4...11])
         _ = try track("mic.caf", duration: 12, loud: [4...11])

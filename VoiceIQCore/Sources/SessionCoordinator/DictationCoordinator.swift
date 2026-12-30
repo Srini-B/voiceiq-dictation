@@ -336,6 +336,7 @@ public final class DictationCoordinator: ObservableObject {
             var meta = SessionMeta(id: id, startedAt: startedAt, status: .recording)
             var context = contextProvider()
             context.sessionID = id
+            meta.tinyASR = context.tinyASR
             meta.targetAppBundleID = context.targetAppBundleID
             meta.targetAppName = context.targetAppName
             meta.write(to: folder)

@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import VoiceIQBridge
 import VoiceIQSpeech
 import Combine
@@ -19,6 +20,195 @@ final class CloudDictationTests: XCTestCase {
     }
 
     override func tearDown() { setUp() }
+
+    func testCloudRetryKeepsItsRouteAfterSelectingBilingualTinyASR() throws {
+        let meta = SessionMeta(id: UUID(), startedAt: Date(), status: .recorded)
+        let previous = UserDefaults.standard.data(forKey: TinyASRChoice.key)
+        defer { UserDefaults.standard.set(previous, forKey: TinyASRChoice.key) }
+        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true)
+        choice.choose("ta", enabled: true)
+        UserDefaults.standard.set(try JSONEncoder().encode(choice), forKey: TinyASRChoice.key)
+        SettingsStore().setOutputScript(.roman)
+        XCTAssertEqual(DictationContext().outputScript, .roman)
+        XCTAssertNil(meta.retryContext.tinyASR)
+    }
+
+    func testCancelledTinyASRFinalizationStopsBeforeDecoding() async throws {
+        let stream = TinyASRStream(choice: TinyASRChoice(packName: "missing", live: true))
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await stream.result()
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled stream returned a transcript")
+        } catch is CancellationError {}
+    }
+
+    func testLocalChoiceSurvivesRecoveryWithoutCloudFallback() async throws {
+        let choice = TinyASRChoice(packName: "missing.tzf.gz", language: "en", live: true)
+        var meta = SessionMeta(id: UUID(), startedAt: Date(), status: .recorded)
+        meta.tinyASR = choice
+        let recovered = try JSONDecoder().decode(SessionMeta.self, from: JSONEncoder().encode(meta))
+        let context = recovered.retryContext
+        let live = try XCTUnwrap(service.listen(context: context))
+        XCTAssertNil(live.upload)
+        do {
+            _ = try await service.transcribe(audioURL: URL(fileURLWithPath: "/missing"), durationSeconds: 3,
+                                             context: context, live: live, onHeard: nil)
+            XCTFail("Missing pack must block transcription")
+        } catch let error as TranscriptionError {
+            XCTAssertEqual(error, TinyASR.unavailable)
+        }
+    }
+
+    func testTinyASRCatalogAndSpacing() throws {
+        XCTAssertEqual(TinyASRPack.packs.count, 38)
+        for pack in TinyASRPack.packs {
+            XCTAssertEqual(pack.manifest.files.count, 4)
+            XCTAssertTrue(pack.manifest.files.allSatisfy { $0.downloadURL != nil && $0.sha256.count == 64 })
+        }
+        let json = #"[{"text":"One","start":0,"end":1},{"text":"!","start":1,"end":1,"join":true},{"text":"\n\n","start":1,"end":1,"join":true},{"text":"Two","start":2,"end":3}]"#
+        XCTAssertEqual(TinyASR.text(try JSONDecoder().decode([TinyASR.Word].self, from: Data(json.utf8))), "One!\n\nTwo")
+    }
+
+    func testTinyASRLanguageSelection() throws {
+        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true, meetings: true)
+        choice.choose("ta", enabled: true)
+        XCTAssertTrue(choice.switches)
+        XCTAssertEqual(choice.downloads, ["en": "en-ru-uk.tzf.gz", "ta": "ta-te-kn-ml.tzf.gz"])
+        let saved = try JSONDecoder().decode(TinyASRChoice.self, from: JSONEncoder().encode(choice))
+        XCTAssertEqual(saved, choice)
+        choice.choose("en", enabled: false)
+        XCTAssertFalse(choice.detectsLanguage)
+        XCTAssertEqual(choice.language, "ta")
+        XCTAssertEqual(choice.packName, "ta-te-kn-ml.tzf.gz")
+        choice.choose("ta", enabled: false)
+        XCTAssertEqual(choice.selectedLanguages, ["ta": "ta-te-kn-ml.tzf.gz"])
+    }
+
+    /// Public FLEURS validation clips in both orders, separated by one second.
+    func testTinyASRLanguageSwitching() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TINYASR_BILINGUAL"] else { throw XCTSkip("No bilingual fixtures requested") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        FileLayout.overrideRoot = root
+        defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
+        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true)
+        choice.choose("ta", enabled: true)
+        for pack in TinyASRPack.packs where choice.selectedLanguages.values.contains(pack.name) {
+            try await LocalModelInstaller.install(pack.manifest) { _ in }
+        }
+        let bilingual = URL(fileURLWithPath: path)
+        let mic = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedET.wav"))
+        let system = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedTE.wav"))
+        let tamil = try system.samples(0...5).map { Float($0) / 32768 }
+        for live in [false, true] {
+            for switching in [false, true] {
+                var auto = choice
+                auto.switching = switching
+                let router = try TinyASR.Router(choice: auto, live: live)
+                let window = (live ? 4 : 30) * 16_000
+                var opening = [Float](repeating: 0, count: window)
+                opening[20] = 0.6
+                var received = [Float]()
+                func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
+                    XCTAssertEqual(position, received.count)
+                    received += chunk
+                }
+                try router.append(opening, output: collect)
+                try router.append(tamil, finish: true, output: collect)
+                XCTAssertEqual(router.language, "ta")
+                XCTAssertTrue(received == opening + tamil)
+            }
+        }
+        let call = CallAudio(mic: mic, system: system, micIsEchoFree: true, detectedCall: true)
+        XCTAssertTrue(call.isOnline)
+        let worker = MeetingTranscriber(client: CloudClients.keyless.gemini, diarizeFarSide: { _ in
+            LocalMeetingResult(words: [], segments: [])
+        })
+        let cache = root.appendingPathComponent(MeetingTranscriber.farSpeakersCacheName)
+        try JSONEncoder().encode(LocalMeetingResult(words: [], segments: [])).write(to: cache)
+        let words = try await worker.localWords(choice, audio: call, folder: root)
+        XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker == MeetingSpeaker.you && $0.text.contains("satellite") })
+        XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker != MeetingSpeaker.you && $0.text.contains("இந்திய") })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        for (file, first, second) in [("test-mixedET.wav", "satellite", "இந்திய"), ("test-mixedTE.wav", "இந்திய", "satellite")] {
+            let url = URL(fileURLWithPath: path).appendingPathComponent(file)
+            let recording = try TinyASR.recording(url, choice: choice)
+            XCTAssertEqual(recording.language, "mul")
+            let before = try XCTUnwrap(recording.words.first { $0.text.contains(first) })
+            let after = try XCTUnwrap(recording.words.first { $0.text.contains(second) })
+            XCTAssertLessThan(before.end, 7)
+            XCTAssertGreaterThan(after.start, 7)
+            XCTAssertLessThan(after.end, 14)
+            let live = TinyASRStream(choice: choice)
+            let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 997))
+            while audio.framePosition < audio.length {
+                let start = Int(audio.framePosition)
+                try audio.read(into: buffer)
+                // A steady 100 Hz hum at about -60 dBFS, including in the gap.
+                let samples = UnsafeBufferPointer(start: buffer.int16ChannelData![0], count: Int(buffer.frameLength))
+                live.append(samples.enumerated().map { index, sample in
+                    let hum = 46 * sin(Double(start + index) * .pi / 80)
+                    return Int16(clamping: Int(sample) + Int(hum))
+                })
+            }
+            let result = try await live.result()
+            XCTAssertEqual(result.language, "mul")
+            let a = try XCTUnwrap(result.text.range(of: first))
+            let b = try XCTUnwrap(result.text.range(of: second))
+            XCTAssertLessThan(a.lowerBound, b.lowerBound)
+        }
+    }
+
+    /// Opt in with the public 16 kHz jfk.wav sample. Regular CI never downloads models.
+    func testTinyASROfflineSample() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TINYASR_SAMPLE"] else { throw XCTSkip("No sample requested") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        FileLayout.overrideRoot = root
+        defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
+        var context = DictationContext()
+        let choice = TinyASRChoice(packName: "fr-de.tzf.gz", live: true)
+        context.tinyASR = choice
+        let manifest = try XCTUnwrap(choice.pack).manifest
+        try await LocalModelInstaller.install(manifest) { _ in }
+        let english = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false)
+        try await LocalModelInstaller.install(try XCTUnwrap(english.pack).manifest) { _ in }
+        // A quiet 200 ms ending must reach the recognizer even when TinyLID
+        // cannot classify it, including across the four-second live boundary.
+        for leading in [0, 62_400] {
+            let router = try TinyASR.Router(choice: choice, live: true)
+            let ending = [Float](repeating: 0.0001, count: 3_200)
+            let samples = [Float](repeating: 0, count: leading) + ending
+            var delivered = [Float]()
+            func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
+                XCTAssertEqual(position, delivered.count)
+                delivered += chunk
+            }
+            try router.append(Array(samples.prefix(64_000)), output: collect)
+            try router.append(Array(samples.dropFirst(64_000)), finish: true, output: collect)
+            XCTAssertEqual(Array(delivered.suffix(ending.count)), ending)
+        }
+        let url = URL(fileURLWithPath: path)
+        XCTAssertEqual(try TinyASR.recording(url, choice: english).language, "en")
+        let result = try await service.transcribe(audioURL: url, durationSeconds: 11, context: context)
+        XCTAssertTrue(result.rawTranscript.contains("country"))
+        XCTAssertEqual(result.language, "en")
+        XCTAssertNotNil(result.notice)
+        let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 1600))
+        let live = try XCTUnwrap(service.listen(context: context))
+        while audio.framePosition < audio.length {
+            try audio.read(into: buffer)
+            live.append(Array(UnsafeBufferPointer(start: buffer.int16ChannelData![0], count: Int(buffer.frameLength))))
+        }
+        let text = try await XCTUnwrap(live.stream).finish(timeout: 10)
+        XCTAssertTrue(text.contains("country"))
+        try LocalModelInstaller.removeAll(manifest)
+        XCTAssertFalse(choice.ready)
+        XCTAssertTrue(english.ready)
+    }
 
     func testWriterConfirmsDictionaryNamesAtSentenceStartsAndAfterTitles() async throws {
         let field = FocusedFieldCapture()
