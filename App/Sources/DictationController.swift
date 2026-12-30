@@ -275,13 +275,16 @@ final class DictationController {
             self?.showBackgroundNotice(message, for: 4.0, sound: nil)
         }
         meetingHUD.bind()
-        meetingHUD.notifications = MeetingNotifications(meetings: meetings) { [weak self] meeting in
+        meetingHUD.notifications = MeetingNotifications(meetings: meetings) { [weak self] meeting, source in
             guard let self, !Self.screenIsLocked, !meetings.isRecording else { return }
             guard !meetingHUD.dictationIsActive() else {
                 meetingHUD.notice("Dictation was active. Start recording from Meetings.")
                 return
             }
-            if meeting.join != nil {
+            if let source {
+                meetings.startRecording(source: source, event: meeting.event)
+                if meetings.isRecording { hud.show() }
+            } else if meeting.join != nil {
                 joinMeeting(meeting)
             } else {
                 meetings.startRecording(event: meeting.event)

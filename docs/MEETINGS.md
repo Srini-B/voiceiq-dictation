@@ -420,8 +420,11 @@ Center. It does not use macOS notification permissions or Focus filters.
 
 Choose **Join & Record** to record and open the supported link, or **Record**
 for an invite without one. **Dismiss** never records. The panel stays until
-answered, withdrawn or the event ends. A matching detected call retires the
-offer without a second pill. Detection knows the service, not the meeting ID.
+answered, withdrawn or the event ends. If you join on your own and VoiceiQ
+detects a matching call, the same panel switches to **Record**. It won’t
+reopen the link or show a second pill. If you already dismissed the invite,
+neither prompt appears. The **Record** offer for a detected call closes when
+detection stops or recording starts. Detection knows the service, not the meeting ID.
 **Offer to record calls** remains a separate setting.
 
 `MeetingNotifications` checks EventKit every minute, at starts and ends, and

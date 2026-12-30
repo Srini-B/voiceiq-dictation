@@ -69,3 +69,24 @@ Neon pass 2: 94/100, all four closed, no High or Medium. 45,277 input +
 remaining 68% → 68%, five-hour 71% → 70%. Redraw and invalidate the shadow
 after every replacement, including a change between two differently sized
 invites (one new Low).
+
+## 2026-12-30: Keep the invite after joining elsewhere
+
+The 0.31.0 review found that joining Zoom outside VoiceiQ suppressed both
+the pill and the unanswered invite. Keep the invite pending while the
+matching call is detected, but spend its pill suppression once. Record uses
+the detected source and the selected calendar event without opening the URL.
+A dismissed invite stays dismissed.
+
+The synthetic policy replay returned no panel on main and the same invite
+with Record after the fix. Action replay checked the detection change before
+redraw, source loss, duplicate clicks, access loss and event replacement.
+No real meetings or calls were used. Turn off meeting start alerts to revert
+to call offers alone.
+
+PR #500 pass 1: 82/100. Neon found a browser-to-app handoff could restore
+the pill (Medium), and loss of detection before redraw could reopen the URL
+(Low). Store the source when covering the call and transfer it on a matching
+handoff. Both synthetic replays failed before this change and passed after.
+94,510 input + 40,915 output = 135,425 tokens (38,568 thinking), 307,313 cache
+reads. Weekly remaining 66% → 65%, five-hour 91% → 88%.
