@@ -86,7 +86,6 @@ final class DeleteRulerSwipe {
         let moved = Array(String(line[index]).utf16)
         let source = Array(current.left.utf16)
         guard source.suffix(moved.count).elementsEqual(moved),
-              source.dropLast(moved.count).last != 0x200D,
               let last = current.left.last, String(last).utf16.count <= moved.count,
               let first = line[index].unicodeScalars.first, first != "\u{FFFD}", first != "\u{200D}",
               !first.properties.isGraphemeExtend, !first.properties.isEmojiModifier else { return false }
@@ -137,8 +136,10 @@ final class DeleteRulerSwipe {
             if split == 0 {
                 // A rolling window can reveal the base of a clipped character
                 // only after the move. Don't preview or delete just its suffix.
-                guard next.left.utf16.last != 0x200D,
-                      next.left.unicodeScalars.last?.properties.canonicalCombiningClass != .virama,
+                let hiddenBase = index == line.startIndex && !next.left.isEmpty && before == line
+                let possibleJoin = first.properties.isAlphabetic && next.left.unicodeScalars.last?.properties.canonicalCombiningClass == .virama
+                    || first.properties.isEmoji && next.left.utf16.last == 0x200D
+                guard !(hiddenBase && possibleJoin),
                       (next.left + String(line[index])).count == next.left.count + 1 else {
                     _ = retrace(path)
                     return false

@@ -136,6 +136,12 @@ out of partial characters. The regression reproduced a split family emoji
 and a Tamil consonant cluster before the fix. The Release suite passed
 159 tests with one optional model skip and six exclusions.
 
+Neon scored the boundary check 82 because it also blocked ordinary spaces
+and punctuation after a joiner. The guard now checks whether the original
+window hid a possible base. Unclipped Tamil, trailing spaces and clipped
+decomposed Hangul passed in both cursor modes. The Release suite again
+passed 159 tests with the same skip and exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

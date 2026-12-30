@@ -309,6 +309,10 @@ final class RealThumbGateTests: XCTestCase {
                                           ("hello👨‍👩‍👧‍👦", 8, 1, "hello👨‍👩‍👧‍👦"),
                                           ("helloகா", 1, 1, "helloகா"),
                                           ("helloக்ஷa", 2, 2, "helloக்ஷ"),
+                                          ("தமிழ் ", Int.max, 1, "தமிழ்"), ("அம்மா", Int.max, 1, "அம்"),
+                                          ("வணக்கம்!", Int.max, 1, "வணக்கம்"), ("a\u{200D} ", Int.max, 1, "a\u{200D}"),
+                                          ("hello\u{1100}\u{1161}\u{11A8}", 1, 1, "hello\u{1100}\u{1161}\u{11A8}"),
+                                          ("hello\u{1100}\u{1161}\u{11A8}", 2, 1, "hello\u{1100}\u{1161}\u{11A8}"),
                                           ("😀", Int.max, 1, ""), ("🇪🇪", Int.max, 1, ""),
                                           ("🇺🇸🇺🇸🇺🇸🇺🇸aa", 10, 4, "🇺🇸🇺🇸")] {
             for snap in [true, false] {
