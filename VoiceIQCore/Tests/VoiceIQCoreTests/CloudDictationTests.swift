@@ -20,6 +20,190 @@ final class CloudDictationTests: XCTestCase {
 
     override func tearDown() { setUp() }
 
+    func testDictationKeepsBothDictionaryFormsOnlyWhenHeardTogether() async throws {
+        for (from, to, raw, expected) in [
+            ("Nathan", "Nitin", "Nathan called Nitin.", "Nathan called Nitin."),
+            ("Nathan", "Nitin", "Nitin called Nathan twice.", "Nitin called Nathan twice."),
+            ("Nathan", "Nitin", "Nathan called Nathan.", "Nitin called Nitin."),
+            ("Nathan", "Nitin", "Call Nitin.", "Call Nitin."),
+            ("flour", "flower", "Compare flour and flower.", "Compare flour and flower."),
+            ("Stacy", "Stacey", "Ask Stacy and Stacey.", "Ask Stacy and Stacey."),
+            ("Slack", "Stack", "Use Stack, then Slack.", "Use Stack, then Slack."),
+            ("C++", "C#", "Compare C++ and C#.", "Compare C++ and C#."),
+            ("ice cream", "I scream", "Compare ice cream and I scream.", "Compare ice cream and I scream."),
+            ("New York", "York", "Visit New York and York.", "Visit New York and York."),
+            ("New York", "York", "Visit New York twice.", "Visit York twice."),
+            ("cat", "dog", "The dogwood has a cat.", "The dogwood has a dog."),
+            ("cooper netties", "Kubernetes", "Deploy cooper netties.", "Deploy Kubernetes."),
+            ("brb", "be right back", "Say brb.", "Say be right back."),
+            ("github", "GitHub", "Use github and GitHub.", "Use GitHub and GitHub.")
+        ] {
+            DictionaryStore().save([DictionaryEntry(term: to, misspellings: [from])])
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            let local = try await service.write(input, context: DictationContext(), onHeard: { draft in
+                XCTAssertEqual(draft, expected, raw)
+            }) { _ in nil }
+            XCTAssertEqual(local.cleanedTranscript, expected, raw)
+            let smart = try CloudTranscriptionService.smartResult(
+                .init(text: raw, words: [], model: "smart", audioSeconds: 4, language: "en"),
+                context: DictationContext(), replacements: DictionaryStore().replacementRules())
+            XCTAssertEqual(smart.cleanedTranscript, expected, raw)
+            guard raw == expected else { continue }
+            for provider in CloudProvider.allCases {
+                SettingsStore().setCloudProvider(provider)
+                for answer in [raw, raw.replacingOccurrences(of: from, with: to), raw.replacingOccurrences(of: to, with: from)] {
+                    let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                        { _, _, _ in (answer, .sameLine) }
+                    }
+                    XCTAssertEqual(result.cleanedTranscript, expected, answer)
+                    if answer == raw { XCTAssertNil(result.notice, raw) }
+                }
+            }
+        }
+    }
+
+    func testMixedFormsAllowWriterCleanupAndFieldRestarts() async throws {
+        for (from, to, before, raw, answer) in [
+            ("Nathan", "Nitin", "Ask Nathan", "Ask Nathan and Nitin.", "and Nitin."),
+            ("Nathan", "Nitin", "", "Ask Nathan, I mean Nitin to join.", "Ask Nitin to join."),
+            ("the", "thee", "", "We went to the, the office with thee.", "We went to the office with thee."),
+            ("Nathan", "Nitin", "", "Call Nathan, no wait, call Nitin.", "Call Nitin."),
+            ("Easel", "Ezhil", "", "Hi Easel, ask Ezhil.", "Hi Easel, ask Ezhil."),
+            ("Nathan", "Nitin", "", "Um, Nathan called Nitin.", "Nathan called Nitin."),
+            ("flour", "flower", "", "flour and flower", "Flour and flower."),
+            ("flour", "flower", "Email Priya.", "Ask Priya, I mean Arun to compare flour and flower.", "Ask Arun to compare flour and flower."),
+            ("Hanna", "Hannah", "", "Ask Hanna and Hannah with two Ns without the H.", "Ask Hanna and Hanna.")
+        ] {
+            DictionaryStore().save([DictionaryEntry(term: to, misspellings: [from])])
+            let field = FocusedFieldCapture()
+            field.set(nil, surroundingText: SurroundingText(before: before, after: ""))
+            var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+            input.language = "en"
+            let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+                { _, _, deadline in
+                    XCTAssertNotEqual(deadline, 8, raw)
+                    return (answer, .sameLine)
+                }
+            }
+            XCTAssertEqual(result.cleanedTranscript, answer, raw)
+            XCTAssertNil(result.notice, raw)
+        }
+    }
+
+    func testMixedFormsDoNotTreatRepeatedNamesAsStutters() async throws {
+        DictionaryStore().add(term: "Nitin", misspelling: "Nathan")
+        let raw = "Nathan, Nathan called Nitin."
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in ("Nathan called Nitin.", .sameLine) }
+        }
+        XCTAssertEqual(result.cleanedTranscript, raw)
+        XCTAssertEqual(result.notice, CloudTranscriptionService.changedNotice)
+    }
+
+    func testMixedFormsAllowLongerShortcutAndOmitConflictingHint() async throws {
+        DictionaryStore().save([DictionaryEntry(term: "York", misspellings: ["New York"]),
+                                DictionaryEntry(term: "NYC", misspellings: ["New York City"])])
+        let raw = "Visit New York, York, and New York City."
+        let expected = "Visit New York, York, and NYC."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        let result = try await service.write(input, context: DictationContext(), onHeard: { draft in
+            XCTAssertEqual(draft, expected)
+        }) { _ in
+            { prompt, _, _ in
+                XCTAssertFalse(prompt.contains(#""New York" means "York""#))
+                XCTAssertTrue(prompt.contains(#""New York City" means "NYC""#))
+                return (raw, .sameLine)
+            }
+        }
+        XCTAssertEqual(result.cleanedTranscript, expected)
+        XCTAssertNil(result.notice)
+        let smart = try CloudTranscriptionService.smartResult(
+            .init(text: raw, words: [], model: "smart", audioSeconds: 4),
+            context: DictationContext(), replacements: DictionaryStore().replacementRules())
+        XCTAssertEqual(smart.cleanedTranscript, expected)
+    }
+
+    func testMixedFormsKeepCasingRulesAndUnrelatedShortcuts() async throws {
+        DictionaryStore().save([DictionaryEntry(term: "GitHub", misspellings: ["git hub", "github"]),
+                                DictionaryEntry(term: "be right back", misspellings: ["brb"])])
+        let raw = "Use git hub and github, then say brb."
+        let expected = "Use git hub and GitHub, then say be right back."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        let result = try await service.write(input, context: DictationContext(), onHeard: { draft in
+            XCTAssertEqual(draft, expected)
+        }) { _ in { _, _, _ in (raw, .sameLine) } }
+        XCTAssertEqual(result.cleanedTranscript, expected)
+        XCTAssertNil(result.notice)
+    }
+
+    func testMixedFormsProtectOnlyContainedMatches() async throws {
+        DictionaryStore().save([DictionaryEntry(term: "I scream", misspellings: ["ice cream"]),
+                                DictionaryEntry(term: "crème", misspellings: ["cream"])])
+        let raw = "Compare ice cream and I scream, then add cream."
+        let expected = "Compare ice cream and I scream, then add crème."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        let result = try await service.write(input, context: DictationContext(), onHeard: { draft in
+            XCTAssertEqual(draft, expected)
+        }) { _ in
+            { prompt, _, _ in
+                XCTAssertFalse(prompt.contains(#""cream" means "crème""#))
+                return (raw, .sameLine)
+            }
+        }
+        XCTAssertEqual(result.cleanedTranscript, expected)
+        XCTAssertNil(result.notice)
+        let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
+        XCTAssertEqual(local.cleanedTranscript, expected)
+        let smart = try CloudTranscriptionService.smartResult(
+            .init(text: raw, words: [], model: "smart", audioSeconds: 4),
+            context: DictationContext(), replacements: DictionaryStore().replacementRules())
+        XCTAssertEqual(smart.cleanedTranscript, expected)
+    }
+
+    func testMixedFormsInNativeAndRomanScripts() async throws {
+        let settings = SettingsStore()
+        settings.setCloudProvider(.assemblyAI)
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
+        DictionaryStore().add(term: "கல்", misspelling: "கண்")
+        let raw = "கண் மற்றும் கல்."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+        for script in [OutputScript.native, .roman] {
+            settings.setOutputScript(script)
+            let answer = script == .native ? raw : "kan matrum kal."
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, answer)
+            XCTAssertNil(result.notice)
+        }
+    }
+
+    func testMixedFormsAllowRomanSurroundingsButNotSwappedNames() async throws {
+        let settings = SettingsStore()
+        settings.setCloudProvider(.assemblyAI)
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
+        settings.setOutputScript(.roman)
+        DictionaryStore().add(term: "Nitin", misspelling: "Nathan")
+        let raw = "Nathan மற்றும் Nitin."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "standard")
+        for (answer, expected) in [("Nathan matrum Nitin.", "Nathan matrum Nitin."), ("Nitin matrum Nathan.", raw)] {
+            let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                { _, _, _ in (answer, .sameLine) }
+            }
+            XCTAssertEqual(result.cleanedTranscript, expected)
+            if answer == expected { XCTAssertNil(result.notice) }
+        }
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Nathan", after: ""))
+        let result = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("matrum Nathan.", .sameLine) }
+        }
+        XCTAssertEqual(result.cleanedTranscript, "மற்றும் Nitin.")
+    }
+
     func testWriterConfirmsDictionaryNamesAtSentenceStartsAndAfterTitles() async throws {
         let field = FocusedFieldCapture()
         for before in ["", "Email Stacy."] {
