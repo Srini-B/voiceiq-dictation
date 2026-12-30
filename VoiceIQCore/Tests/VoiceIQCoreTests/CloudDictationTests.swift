@@ -162,10 +162,16 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertNil(result.notice)
         let local = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in nil }
         XCTAssertEqual(local.cleanedTranscript, expected)
+        let expanded = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in (expected, .sameLine) }
+        }
+        XCTAssertEqual(expanded.cleanedTranscript, expected)
+        XCTAssertNil(expanded.notice)
         let corrupted = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
             { _, _, _ in ("Compare ice crème and I scream, then add crème.", .sameLine) }
         }
         XCTAssertEqual(corrupted.cleanedTranscript, expected)
+        XCTAssertEqual(corrupted.notice, CloudTranscriptionService.changedNotice)
         let smart = try CloudTranscriptionService.smartResult(
             .init(text: raw, words: [], model: "smart", audioSeconds: 4),
             context: DictationContext(), replacements: DictionaryStore().replacementRules())
@@ -195,6 +201,7 @@ final class CloudDictationTests: XCTestCase {
         settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
         for (from, to, script, raw, answer) in [
             ("Nathan", "Nitin", OutputScript.native, "Nathan-ஐ அழை, இல்லை, Nitin-ஐ அழை.", "Nitin-ஐ அழை."),
+            ("Nathan", "Nitin", .native, "Nathan-ஐ அழை, இல்லை, Nitin-ஐ அழை.  ", "Nitin-ஐ அழை."),
             ("Nathan", "Nitin", .native, "Nathan, no wait, Nitin நாளை வருவார்.", "Nitin நாளை வருவார்."),
             ("கல்", "kal", .roman, "கல் மற்றும் kal.", "kal matrum kal."),
             ("நதன்", "Nathan", .roman, "நதன் மற்றும் Nathan.", "Nathan matrum Nathan.")
@@ -250,6 +257,13 @@ final class CloudDictationTests: XCTestCase {
             { _, _, _ in ("matrum Nathan.", .sameLine) }
         }
         XCTAssertEqual(result.cleanedTranscript, "மற்றும் Nitin.")
+        settings.setTidyStyle(.sentences)
+        let phrase = "Nathan and Nitin நாளை."
+        let sentence = TranscriptionResult(rawTranscript: phrase, cleanedTranscript: phrase, modelID: "standard")
+        let suffix = try await service.write(sentence, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("and Nathan naalai.", .sameLine) }
+        }
+        XCTAssertEqual(suffix.cleanedTranscript, "and Nitin நாளை.")
         settings.setTidyStyle(.lists)
         let list = "Nathan மற்றும் Nitin. நாளை வா."
         let items = TranscriptionResult(rawTranscript: list, cleanedTranscript: list, modelID: "standard")

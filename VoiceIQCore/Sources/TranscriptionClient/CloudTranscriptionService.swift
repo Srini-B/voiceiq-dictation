@@ -396,8 +396,17 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                     // A speaker can retract the opening instruction. Accept
                     // only the exact remaining clause after an explicit cue.
                     let correction = mapped.firstMatch(of: #/^[^,;.!?\n]+,\s*(?i:no wait|I mean|scratch that|இல்லை),\s*(.+)$/#)
-                    guard let correction, correction.1 == result.cleanedTranscript, !kept.isEmpty else {
-                        return try tidied(notice: Self.changedNotice, continuation: expected == prose ? nil : expected)
+                    guard let correction, correction.1.trimmingCharacters(in: .whitespacesAndNewlines) == result.cleanedTranscript,
+                          !kept.isEmpty else {
+                        // Strip the prefix before adding bullets, but after
+                        // sentence or message casing so the suffix stays mid-line.
+                        if style == .lists { return try tidied(notice: Self.changedNotice, continuation: expected) }
+                        var fallback = try tidied(notice: Self.changedNotice)
+                        if expected != prose {
+                            fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
+                                                                                    transcript: raw, start: start)
+                        }
+                        return fallback
                     }
                 }
             }
