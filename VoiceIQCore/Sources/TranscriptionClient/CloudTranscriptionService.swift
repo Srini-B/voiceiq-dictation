@@ -236,7 +236,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
             let language = heardLanguage
             let keepNotes = !writing && style == .asSpoken
-            let text = keepNotes ? original : (checkSpeech && style != .asSpoken ? continuation ?? DictationBoundaries.correcting(prose) : raw)
+            let text = continuation ?? (keepNotes ? original : (checkSpeech && style != .asSpoken ? DictationBoundaries.correcting(prose) : raw))
             let spelled = keepNotes ? [] : resolved
             let terms = DictionaryStore().entries().map(\.term)
             // Dictionary names spelled another way ("Stacy" for "Stacey") take the Dictionary's spelling.
@@ -385,16 +385,20 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                                              cleanedTranscript: ReplacementEngine.apply(activeRules, to: text, protected: resolved, distinct: distinct),
                                              modelID: "\(transcript.modelID)+\(model)/writing-rules")
             if !checkSpeech, !distinct.isEmpty {
-                // Roman output deliberately changes the spelling of non-Latin words.
-                let forms = context.outputScript == .roman ? distinct.filter { !$0.contains(#/[\p{L}--\p{Latin}]/#) } : distinct
+                // Either side can transliterate to the other. Only compare
+                // pairs that remain distinguishable in the requested script.
+                let forms = context.outputScript == .roman ? ReplacementEngine.distinctForms(rules.filter {
+                    !$0.wrong.contains(#/[\p{L}--\p{Latin}]/#) && !$0.right.contains(#/[\p{L}--\p{Latin}]/#)
+                }, in: raw) : distinct
                 let mapped = ReplacementEngine.apply(activeRules, to: expected, protected: resolved, distinct: distinct)
-                if ReplacementEngine.mentions(forms, in: result.cleanedTranscript) != ReplacementEngine.mentions(forms, in: mapped) {
-                    var fallback = try tidied(notice: Self.changedNotice)
-                    if expected != prose {
-                        fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
-                                                                                transcript: raw, start: start)
+                let kept = ReplacementEngine.mentions(forms, in: result.cleanedTranscript)
+                if kept != ReplacementEngine.mentions(forms, in: mapped) {
+                    // A speaker can retract the opening instruction. Accept
+                    // only the exact remaining clause after an explicit cue.
+                    let correction = mapped.firstMatch(of: #/^[^,;.!?\n]+,\s*(?i:no wait|I mean|scratch that|இல்லை),\s*(.+)$/#)
+                    guard let correction, correction.1 == result.cleanedTranscript, !kept.isEmpty else {
+                        return try tidied(notice: Self.changedNotice, continuation: expected == prose ? nil : expected)
                     }
-                    return fallback
                 }
             }
             if result.cleanedTranscript != guarded,
@@ -474,14 +478,15 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     func dictationPrompt(context: DictationContext, transcript: String, field: Bool = true, distinct: [String] = []) -> String {
         let dictionary = DictionaryStore()
+        let mixed = ReplacementEngine.protectedRanges(distinct, in: transcript)
         let place = DictationPlace(appName: context.targetAppName,
                                    windowTitle: context.focusedField?.windowTitle,
                                    pageURL: context.focusedField?.pageURL)
         return PromptV1.dictationPrompt(
             vocabulary: dictionary.sanitizedVocabulary(),
             spellings: dictionary.spellings().filter { pair in
-                pair.wrong.caseInsensitiveCompare(pair.right) == .orderedSame ||
-                    !distinct.contains { !ReplacementEngine.protectedRanges([pair.wrong], in: $0).isEmpty }
+                mixed.isEmpty || pair.wrong.caseInsensitiveCompare(pair.right) == .orderedSame ||
+                    !ReplacementEngine.protectedRanges([pair.wrong], in: transcript).contains { ReplacementEngine.conflicts($0, with: mixed) }
             },
             customRules: settings.customWritingRules, spelling: SpellingVariant.system.promptLine,
             screenText: settings.screenContextEnabled ? context.screen?.texts ?? [] : [],

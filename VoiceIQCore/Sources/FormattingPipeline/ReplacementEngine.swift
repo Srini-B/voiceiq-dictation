@@ -52,6 +52,13 @@ public enum ReplacementEngine {
         }.map { text[$0].lowercased() }
     }
 
+    /// A longer shortcut can consume a complete form, never just part of it.
+    static func conflicts(_ match: Range<String.Index>, with mixed: [Range<String.Index>]) -> Bool {
+        mixed.contains { span in
+            span.overlaps(match) && (span == match || span.lowerBound < match.lowerBound || span.upperBound > match.upperBound)
+        }
+    }
+
     public static func apply(_ rules: [Rule], to text: String, protected: [String] = [], distinct: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text
@@ -70,7 +77,7 @@ public enum ReplacementEngine {
             let mixed = rule.wrong.caseInsensitiveCompare(rule.right) == .orderedSame ? [] : protectedRanges(distinct, in: result)
             for match in matches {
                 guard let range = Range(match.range, in: result), !locked.contains(where: { $0.overlaps(range) }) else { continue }
-                if mixed.contains(where: { $0.lowerBound <= range.lowerBound && range.upperBound <= $0.upperBound }) { continue }
+                if conflicts(range, with: mixed) { continue }
                 let original = String(result[range])
                 result.replaceSubrange(range, with: propagateCase(from: original, to: rule.right, wrong: rule.wrong))
             }
