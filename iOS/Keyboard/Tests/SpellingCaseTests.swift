@@ -721,8 +721,10 @@ final class Field: KeyboardTextTarget {
     var maxLeftMove: Int = .max
     var utf16Cursor: Int?
     var snapsSurrogates = false
+    var movesByGrapheme = false
     var afterLimit: Int = .max
     var refusesRightMove = false
+    var stopsAtUnit: Int?
 
     init(text: String = "", cursor: Int? = nil, nilBeforeWhenEmpty: Bool = false) {
         self.text = text
@@ -761,6 +763,12 @@ final class Field: KeyboardTextTarget {
         selected = 0
         if refusesRightMove && offset > 0 { return }
         if let utf16Cursor {
+            if utf16Cursor == stopsAtUnit { return }
+            if movesByGrapheme {
+                cursor = max(0, min(text.count, cursor + offset))
+                self.utf16Cursor = text.prefix(cursor).utf16.count
+                return
+            }
             let units = Array(text.utf16)
             var next = min(units.count, max(0, utf16Cursor + max(-maxLeftMove, offset)))
             if snapsSurrogates, next < units.count, (0xDC00...0xDFFF).contains(units[next]) {

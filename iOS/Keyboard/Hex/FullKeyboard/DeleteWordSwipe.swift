@@ -38,6 +38,8 @@ final class DeleteRulerSwipe {
         while positions.count - 1 != wanted {
             guard moveOne(left: positions.count - 1 < wanted) else { break }
         }
+        // A refused or delayed first step must never become a tap on lift.
+        if wanted > 0, positions.count == 1 { lostCursor = true }
         guard !lostCursor else { return false }
         if positions.count != initial {
             isActive = true
@@ -83,7 +85,12 @@ final class DeleteRulerSwipe {
         let index = line.index(line.endIndex, offsetBy: -positions.count)
         let moved = Array(String(line[index]).utf16)
         let source = Array(current.left.utf16)
-        guard source.suffix(moved.count).elementsEqual(moved) else { return false }
+        guard source.suffix(moved.count).elementsEqual(moved),
+              let last = current.left.last, String(last).utf16.count <= moved.count,
+              let first = line[index].unicodeScalars.first, first != "\u{FFFD}", first != "\u{200D}",
+              !first.properties.isGraphemeExtend, !first.properties.isEmojiModifier else { return false }
+        // A regional indicator on its own may be the clipped half of a flag.
+        if (0x1F1E6...0x1F1FF).contains(first.value), moved.count == 2 { return false }
         let right = moved + Array(current.right.utf16)
         func matches(_ cursor: Cursor, remaining: Int) -> Bool {
             guard !cursor.right.isEmpty else { return false }
@@ -109,11 +116,18 @@ final class DeleteRulerSwipe {
                 _ = retrace(path)
                 return false
             }
-            let candidates = (0..<units).filter { matches(next, remaining: $0) }
+            var candidates = (0..<units).filter { matches(next, remaining: $0) }
+            // A lone emoji can leave replacement characters on both sides.
+            // If the right side grew by exactly what the left lost, use that
+            // displacement to distinguish the split from a whole character.
+            let removed = source.count - next.left.utf16.count
+            if candidates.count > 1, removed > 0, removed == next.right.utf16.count - current.right.utf16.count {
+                candidates = candidates.filter { moved.count - $0 == removed }
+            }
             guard candidates.count == 1, let split = candidates.first else {
-                // Two clipped surrogate halves can look like a whole move.
-                // Undo the ambiguous step and any earlier verified steps.
-                if !candidates.isEmpty, retrace(path) {
+                // A clipped window may split a flag the host crossed whole.
+                // Reverse the last request even if no visible split matched.
+                if retrace(path) {
                     while positions.count > 1, moveOne(left: false) {}
                 }
                 lostCursor = true

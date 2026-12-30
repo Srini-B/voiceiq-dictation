@@ -121,6 +121,15 @@ Unmarking left both copies and collapsed the host selection, though the
 proxy still reported “fish” selected. The ruler keeps its caret preview
 to avoid rewriting existing text. No Safari or physical phone checks ran.
 
+Neon scored the next revision 65. A clipped family emoji counted as two
+steps, leaving “hell” instead of “hello👨‍👩‍👧‍👦”. Codex reproduced a misplaced
+caret after a clipped flag. CodeRabbit found a partial flag preview and
+a delayed move that turned “abc” into “ac” on lift. The ruler stops before
+visible fragments and consumes an unconfirmed drag without a tap. Equal
+growth and shrinkage on opposite sides help resolve a lone emoji. The new
+cases failed 14 assertions before the fixes. The Release suite passed 158
+tests with one optional model skip and six exclusions.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

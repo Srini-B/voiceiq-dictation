@@ -930,7 +930,9 @@ retypes to preview. It moves one host unit at a time, checking for an entire
 character or a smaller fragment at each step. That handles fields that count
 characters, Unicode scalars or UTF-16 units. Character boundaries come from
 the original line because a rolling window can split accents or change how
-regional indicators pair into flags. On lift it retraces each confirmed
+regional indicators pair into flags. The ruler stops if newly visible text
+shows that the next character is a fragment. If the host fails to confirm
+the first step, lifting does not trigger a tap. On lift it retraces each confirmed
 step and checks both sides of the caret before deleting. A host
 that changes or delays its context can prevent a commit or caret restoration.
 The preview stops at the current line or the edge of the context the host

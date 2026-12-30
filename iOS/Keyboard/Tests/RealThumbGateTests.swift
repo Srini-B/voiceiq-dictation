@@ -302,6 +302,82 @@ final class RealThumbGateTests: XCTestCase {
         }
     }
 
+    func testRulerStopsBeforeClippedFamilyAndCrossesIntactEmoji() throws {
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        for (text, limit, steps, kept) in [("hello👨‍👩‍👧‍👦abcdefghi", 12, 11, "hello👨‍👩‍👧‍👦"),
+                                          ("😀", Int.max, 1, ""), ("🇪🇪", Int.max, 1, ""),
+                                          ("🇺🇸🇺🇸🇺🇸🇺🇸aa", 10, 4, "🇺🇸🇺🇸")] {
+            for snap in [true, false] {
+                let (field, plane, _) = try makeSwipePlane(context: text, model: model)
+                field.utf16Cursor = text.utf16.count
+                field.contextLimit = limit
+                field.afterLimit = limit == 12 ? 4 : .max
+                field.snapsSurrogates = snap
+                let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+                let left = TypingLogTouchSample(point: CGPoint(x: key.midX - CGFloat(steps * 11), y: key.midY), timestamp: 1.1)
+                plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+                plane.moved(id: 1, sample: left)
+                XCTAssertEqual(field.utf16Cursor, kept.utf16.count, text)
+                plane.ended(id: 1, sample: left)
+                XCTAssertEqual(field.text, kept, text)
+            }
+        }
+    }
+
+    func testUnconfirmedFirstStepNeverCommitsATap() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "ab🇺🇸🇫🇷")
+        field.utf16Cursor = field.text.utf16.count
+        field.snapsSurrogates = true
+        field.contextLimit = 6
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, "ab🇺🇸🇫🇷")
+
+        let (delayed, keys, _) = try makeSwipePlane(context: "abc")
+        delayed.maxLeftMove = 0
+        keys.began(id: 2, sample: down)
+        keys.moved(id: 2, sample: left)
+        delayed.maxLeftMove = .max
+        delayed.adjustTextPosition(byCharacterOffset: -1) // The host finally applies the request.
+        keys.ended(id: 2, sample: left)
+        XCTAssertEqual(delayed.text, "abc")
+    }
+
+    func testRefusedRollbackInsideFlagSkipsDeletion() throws {
+        let text = "ab🇺🇸a"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.stopsAtUnit = 4
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 22, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, 4)
+        XCTAssertEqual(plane.deleteSwipe?.lostCursor, true)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testClippedFlagRestoresWholeCharacterMovement() throws {
+        let text = "🇺🇸🇫🇷🇺🇸🇫🇷aa"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.movesByGrapheme = true
+        field.contextLimit = 8
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 33, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        plane.cancelled(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, text.utf16.count)
+        XCTAssertEqual(field.text, text)
+    }
+
     func testAmbiguousSurrogateWindowRestoresEarlierStepsAndSkipsDeletion() throws {
         for text in ["👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦a"] {
             let (field, plane, _) = try makeSwipePlane(context: text)
