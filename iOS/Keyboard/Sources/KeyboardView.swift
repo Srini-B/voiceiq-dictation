@@ -32,7 +32,7 @@ struct KeyboardView: View {
 
     /// VoiceiQ shows something of its own where Hex's suggestions are.
     private var coversSuggestions: Bool {
-        typing.deletePreview != nil || isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
+        isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
     }
 
     var body: some View {
@@ -54,20 +54,17 @@ struct KeyboardView: View {
                     .padding(.leading, row.minX)
                     .padding(.top, row.minY)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: .topLeading) {
+
             if let preview = typing.deletePreview {
                 // Catch additional fingers over the shortcuts and globe too. The first
                 // touch stays with the UIKit plane until lift or system cancellation.
                 Color.clear.contentShape(Rectangle()).onTapGesture {}
                 DeleteRuler(preview: preview)
                     .offset(x: preview.row.minX, y: preview.row.minY)
-                    .transition(.move(edge: .trailing).combined(with: .opacity)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.13)))
+                    .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: 0.13)))
             }
         }
-        .clipped()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: model.phase) { _, new in
             if new == .starting || new == .recording || new == .processing { editOpen = false }
         }
@@ -77,15 +74,7 @@ struct KeyboardView: View {
     }
 
     @ViewBuilder private var suggestionRow: some View {
-        if let preview = typing.deletePreview {
-            Text(verbatim: String(preview.text.map { $0.isNewline ? "↵" : $0 }))
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .strikethrough(true, color: .red)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 8)
-        } else if isLive {
+        if isLive {
             RecordingStrip(model: model, compact: compact, buttonHeight: buttonHeight)
                 .frame(height: buttonHeight)
                 .frame(maxHeight: .infinity)

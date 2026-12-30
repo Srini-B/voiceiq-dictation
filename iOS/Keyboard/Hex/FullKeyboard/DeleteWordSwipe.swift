@@ -1,7 +1,6 @@
 import UIKit
 
-/// Keep the field untouched until lift. Re-inserting deleted text cannot restore host
-/// formatting, and cancellation may arrive after the proxy has switched fields.
+/// Only the host caret moves during a drag. No text is rewritten to simulate selection.
 @MainActor
 final class DeleteWordSwipe {
     let touchID: Int
@@ -12,7 +11,7 @@ final class DeleteWordSwipe {
     private let after: String?
     private let document: UUID?
     private var cuts: [String.Index] = []
-    private(set) var preview = ""
+    private var preview = ""
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
 
@@ -20,7 +19,7 @@ final class DeleteWordSwipe {
         self.engine = engine
         self.touchID = touchID
         self.startX = startX
-        step = max(1, engine.layout.letterWidth)
+        step = max(1, engine.layout.letterWidth * 2)
         let target = engine.target
         document = target.documentIdentifier
         after = target.documentContextAfterInput
@@ -33,7 +32,7 @@ final class DeleteWordSwipe {
     func move(to x: CGFloat) -> Bool {
         distance = max(0, startX - x)
         let wanted = Int((distance / step).rounded())
-        guard !before.isEmpty, isActive || wanted > 0 else { return false }
+        guard !before.isEmpty, isActive || distance >= 10 else { return false }
         isActive = true
         while cuts.count <= wanted, let end = cuts.last,
               let length = Self.wordLength(before: String(before[..<end])) {
@@ -45,28 +44,43 @@ final class DeleteWordSwipe {
             cuts.append(start)
         }
         let text = String(before[cuts[min(wanted, cuts.count - 1)]...])
-        if preview != text {
+        if preview != text, matchesCursor() {
+            let offset = preview.utf16.count - text.utf16.count
             preview = text
+            engine.target.adjustTextPosition(byCharacterOffset: offset)
             engine.onSelectionStep?()
         }
         return true
     }
 
-    func commit(at x: CGFloat) {
-        // A lift can take words back, never add words the user hasn't seen.
-        if x > startX - distance { move(to: x) }
+    private func matchesCursor() -> Bool {
         let target = engine.target
-        guard !preview.isEmpty, target.documentIdentifier == document,
-              target.isSecureTextEntry != true, target.selectedText?.isEmpty != false,
-              target.documentContextBeforeInput == before, target.documentContextAfterInput == after else { return }
+        return engine.canMoveDeleteCursor() && target.documentIdentifier == document
+            && target.isSecureTextEntry != true && target.selectedText?.isEmpty != false
+            && (target.documentContextBeforeInput ?? "") == before.dropLast(preview.count)
+            && (target.documentContextAfterInput ?? "") == preview + (after ?? "")
+    }
+
+    func finish(liftX: CGFloat?) {
+        guard !preview.isEmpty, matchesCursor() else { return }
+        let shown = preview
+        preview = ""
+        let target = engine.target
+        target.adjustTextPosition(byCharacterOffset: shown.utf16.count)
+        // On cancellation only restore the caret. Never delete at an unverified position,
+        // or add another word because of an unseen last movement on lift.
+        guard let liftX, matchesCursor() else { return }
+        let wanted = max(0, Int(((startX - liftX) / step).rounded()))
+        let count = min(shown.count, before[cuts[min(wanted, cuts.count - 1)]...].count)
+        guard count > 0 else { return }
         engine.commitHangulComposition()
         engine.typingLog?.edit("delete_word", [
-            TypingLogField("deleted", .string(preview)),
+            TypingLogField("deleted", .string(String(shown.suffix(count)))),
             TypingLogField("src", .string("delete_swipe")),
         ])
         engine.forgetTextAroundKeys()
         engine.withOwnEdit {
-            for _ in preview { target.deleteBackward() }
+            for _ in 0..<count { target.deleteBackward() }
         }
         engine.textDidChange()
         engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)

@@ -696,8 +696,9 @@ final class KeyboardKeyPlaneView: UIView {
 
     func began(id: Int, sample: TypingLogTouchSample) {
         if let slide = deleteSwipe {
-            // Before a slide or repeat, an overlapping letter is ordinary two-thumb typing.
-            guard !slide.isActive, let down = engine.touches[slide.touchID], !down.committed else { return }
+            // Only a ruler owns the keyboard. Another key ends a repeat without
+            // deleting again, or commits the pending tap before typing the letter.
+            guard !slide.isActive, let down = engine.touches[slide.touchID] else { return }
             clearDeleteSwipe()
             engine.touchEnded(id: slide.touchID, at: down.point)
         }
@@ -799,9 +800,8 @@ final class KeyboardKeyPlaneView: UIView {
         if let slide = deleteSwipe, slide.touchID == id {
             if slide.isActive, engine.touches[id] != nil {
                 engine.touches[id]?.committed = true
-                slide.commit(at: sample.point.x)
             }
-            clearDeleteSwipe()
+            clearDeleteSwipe(liftX: engine.touches[id] == nil ? nil : sample.point.x)
         }
         typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
         engine.touchEnded(id: id, at: sample.point)
@@ -942,10 +942,14 @@ final class KeyboardKeyPlaneView: UIView {
         engine.cancelAllTouches()
     }
 
-    private func clearDeleteSwipe() {
+    private func clearDeleteSwipe(liftX: CGFloat? = nil) {
         stopDeleteRepeat()
-        if deleteSwipe?.isActive == true { onDeletePreview?(nil) }
+        let slide = deleteSwipe
         deleteSwipe = nil
+        if let slide, slide.isActive {
+            onDeletePreview?(nil)
+            slide.finish(liftX: liftX)
+        }
     }
 
     private func armAccentTimer(for id: Int) {

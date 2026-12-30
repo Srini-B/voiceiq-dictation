@@ -256,6 +256,7 @@ final class FullKeyboardEngine {
     /// Called whenever something visible changed (page, shift, pressed keys, suggestions, accents).
     var onChange: (() -> Void)?
     var onTouchesCancelled: (() -> Void)?
+    var canMoveDeleteCursor: () -> Bool = { true }
     /// Called after the keys typed or deleted anything.
     var onEdit: (() -> Void)?
     /// Called when an accent cell ticks, for selection haptics.
@@ -1013,7 +1014,12 @@ final class FullKeyboardEngine {
         }
         guard let touch = touches.removeValue(forKey: id) else { return }
         touchOrder.removeAll { $0 == id }
-        if touch.key.kind == .shift { shift.shiftUp() }
+        if touch.key.kind == .shift {
+            // Cancelling a chord must not leave one-shot Shift armed for the next letter.
+            if shift.state == .on { shift.didType() }
+            shift.shiftUp()
+            refreshAutoCapitalization()
+        }
         if let layer = touch.returnLayer {
             layerState.switchTo(layer)
             rebuildLayout(cause: "layer_cancel")

@@ -14,7 +14,6 @@ final class TypingBridge: ObservableObject {
     @Published private(set) var deletePreview: DeletePreview?
 
     struct DeletePreview {
-        let text: String
         let row: CGRect
         let keyWidth: CGFloat
         let offset: CGFloat
@@ -78,6 +77,11 @@ final class TypingBridge: ObservableObject {
         view.letterLayoutOverride = .qwerty
         view.hexPlacementOverride = .hidden
         view.hexKey.removeFromSuperview()
+        view.engine.canMoveDeleteCursor = { [weak self] in
+            guard let self else { return false }
+            return self.textBeforeWithDraft?() == nil && self.editor?.holdsEdits?() != true
+                && self.editor?.markedTextThisTurn?() != true
+        }
         view.plane.onDeletePreview = { [weak self, weak view] slide in
             guard let view, let slide, let key = view.engine.layout.key(.delete) else {
                 self?.deletePreview = nil
@@ -86,7 +90,7 @@ final class TypingBridge: ObservableObject {
             let layout = view.engine.layout
             let row = layout.keys.filter { $0.row == key.row }.reduce(key.frame) { $0.union($1.frame) }
             self?.deletePreview = DeletePreview(
-                text: slide.preview, row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
+                row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
                 offset: min(slide.distance, row.width - key.frame.width),
                 radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark
             )
