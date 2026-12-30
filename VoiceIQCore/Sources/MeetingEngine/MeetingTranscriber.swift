@@ -165,7 +165,7 @@ public struct MeetingTranscriber: Sendable {
         let mix = folder.appendingPathComponent("tinyasr-mix.caf")
         defer { try? FileManager.default.removeItem(at: mix) }
         try FarSideSpeakers.writeMix(duration: audio.duration, samples: audio.samples, to: mix)
-        let start = choice.language.isEmpty ? audio.activeRegions().first?.lowerBound ?? 0 : 0
+        let start = choice.detectsLanguage ? audio.activeRegions().first?.lowerBound ?? 0 : 0
         let recording = try TinyASR.recording(mix, choice: choice, detectFrom: start)
         let tokens = recording.words.filter { !$0.text.allSatisfy(\.isWhitespace) }
         guard !tokens.isEmpty else { throw TranscriptionError.emptyTranscript }

@@ -34,7 +34,7 @@ final class TinyASRStream: DictationStream, @unchecked Sendable {
         queue.async { [self] in
             guard !cancelled.withLock({ $0 }) else { return }
             pending.append(contentsOf: samples.map { Float($0) / 32768 })
-            if session == nil, choice.language.isEmpty, pending.count < 64_000 { return }
+            if session == nil, choice.detectsLanguage, pending.count < 64_000 { return }
             do { try push() } catch { cancel() }
         }
     }

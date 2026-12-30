@@ -49,8 +49,9 @@ struct TinyASRPack: Decodable, Sendable {
 /// Local to this device. Missing files never change the selected route.
 struct TinyASRChoice: Codable, Equatable, Sendable {
     static let key = "tinyASRDictation"
+    static let automatic = "auto"
     var packName: String
-    var language: String
+    var language = Self.automatic
     var live: Bool
     var meetings = false
 
@@ -64,8 +65,10 @@ struct TinyASRChoice: Codable, Equatable, Sendable {
     }
 
     var pack: TinyASRPack? { TinyASRPack.packs.first { $0.name == packName } }
+    // An empty code is the original, pack-only detection mode.
+    var detectsLanguage: Bool { language.isEmpty || language == Self.automatic }
     var ready: Bool {
-        guard let pack, language.isEmpty || pack.languages.contains(language) else { return false }
+        guard let pack, detectsLanguage || pack.languages.contains(language) else { return false }
         return LocalModelInstaller.isInstalled(pack.manifest)
     }
 }

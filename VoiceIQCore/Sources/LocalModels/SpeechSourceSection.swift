@@ -25,7 +25,7 @@ public struct SpeechSourceSection<Header: View>: View {
     public var body: some View {
         Section {
             Toggle(local?.meetings == true ? "Use TinyASR for dictation and meetings" : "Use TinyASR for dictation", isOn: Binding(get: { local != nil }, set: { enabled in
-                local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false) : nil
+                local = enabled ? TinyASRChoice(packName: "en-ru-uk.tzf.gz", live: false) : nil
             }))
             if let selected = local {
                 // SwiftUI can read a departing toggle after the parent switch clears local.
@@ -33,7 +33,7 @@ public struct SpeechSourceSection<Header: View>: View {
                     if local != nil { local = value }
                 })
                 Picker("Language pack", selection: Binding(get: { choice.wrappedValue.packName }, set: { name in
-                    choice.wrappedValue = TinyASRChoice(packName: name, language: "", live: choice.wrappedValue.live, meetings: choice.wrappedValue.meetings)
+                    choice.wrappedValue = TinyASRChoice(packName: name, live: choice.wrappedValue.live, meetings: choice.wrappedValue.meetings)
                 })) {
                     ForEach(TinyASRPack.packs, id: \.name) { pack in
                         Text(pack.title).tag(pack.name)
@@ -42,9 +42,14 @@ public struct SpeechSourceSection<Header: View>: View {
                 if let pack = choice.wrappedValue.pack {
                     LocalModelRow(store: pack.store, offered: true).id(pack.name)
                     Picker("Spoken language", selection: choice.language) {
+                        Text("Auto-detect").tag(TinyASRChoice.automatic)
                         Text("Detect within pack").tag("")
                         ForEach(pack.languages, id: \.self) { code in Text(TinyASRPack.label(code)).tag(code) }
                     }.pickerStyle(.menu)
+                    if selected.language == TinyASRChoice.automatic {
+                        Text("Auto-detect picks one language per recording from all downloaded packs. Choose a language to specify a script or dialect.")
+                            .font(.footnote).foregroundStyle(VQ.Colors.muted)
+                    }
                     Toggle("Transcribe as I speak", isOn: choice.live)
                     if LocalModelSupport.isAvailable {
                         Toggle("Also transcribe meetings on device", isOn: choice.meetings)

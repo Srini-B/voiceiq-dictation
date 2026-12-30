@@ -28,8 +28,8 @@ final class TinyASR {
     init(choice: TinyASRChoice, sample: [Float]) throws {
         guard choice.ready, let pack = choice.pack, tinyasr_version() == 10 else { throw Self.unavailable }
         let folder = pack.manifest.installDirectory
-        func read(_ name: String) throws -> [UInt8] {
-            guard let file = gzopen(folder.appendingPathComponent(name).path, "rb") else { throw TinyASR.unavailable }
+        func read(_ name: String, in directory: URL) throws -> [UInt8] {
+            guard let file = gzopen(directory.appendingPathComponent(name).path, "rb") else { throw TinyASR.unavailable }
             defer { gzclose(file) }
             var data = [UInt8]()
             var buffer = [UInt8](repeating: 0, count: 65536)
@@ -41,25 +41,32 @@ final class TinyASR {
                 data.append(contentsOf: buffer.prefix(Int(n)))
             }
         }
-        let vad = try read("silero_vad.onnx.gz")
-        if !choice.language.isEmpty {
+        let vad = try read("silero_vad.onnx.gz", in: folder)
+        var packs = [pack]
+        if choice.language == TinyASRChoice.automatic {
+            packs += TinyASRPack.packs.filter { $0.name != pack.name && LocalModelInstaller.isInstalled($0.manifest) }
+        }
+        if !choice.detectsLanguage {
             language = choice.language
-        } else if pack.languages.count == 1 {
+        } else if packs.count == 1, pack.languages.count == 1 {
             language = pack.languages[0]
         } else {
-            let bytes = try read("tinylid.bin.gz")
+            let bytes = try read("tinylid.bin.gz", in: folder)
             guard let lid = tinylid_load(bytes, bytes.count) else { throw Self.unavailable }
             defer { tinylid_free(lid) }
             guard tinylid_set_vad(lid, vad, vad.count) == 0 else { throw Self.unavailable }
             var code = [CChar](repeating: 0, count: 32)
-            let candidates = pack.languages.joined(separator: ",")
+            let candidates = packs.flatMap(\.languages).joined(separator: ",")
             guard tinylid_detect(lid, sample, sample.count, candidates, &code, 32, nil) == 1 else {
                 throw TranscriptionError.emptyTranscript
             }
             language = code.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
         }
-        let para = try read("tinypar.tpar.gz")
-        let asr = try read(pack.name)
+        // Prefer the selected pack for overlapping languages. Load only one recognizer.
+        let detected = language
+        guard let recognizer = packs.first(where: { $0.languages.contains(detected) }) else { throw Self.unavailable }
+        let para = try read("tinypar.tpar.gz", in: folder)
+        let asr = try read(recognizer.name, in: recognizer.manifest.installDirectory)
         guard let loaded = tinyasr_load(asr, asr.count, vad, vad.count, nil, 0) else { throw Self.unavailable }
         guard tinyasr_set_para(loaded, para, para.count, nil, 0) == 1 else {
             tinyasr_free(loaded)
@@ -77,7 +84,7 @@ final class TinyASR {
         guard format.sampleRate == 16_000, format.channelCount == 1,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000) else { throw unavailable }
         var sample = [Float]()
-        if choice.language.isEmpty {
+        if choice.detectsLanguage {
             audio.framePosition = AVAudioFramePosition(start * format.sampleRate)
             while sample.count < 30 * 16_000, audio.framePosition < audio.length {
                 try audio.read(into: buffer)

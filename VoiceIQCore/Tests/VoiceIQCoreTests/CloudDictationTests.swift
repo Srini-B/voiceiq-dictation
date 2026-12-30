@@ -55,10 +55,13 @@ final class CloudDictationTests: XCTestCase {
         FileLayout.overrideRoot = root
         defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
         var context = DictationContext()
-        let choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "", live: true)
+        let choice = TinyASRChoice(packName: "fr-de.tzf.gz", live: true)
         context.tinyASR = choice
         let manifest = try XCTUnwrap(choice.pack).manifest
         try await LocalModelInstaller.install(manifest) { _ in }
+        let english = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false)
+        try await LocalModelInstaller.install(try XCTUnwrap(english.pack).manifest) { _ in }
+        XCTAssertEqual(try TinyASR(choice: english, sample: []).language, "en")
         let url = URL(fileURLWithPath: path)
         let result = try await service.transcribe(audioURL: url, durationSeconds: 11, context: context)
         XCTAssertTrue(result.rawTranscript.contains("country"))
@@ -75,6 +78,7 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertTrue(text.contains("country"))
         try LocalModelInstaller.removeAll(manifest)
         XCTAssertFalse(choice.ready)
+        XCTAssertTrue(english.ready)
     }
 
     func testWriterConfirmsDictionaryNamesAtSentenceStartsAndAfterTitles() async throws {
