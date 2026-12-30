@@ -14,17 +14,14 @@ excluded. Neon scored it 68: a lift could delete unseen words, typing could
 lose overlapping keys, and a field reset could leave a ruler on screen.
 The follow-up separates ordinary rollover from an active drag, cancels held
 modifiers, shows line breaks, and leaves selections, secure fields and number
-pads on ordinary Delete. Neon used 160,081 input and 50,957 output tokens
-(47,091 thinking, 978,934 cache read). Weekly quota left: 57.46279% to
-56.30327%; five-hour quota: 77.98613% to 73.34802%.
+pads on ordinary Delete.
 
 The revised Release Simulator suite passed 148 tests including both Delete
 regressions, with the same skip and exclusions. AXe took about 900 ms between
 moves, which exercised repeat instead of a drag. The hosted keyboard recording
 used timed touch samples at the key plane, not a physical finger. Neon closed
 all seven findings at 95, with one new Low for a cancelled Shift that stayed
-on. Usage: 106,942 input, 37,315 output, 35,137 thinking, 238,370 cache read.
-Weekly remaining 56.30327% to 55.53968%, five-hour 73.34802% to 70.29369%.
+on.
 
 The first hosted recording showed the text preview but no ruler in any of
 228 frames. The reference had a blue key from 1.38 through 6.12 seconds at
