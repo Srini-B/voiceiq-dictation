@@ -75,9 +75,25 @@ final class CalendarMeetingsTests: XCTestCase {
         offers = .init(lastCheck: early)
         XCTAssertEqual(offers.update([call], at: now.addingTimeInterval(60), recording: false, source: nil)?.id, call.id)
         offers.presented(call.id)
-        XCTAssertEqual(offers.cover(zoom, in: [call], at: later), call.id)
-        XCTAssertFalse(offers.consume(call.id))
+        let showPill = offers.cover(zoom, in: [call], at: later) == nil
+        let panel = offers.update([call], at: later, recording: false, source: zoom)
+        XCTAssertFalse(showPill)
+        XCTAssertEqual(panel?.id, call.id)
+        XCTAssertEqual(panel?.actionTitle, "Record")
+        XCTAssertEqual(panel?.joinedSource, zoom)
+        offers.presented(call.id)
+        XCTAssertEqual(offers.update([edited], at: later, recording: false, source: zoom)?.meeting.title, renamed.title)
+        let kept = offers
+        XCTAssertTrue(offers.consume(call.id))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: zoom))
+        offers = kept
         XCTAssertNil(offers.update([call], at: later, recording: false, source: nil))
+        XCTAssertNil(offers.cover(zoom, in: [call], at: later))
+        XCTAssertNil(offers.update([call], at: later, recording: false, source: zoom))
+        offers = kept
+        XCTAssertNil(offers.update([call], at: later, recording: true, source: zoom))
+        offers = kept
+        XCTAssertNil(offers.update([call], at: call.end, recording: false, source: zoom))
 
         // A quiet call publishes a source without calling the offer handler.
         offers = .init(lastCheck: early)

@@ -6,7 +6,8 @@ struct MeetingAlert: Sendable {
     let meeting: CalendarMeetings.Upcoming
     let end: Date
 
-    var actionTitle: String { meeting.join == nil ? "Record" : "Join & Record" }
+    var joinedSource: CallSource?
+    var actionTitle: String { meeting.join == nil || joinedSource != nil ? "Record" : "Join & Record" }
 
     func isCurrent(at now: Date) -> Bool {
         meeting.start <= now && now < end
@@ -24,6 +25,7 @@ struct MeetingAlert: Sendable {
         private var pending = Set<String>()
         private var observedUntil = [String: Date]()
         private(set) var shown = Set<String>()
+        private var joinedID: String?
 
         init(lastCheck: Date) { self.lastCheck = lastCheck }
 
@@ -35,7 +37,11 @@ struct MeetingAlert: Sendable {
             observedUntil = observedUntil.filter { $0.value > now }
             let current = alerts.filter { $0.isCurrent(at: now) }
             // Recording and quiet calls can bypass the HUD's cover callback.
-            let available = current.filter { !recording && source.map($0.matches) != true }
+            let available = current.filter { alert in
+                guard !recording else { return false }
+                let matches = source.map(alert.matches) == true
+                return alert.id == joinedID ? matches : !matches
+            }
             shown.formIntersection(available.map(\.id))
             let eligible = available.filter { alert in
                 pending.contains(alert.id) || (observedUntil[alert.id] == nil &&
@@ -43,17 +49,25 @@ struct MeetingAlert: Sendable {
             }
             for alert in current { observedUntil[alert.id] = alert.end }
             pending = Set(eligible.map(\.id))
+            if var joined = eligible.first(where: { $0.id == joinedID }) {
+                joined.joinedSource = source
+                return joined
+            }
+            joinedID = nil
             return eligible.min { ($0.meeting.start, $0.id) < ($1.meeting.start, $1.id) }
         }
 
-        mutating func presented(_ id: String) { shown.insert(id) }
+        mutating func presented(_ id: String) {
+            if id != joinedID { shown.insert(id) }
+        }
 
         // A second call on the same service need not be the same meeting.
         mutating func cover(_ source: CallSource, in alerts: [MeetingAlert], at now: Date) -> String? {
-            guard let match = alerts.first(where: { shown.contains($0.id) && $0.isCurrent(at: now) && $0.matches(source) })
-            else { return nil }
+            let matches = alerts.filter { shown.contains($0.id) && $0.isCurrent(at: now) && $0.matches(source) }
+            guard let match = matches.first(where: { pending.contains($0.id) }) ?? matches.first else { return nil }
             shown.remove(match.id)
-            pending.remove(match.id)
+            // Spend the pill suppression once, without answering a visible invite.
+            if pending.contains(match.id) { joinedID = match.id }
             return match.id
         }
 

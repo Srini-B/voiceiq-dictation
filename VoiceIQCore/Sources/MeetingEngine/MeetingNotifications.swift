@@ -23,13 +23,13 @@ public final class MeetingNotifications {
     public let panel = MeetingOfferPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless],
                                         backing: .buffered, defer: false)
     private let meetings: MeetingEngine
-    private let record: (CalendarMeetings.Upcoming) -> Void
+    private let record: (CalendarMeetings.Upcoming, CallSource?) -> Void
     private var subscriptions = Set<AnyCancellable>()
     private var nextBoundary: Task<Void, Never>?
     private var offers = MeetingAlert.Offers(lastCheck: Date())
-    private var displayed: (id: String, title: String)?
+    private var displayed: (id: String, title: String, source: CallSource?)?
 
-    public init(meetings: MeetingEngine, record: @escaping (CalendarMeetings.Upcoming) -> Void) {
+    public init(meetings: MeetingEngine, record: @escaping (CalendarMeetings.Upcoming, CallSource?) -> Void) {
         self.meetings = meetings
         self.record = record
         let notifications = NotificationCenter.default
@@ -58,12 +58,7 @@ public final class MeetingNotifications {
     public func alreadyOffered(_ source: CallSource) -> Bool {
         guard enabled, !offers.shown.isEmpty else { return false }
         let now = Date()
-        guard let id = offers.cover(source, in: CalendarMeetings.alerts(at: now), at: now) else { return false }
-        if displayed?.id == id {
-            panel.hideOffer(id: id)
-            displayed = nil
-        }
-        return true
+        return offers.cover(source, in: CalendarMeetings.alerts(at: now), at: now) != nil
     }
 
     private func refresh() {
@@ -93,27 +88,32 @@ public final class MeetingNotifications {
             return
         }
         let id = alert.id
-        guard panel.occurrence != id || displayed?.title != alert.meeting.title else { return }
+        guard panel.occurrence != id || displayed?.title != alert.meeting.title ||
+              displayed?.source != alert.joinedSource else { return }
         let time = Text(alert.meeting.start, style: .time)
         let message = alert.meeting.join.map { Text("\($0.app) · \(time)") } ?? time
         panel.show(id: id, title: alert.meeting.title, message: message, primary: alert.actionTitle,
                    secondary: "Dismiss", onPrimary: { [weak self] in self?.respond(id, record: true) },
                    onSecondary: { [weak self] in self?.respond(id, record: false) })
         if panel.occurrence == id {
-            displayed = (id, alert.meeting.title)
+            displayed = (id, alert.meeting.title, alert.joinedSource)
             offers.presented(id)
         }
     }
 
     private func respond(_ id: String, record shouldRecord: Bool) {
         guard panel.occurrence == id, offers.consume(id) else { return }
+        let joinedSource = displayed?.source
         panel.hideOffer(id: id)
         displayed = nil
         defer { refresh() }
         guard shouldRecord, enabled, !meetings.isRecording else { return }
         let now = Date()
         guard let alert = CalendarMeetings.alerts(at: now).first(where: { $0.id == id && $0.isCurrent(at: now) }) else { return }
-        record(alert.meeting)
+        // Detection can change before its queued refresh redraws the button.
+        let source = meetings.detectedSource.flatMap { alert.matches($0) ? $0 : nil }
+        guard joinedSource == nil || joinedSource == source else { return }
+        record(alert.meeting, source)
     }
 }
 #endif
