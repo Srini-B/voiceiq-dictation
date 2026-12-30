@@ -130,9 +130,7 @@ final class TinyASR {
                 } else { quiet += frame.count }
                 pending.append(contentsOf: frame)
                 frame.removeAll(keepingCapacity: true)
-                if detecting && (pending.count >= limit || quiet == pause) {
-                    try emit(output, finish: quiet == pause && pending.count > quiet)
-                }
+                if detecting && (pending.count >= limit || quiet == pause) { try emit(output) }
             }
             if finish { pending.append(contentsOf: frame); frame.removeAll() }
             if finish || !detecting { try emit(output, finish: finish) }
@@ -148,25 +146,28 @@ final class TinyASR {
                 if status == 1, current == nil || (confidence >= 0.35 && pending.count - quiet >= 16_000) {
                     current = code.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
                 }
-                if current == nil {
-                    // TinyLID needs 250 ms of speech. Keep an onset that straddles
-                    // the window; at the end let ASR itself judge a short phrase.
-                    if !finish {
-                        let skip = max(0, pending.count - 8_000)
-                        position += skip
-                        pending.removeFirst(skip)
-                        return
-                    }
-                    current = candidates.split(separator: ",").first.map(String.init)
-                }
-                detecting = false
+                // An opening click or short word isn't a language decision.
+                // Keep it with the next phrase until we reach the window limit.
+                if current == nil && !finish && pending.count < limit { return }
+                detecting = current == nil
             }
-            guard let current, let name = choices[current],
+            guard let code = current ?? candidates.split(separator: ",").first.map(String.init),
+                  let name = choices[code],
                   let pack = TinyASRPack.packs.first(where: { $0.name == name }) else { throw unavailable }
-            if language == nil { language = current } else if language != current { language = "mul" }
-            try output(pack, current, pending, position)
-            position += pending.count
-            pending.removeAll(keepingCapacity: true)
+            if detecting && !finish {
+                // Give the recognizer even sub-250 ms speech, keeping only the
+                // last half second for an onset crossing the detection boundary.
+                // This provisional decoder doesn't count as a detected language.
+                let count = pending.count - 8_000
+                try output(pack, code, Array(pending.prefix(count)), position)
+                position += count
+                pending.removeFirst(count)
+            } else {
+                if language == nil { language = code } else if language != code { language = "mul" }
+                try output(pack, code, pending, position)
+                position += pending.count
+                pending.removeAll(keepingCapacity: true)
+            }
         }
     }
 

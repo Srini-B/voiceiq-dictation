@@ -101,6 +101,26 @@ final class CloudDictationTests: XCTestCase {
         let bilingual = URL(fileURLWithPath: path)
         let mic = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedET.wav"))
         let system = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedTE.wav"))
+        let tamil = try system.samples(0...5).map { Float($0) / 32768 }
+        for live in [false, true] {
+            for switching in [false, true] {
+                var auto = choice
+                auto.switching = switching
+                let router = try TinyASR.Router(choice: auto, live: live)
+                let window = (live ? 4 : 30) * 16_000
+                var opening = [Float](repeating: 0, count: window)
+                opening[20] = 0.6
+                var received = [Float]()
+                func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
+                    XCTAssertEqual(position, received.count)
+                    received += chunk
+                }
+                try router.append(opening, output: collect)
+                try router.append(tamil, finish: true, output: collect)
+                XCTAssertEqual(router.language, "ta")
+                XCTAssertTrue(received == opening + tamil)
+            }
+        }
         let call = CallAudio(mic: mic, system: system, micIsEchoFree: true, detectedCall: true)
         XCTAssertTrue(call.isOnline)
         let worker = MeetingTranscriber(client: CloudClients.keyless.gemini, diarizeFarSide: { _ in
@@ -163,7 +183,7 @@ final class CloudDictationTests: XCTestCase {
             let samples = [Float](repeating: 0, count: leading) + ending
             var delivered = [Float]()
             func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
-                XCTAssertEqual(position + chunk.count, samples.count)
+                XCTAssertEqual(position, delivered.count)
                 delivered += chunk
             }
             try router.append(Array(samples.prefix(64_000)), output: collect)
