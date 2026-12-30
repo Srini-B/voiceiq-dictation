@@ -319,7 +319,10 @@ the end of a calendar event and a withdrawn offer never arm it.
 
 After Leave, the app or browser can stay open. If its audio input, output
 and process I/O have stopped for 5 s and both tracks are quiet for 5 s,
-the pill asks **Did the meeting end?** for up to 10 s. Choose **Stop now**
+the calendar alert panel asks **Did the meeting end?** for up to 10 s.
+It shows the recorded invite title, or the app or site when no title is
+available. The recording pill keeps its normal controls and warnings.
+End prompts work even when calendar start alerts are off. Choose **Stop now**
 to finish or **Keep recording** to suppress automatic stop. Ignoring the
 question leaves the normal deadline unchanged. The question appears about
 5–10 s after audio stops, even if the call tab was in the background. A
@@ -329,11 +332,11 @@ question because Core Audio reports processes, not individual tabs.
 
 - If the app stays open, automatic stop requires 20 s without live call audio
   and 45 s of quiet on both tracks (about −40 dBFS, `SoundClock`). These
-  overlap, then the pill counts down 30 s. FaceTime and relayed phone calls
+  overlap, then the panel counts down 30 s. FaceTime and relayed phone calls
   skip the early question and use this slower path because system services
   can carry the call after the window or app closes.
 - If the app or whole browser seen live exits and no matching audio process
-  remains for 5 s, both tracks must also be quiet for 5 s. The pill then
+  remains for 5 s, both tracks must also be quiet for 5 s. The panel then
   counts down 10 s. Expect about 15–20 s from exit in a quiet room.
 
 Stop now finishes immediately. Keep recording suppresses both paths until
@@ -585,9 +588,9 @@ discards without that confirmation. From Hex (`01e5209b`).
 
 **The pill's buttons.** The pill's panel never becomes key, so macOS draws
 system bordered buttons there in their inactive grey: Discard and Keep
-looked the same. Start, Stop now, Keep recording, Keep and Discard are
+looked the same. Start, Keep and Discard are
 `PillChip`s, capsules the pill fills itself: blue `#0B57D0` for Start, red
-`#B3261E` for Stop now and Discard (white text at 6.4:1 and 6.5:1; the
+`#B3261E` for Discard (white text at 6.4:1 and 6.5:1; the
 brand red `gRed` gives 3.9:1), and a grey tint for the others. The
 recording pill's level bars are one colour, the Meetings window meter's
 green (`gGreen`).

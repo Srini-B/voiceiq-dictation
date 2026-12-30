@@ -53,7 +53,7 @@ struct PillView: View {
 
     private var hasInteractiveControls: Bool {
         switch model.state {
-        case .idleDot, .listening(locked: true), .meetingPrompt, .meetingRecording, .meetingEnding: return true
+        case .idleDot, .listening(locked: true), .meetingPrompt, .meetingRecording: return true
         default: return false
         }
     }
@@ -187,11 +187,6 @@ struct PillView: View {
             .animation(nil, value: micMute.isMuted && expanded)
             .animation(nil, value: lowDiskSpace)
             .animation(nil, value: pausedAt)
-
-        case .meetingEnding(let until):
-            pillSurface {
-                MeetingEndingContent(until: until)
-            }
 
         case .meetingNotes:
             beacon(ring: nil) {
@@ -359,8 +354,6 @@ struct PillView: View {
         case .meetingPrompt(let name): return "Meeting detected in \(name)"
         case let .meetingRecording(_, pausedAt, micMute, low):
             return (pausedAt == nil ? "Recording meeting" : "Meeting paused") + (micMute.statusText.map { ", \($0)" } ?? "") + (low ? ", low disk space, recording may stop" : "")
-        case .meetingEnding(nil): return "Did the meeting end? Still recording."
-        case .meetingEnding: return "Meeting ended — stopping the recording soon"
         case .meetingNotes: return "Making meeting notes"
         }
     }
@@ -550,7 +543,6 @@ extension Notification.Name {
     static let pillMeetingAccepted = Notification.Name("io.blue.voiceiq.pill.meeting.accept")
     static let pillMeetingDismissed = Notification.Name("io.blue.voiceiq.pill.meeting.dismiss")
     static let pillMeetingStopTapped = Notification.Name("io.blue.voiceiq.pill.meeting.stop")
-    static let pillMeetingKeepTapped = Notification.Name("io.blue.voiceiq.pill.meeting.keep")
     static let pillMeetingDiscardTapped = Notification.Name("io.blue.voiceiq.pill.meeting.discard")
     static let pillMeetingMuteTapped = Notification.Name("io.blue.voiceiq.pill.meeting.mute")
 }

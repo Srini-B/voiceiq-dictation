@@ -153,10 +153,6 @@ public final class MicTap: @unchecked Sendable {
         }
     }
 
-    var recordingInput: AudioDeviceID? {
-        control.sync { deviceID == kAudioObjectUnknown ? nil : deviceID }
-    }
-
     func toggleMute(displayed: RecordingMic) {
         // Silence immediately. An earlier in-flight refresh must not reopen
         // the track before the request reaches the control queue.

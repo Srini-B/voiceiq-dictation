@@ -72,8 +72,11 @@ import VoiceIQSpeech
     private var mic: MicTap?, system: SystemAudioTap?
     private var writeFailure: MeetingWriteFailure?
     private var currentFolder: URL?, currentMeta: MeetingMeta?
-    /// Set while a recorded call has ended and the recording counts down to
-    /// stopping; nil otherwise. The pill shows Stop now and Keep recording.
+    public var recordingTitle: String {
+        if let title = currentMeta?.calendarEvent?.title, !title.isEmpty { return title }
+        return currentMeta?.source.map(Self.name) ?? "Meeting"
+    }
+    /// The end panel counts down to this deadline while the pill stays live.
     @Published public private(set) var endingAt: Date?
     /// An early question only. Ignoring it doesn't start a countdown.
     @Published public private(set) var asksToStop = false
@@ -116,11 +119,6 @@ import VoiceIQSpeech
         dictationDrain = coordinator.$capturesInFlight.filter { $0 == 0 }.sink { [weak self] _ in
             self?.mic?.finishDictationDrain()
         }
-    }
-
-    public func monitorInputMute(_ show: @escaping @MainActor @Sendable (String?) -> Void) async {
-        guard let mic else { return }
-        await InputMuteWarning.monitor(device: { mic.recordingInput }, show: show)
     }
 
     public func toggleMicMute(displayed: RecordingMic) {

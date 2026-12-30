@@ -34,43 +34,6 @@ struct MeetingPromptContent: View {
     }
 }
 
-/// Ask first when audio stops. Only show a countdown once one is armed.
-struct MeetingEndingContent: View {
-    let until: Date?
-
-    var body: some View {
-        HStack(spacing: VoiceIQUI.Spacing.s) {
-            Image(systemName: "phone.down.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(VoiceIQUI.Colors.error)
-            Group {
-                if let until {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text("Meeting ended · Stopping in \(max(0, Int(until.timeIntervalSince(context.date).rounded(.up))))s")
-                    }
-                } else {
-                    Text("Did the meeting end?")
-                }
-            }
-            .font(VoiceIQUI.TypeScale.label())
-            .foregroundStyle(VoiceIQUI.Colors.onSurface)
-            .monospacedDigit()
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            PillChip(title: "Stop now", role: .destructive) {
-                NotificationCenter.default.post(name: .pillMeetingStopTapped, object: nil)
-            }
-            .layoutPriority(1)
-            .accessibilityLabel("Stop recording now and make meeting notes")
-            // Never squeezed or cut beside Stop now.
-            PillChip(title: "Keep recording", role: .neutral) {
-                NotificationCenter.default.post(name: .pillMeetingKeepTapped, object: nil)
-            }
-            .layoutPriority(1)
-        }
-    }
-}
-
 /// A stopped meeting's notes are being made in the background. The success
 /// check replaces it when they are saved; before this nothing showed between
 /// Stop and the check with the Meetings window closed (Fable, M6).

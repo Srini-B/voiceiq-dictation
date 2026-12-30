@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SwiftUI
 import VoiceIQCore
 
 /// Puts meetings on the pill: the "record it?" offer when a call is noticed,
@@ -15,6 +16,7 @@ final class MeetingHUDController {
     private var cancellables: Set<AnyCancellable> = []
     private var pendingPrompt: CallSource?
     private var promptDismiss: Task<Void, Never>?
+    private var endOfferID: String?
     var notifications: MeetingNotifications?
 
     /// Set by DictationController: paint a pill state (honours the idle-dot preference).
@@ -40,8 +42,6 @@ final class MeetingHUDController {
 
     /// The pill state that stands in for the idle dot while a meeting records.
     var restingState: PillState? {
-        if let until = meetings.endingAt { return .meetingEnding(until: until) }
-        if meetings.asksToStop && !meetings.lowDiskSpace { return .meetingEnding(until: nil) }
         if meetings.isRecording {
             return .meetingRecording(since: meetings.timerStart, pausedAt: meetings.pausedAt,
                                      micMute: meetings.micMute, lowDiskSpace: meetings.lowDiskSpace)
@@ -64,7 +64,10 @@ final class MeetingHUDController {
             .sink { [weak self] phase in self?.phaseChanged(phase) }
             .store(in: &cancellables)
         meetings.$endingAt.combineLatest(meetings.$asksToStop)
-            .combineLatest(meetings.$micMute, meetings.$lowDiskSpace, meetings.$pausedAt)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshEndOffer() }
+            .store(in: &cancellables)
+        meetings.$micMute.combineLatest(meetings.$lowDiskSpace, meetings.$pausedAt)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshRecording() }
             .store(in: &cancellables)
@@ -91,13 +94,43 @@ final class MeetingHUDController {
                 self?.meetings.toggleMicMute(displayed: displayed)
             }
         }
-        center.addObserver(forName: .pillMeetingKeepTapped, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.meetings.keepRecordingAfterCallEnd() }
-        }
         // Posted only by the pill's confirmed Discard.
         center.addObserver(forName: .pillMeetingDiscardTapped, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.meetings.discardRecording() }
         }
+    }
+
+    private func refreshEndOffer() {
+        guard let panel = notifications?.panel else { return }
+        if let endOfferID { panel.hideOffer(id: endOfferID) }
+        endOfferID = nil
+        let phase = meetings.phase, deadline = meetings.endingAt
+        guard case .recording = phase, deadline != nil || meetings.asksToStop else { return }
+
+        let id = UUID().uuidString
+        endOfferID = id
+        let message: Text
+        let announcement: String
+        if let deadline {
+            let now = Date()
+            let remaining = Text(timerInterval: min(now, deadline)...deadline, countsDown: true)
+            message = Text("Recording stops in \(remaining)")
+            let seconds = max(1, Int(deadline.timeIntervalSince(now).rounded(.up)))
+            announcement = "Recording stops in \(seconds) seconds unless you keep recording."
+        } else {
+            message = Text("Did the meeting end? Still recording.")
+            announcement = "Did the meeting end? Still recording. Choose Stop now or Keep recording."
+        }
+        // A click queued before a reconnect or a new recording must do nothing.
+        let respond: (Bool) -> Void = { [weak self] stop in
+            guard let self, endOfferID == id, meetings.phase == phase, meetings.endingAt == deadline,
+                  deadline != nil || meetings.asksToStop else { return }
+            if stop { meetings.stopRecording() } else { meetings.keepRecordingAfterCallEnd() }
+        }
+        panel.show(id: id, title: meetings.recordingTitle, message: message,
+                   primary: "Stop now", secondary: "Keep recording",
+                   onPrimary: { respond(true) }, onSecondary: { respond(false) })
+        if !hud.dictationMicIsOpen { hud.announce(announcement) }
     }
 
     /// Option-M.
@@ -178,7 +211,7 @@ final class MeetingHUDController {
             // shows the check only when they are saved.
             if !dictationIsActive() {
                 switch hud.model.state {
-                case .meetingRecording, .meetingEnding: setPill(restingPill())
+                case .meetingRecording: setPill(restingPill())
                 default: break
                 }
             }

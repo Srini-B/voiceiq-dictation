@@ -82,8 +82,10 @@ through 53.6 s after audio stopped. After reconnecting and stopping audio
 again, Stop now finished the same 167.14 s recording. The runner restored
 the installed app and settings. No Safari or live vendor calls were tested.
 
-![Live recording](../docs/images/pill-meeting-live.png)
+## 2026-12-30: Share the calendar panel
 
-![Optional stop question](../docs/images/pill-meeting-question.png)
-
-![Automatic countdown](../docs/images/pill-meeting-countdown.png)
+After #499, the question and countdown use the same nonactivating panel as
+the invite. The pill continues to show recording status, mute and disk
+warnings instead of a second alert. A timer updates the countdown without
+replacing the buttons. Each action checks the prompt ID, recording and
+deadline so an old click cannot stop a later recording.
