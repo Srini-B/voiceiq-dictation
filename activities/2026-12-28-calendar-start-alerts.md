@@ -90,3 +90,17 @@ the pill (Medium), and loss of detection before redraw could reopen the URL
 handoff. Both synthetic replays failed before this change and passed after.
 94,510 input + 40,915 output = 135,425 tokens (38,568 thinking), 307,313 cache
 reads. Weekly remaining 66% → 65%, five-hour 91% → 88%.
+
+## 2026-12-31: Restore call offers after a failed start
+
+The 0.31.0 review found that a failed recording start blocked the next
+call callback. Without that callback, the calendar refresh removed an
+unanswered invite when the user joined elsewhere. Let a new call replace
+the failed phase just as it replaces idle. Quiet calls and active recordings
+still suppress offers. The regression uses a file in place of the meetings
+directory to force a storage failure before opening an audio device.
+
+On the Mac mini, the test alone saw no Zoom offer and the phase stayed
+failed. With the fix, all 39 call, calendar and microphone tests passed,
+as did both unsigned builds and the plist check. Neon passed at 98/100
+with no open findings. No live calls or calendar data were used.

@@ -782,8 +782,8 @@ import VoiceIQSpeech
                 return
             }
             switch phase {
-            case .idle, .callDetected: phase = .callDetected(source); onCallDetected?(source)
-            case .recording, .failed: return
+            case .idle, .failed, .callDetected: phase = .callDetected(source); onCallDetected?(source)
+            case .recording: return
             }
         } else if case .callDetected = phase {
             phase = .idle

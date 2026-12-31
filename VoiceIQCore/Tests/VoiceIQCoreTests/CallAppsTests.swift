@@ -1,4 +1,5 @@
 #if os(macOS)
+import AVFoundation
 import os
 import XCTest
 @testable import VoiceIQCore
@@ -21,6 +22,24 @@ final class CallAppsTests: XCTestCase {
         let second = try XCTUnwrap(detector.beginPoll())
         second((zoom, true))
         XCTAssertEqual(changes, [zoom])
+    }
+
+    @MainActor func testFailedRecordingStartStillOffersTheNextCall() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        // A file in place of the meetings directory fails creation before audio capture.
+        try Data().write(to: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let meetings = MeetingEngine(clients: .keyless, store: MeetingStore(root: root))
+        meetings.microphoneStatus = { .authorized }
+        meetings.startRecording(event: .init(title: "Planning", attendees: []))
+        guard case .failed = meetings.phase else { return XCTFail("Expected a failed start") }
+
+        let zoom = CallSource.app(bundleID: "us.zoom.xos", name: "Zoom")
+        var offers: [CallSource] = []
+        meetings.onCallDetected = { offers.append($0) }
+        meetings.detected(zoom)
+        XCTAssertEqual(offers, [zoom])
+        XCTAssertEqual(meetings.phase, .callDetected(zoom))
     }
 
     @MainActor func testTurningOffOffersWithdrawsThePromptAndForgetsTheManualStartSource() {
