@@ -63,8 +63,10 @@ final class DeleteRulerSwipe {
     func move(to x: CGFloat) -> Bool {
         // With the caret blocked there is no ruler, but a drag past the threshold is
         // not a hold either: end it before repeat starts, so it deletes nothing and
-        // lifting doesn't tap (`lostCursor`).
-        if cursorBlocked, !lostCursor, startX - x >= 10 {
+        // lifting doesn't tap (`lostCursor`). A draft can arrive after touch-down: on
+        // an empty line, which no cursor check reaches, ask again now.
+        let blocked = cursorBlocked || line.isEmpty && !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
+        if blocked, !lostCursor, startX - x >= 10 {
             lostCursor = true
             return false
         }

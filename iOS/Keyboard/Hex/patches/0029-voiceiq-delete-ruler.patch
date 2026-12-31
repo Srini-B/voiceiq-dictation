@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2a..7d854c0 100644
+index d94bd2a..5e5c435 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,232 @@
+@@ -1,119 +1,234 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -87,8 +87,10 @@ index d94bd2a..7d854c0 100644
 -            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
 +        // With the caret blocked there is no ruler, but a drag past the threshold is
 +        // not a hold either: end it before repeat starts, so it deletes nothing and
-+        // lifting doesn't tap (`lostCursor`).
-+        if cursorBlocked, !lostCursor, startX - x >= 10 {
++        // lifting doesn't tap (`lostCursor`). A draft can arrive after touch-down: on
++        // an empty line, which no cursor check reaches, ask again now.
++        let blocked = cursorBlocked || line.isEmpty && !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
++        if blocked, !lostCursor, startX - x >= 10 {
 +            lostCursor = true
 +            return false
          }

@@ -519,6 +519,24 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.text, original, "Lifting must not tap")
     }
 
+    /// Delete goes down on an empty line with the caret free, then a draft arrives
+    /// and blocks it before the drag crosses the threshold: the drag still ends the
+    /// touch, and lifting deletes nothing.
+    func testDraftArrivingBeforeThresholdOnEmptyLineErasesNothing() throws {
+        let original = "first\n"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            TypingLogTouchSample(point: CGPoint(x: key.midX - steps * 11, y: key.midY), timestamp: 1)
+        }
+        plane.engine.canMoveDeleteCursor = { true }
+        plane.began(id: 1, sample: sample(0))
+        plane.engine.canMoveDeleteCursor = { false }
+        plane.moved(id: 1, sample: sample(2))
+        plane.ended(id: 1, sample: sample(2))
+        XCTAssertEqual(field.text, original, "Lifting must not tap")
+    }
+
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {
         let (field, plane, _) = try makeSwipePlane(context: "work!")
         let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame

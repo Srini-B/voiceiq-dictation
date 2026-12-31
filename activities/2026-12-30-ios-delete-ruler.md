@@ -180,6 +180,12 @@ previous head. The fixed Release Simulator suite passed 162 tests with one
 optional skip and six exclusions. On the same synthetic pending draft, a
 hold and reversal left 22 of 28 characters on 0.31.0 and none on 0.32.0.
 The fixed keyboard kept all 28 and the original marked range through lift.
+A further Neon Low: a draft arriving after Delete went down on an empty line
+or a selection left the block unseen, so the drag fell through to a tap. On
+an empty line the drag now asks again whether the caret may move; a new test
+caught the lost newline before the fix. The Release suite then passed 163
+tests with one optional skip and six exclusions. Field Zoo recorded no edits
+after the pending draft appeared, including through reversal and lift.
 
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
