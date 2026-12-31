@@ -14,6 +14,8 @@ final class TypingBridge: ObservableObject {
     @Published private(set) var deletePreview: DeletePreview?
 
     struct DeletePreview {
+        /// One per slide, so each slide's ruler appears afresh (`deleteRulerAppeared`).
+        let slide: Int
         let row: CGRect
         let keyWidth: CGFloat
         let offset: CGFloat
@@ -46,6 +48,11 @@ final class TypingBridge: ObservableObject {
     let dictation = KeyboardViewModel()
     let learning = DictationLearning()
     private(set) var keyboard: FullKeyboardView?
+    /// The slide whose ruler shows, its number, and the wait for the ruler's first frames
+    /// before the caret may move (`deleteRulerAppeared`).
+    private weak var previewSlide: DeleteRulerSwipe?
+    private var previewCount = 0
+    private var rulerFrames: CADisplayLink?
     /// VoiceiQ shows its own content in the suggestion row; Hex shows its strip again after
     /// the emoji panel or a selection, so this is applied again each time the strip refreshes.
     private var suggestionsHidden = false
@@ -82,14 +89,25 @@ final class TypingBridge: ObservableObject {
             return self.textBeforeWithDraft?() == nil && self.editor?.holdsEdits?() != true
                 && self.editor?.markedTextThisTurn?() != true
         }
+        // KeyboardView draws the ruler and reports it (`deleteRulerAppeared`).
+        view.plane.deletePreviewDrawsLater = true
         view.plane.onDeletePreview = { [weak self, weak view] slide in
+            guard let self else { return }
             guard let view, let slide, let key = view.engine.layout.key(.delete) else {
-                self?.deletePreview = nil
+                self.rulerFrames?.invalidate()
+                self.rulerFrames = nil
+                self.previewSlide = nil
+                self.deletePreview = nil
                 return
+            }
+            if slide !== self.previewSlide {
+                self.previewSlide = slide
+                self.previewCount += 1
             }
             let layout = view.engine.layout
             let row = layout.keys.filter { $0.row == key.row }.reduce(key.frame) { $0.union($1.frame) }
-            self?.deletePreview = DeletePreview(
+            self.deletePreview = DeletePreview(
+                slide: self.previewCount,
                 row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
                 offset: min(slide.distance, row.width - key.frame.width),
                 radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark
@@ -376,11 +394,38 @@ extension TypingBridge: @MainActor KeyboardTextTarget {
         }
     }
 
+    /// `KeyboardView` put the Delete ruler in its hierarchy. Two display frames later
+    /// it has been on screen at offset zero, and the caret may follow the finger.
+    func deleteRulerAppeared() {
+        guard let slide = previewSlide else { return }
+        rulerFrames?.invalidate()
+        var frames = 0
+        let ticker = FrameTicker { [weak self, weak slide] link in
+            frames += 1
+            guard frames >= 2 else { return }
+            link.invalidate()
+            guard let self, let slide else { return }
+            self.rulerFrames = nil
+            self.keyboard?.plane.deletePreviewDidAppear(slide)
+        }
+        let link = CADisplayLink(target: ticker, selector: #selector(FrameTicker.tick))
+        link.add(to: .main, forMode: .common)
+        rulerFrames = link
+    }
+
     func adjustTextPosition(byCharacterOffset offset: Int) {
         if let editor, !editor.runsNow({ [weak self] in self?.adjustTextPosition(byCharacterOffset: offset) }) { return }
         proxy?.adjustTextPosition(byCharacterOffset: offset)
         editor?.cursorMovedExternally()
     }
+}
+
+/// A display link's target that runs a closure on each frame.
+@MainActor
+private final class FrameTicker: NSObject {
+    private let onTick: @MainActor (CADisplayLink) -> Void
+    init(_ onTick: @escaping @MainActor (CADisplayLink) -> Void) { self.onTick = onTick }
+    @objc func tick(_ link: CADisplayLink) { onTick(link) }
 }
 
 struct HexKeyboardRepresentable: UIViewRepresentable {

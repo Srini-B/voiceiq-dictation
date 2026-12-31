@@ -15,6 +15,13 @@ final class DeleteRulerSwipe {
     private(set) var lostCursor = false
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
+    /// The ruler is on screen or on its way, at offset zero until the first step.
+    private(set) var isShown = false
+    /// The finger's latest x while the ruler is drawn for the first time; the caret
+    /// stays put until `releaseHold()`.
+    private(set) var heldX: CGFloat?
+    /// The ruler owns the keyboard: other keys and a tap on lift are off.
+    var ownsKeyboard: Bool { isActive || isShown }
 
     init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
         self.engine = engine
@@ -27,6 +34,23 @@ final class DeleteRulerSwipe {
             ? "" : target.documentContextBeforeInput ?? ""
         line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
         positions = [((before, target.documentContextAfterInput ?? ""), [])]
+    }
+
+    /// Whether a move to `x` would take the first step. Moves nothing.
+    func wouldStart(at x: CGFloat) -> Bool {
+        !lostCursor && !isActive && !line.isEmpty && startX - x >= 10
+    }
+
+    /// Shows the ruler before the caret moves, keeping the finger's latest x.
+    func hold(at x: CGFloat) {
+        isShown = true
+        heldX = x
+    }
+
+    /// Ends the hold and returns the latest x to step to, if any.
+    func releaseHold() -> CGFloat? {
+        defer { heldX = nil }
+        return heldX
     }
 
     @discardableResult

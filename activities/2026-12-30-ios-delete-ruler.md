@@ -147,6 +147,21 @@ modifiers or joiners still hid the base. The ruler now rejects those
 ambiguous joins for letters and emoji. The clipped cases failed before
 the change and the same Release suite passed afterwards.
 
+On 31 December Cyron saw the caret move about 260 ms before the slider first
+appeared: the first step ran on the touch move and the ruler followed through
+SwiftUI. The ruler now shows at offset zero first, and the caret waits for its
+`onAppear` plus two display frames, then jumps to the finger’s latest position.
+This reverses the earlier choice to show the ruler only after a confirmed step;
+a refused first step now retracts it instead. A lift during the wait still
+deletes, but only up to the last reported move, so the lift point cannot add
+unseen characters, and cancellation still only restores. The Release Simulator
+suite passed 159 tests with one optional skip and six exclusions. In Field Zoo
+the blue Delete cap appeared before the first caret step. Returning to zero
+sent no edits. A second drag deleted only `ing` on lift. A third drag dismissed
+the ruler on the next same-tick move after the host added `!`, keeping the edit.
+Native highlighting stayed in a separate experiment: it selected within an
+active composition but could not safely extend into committed text.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

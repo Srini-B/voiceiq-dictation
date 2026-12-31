@@ -937,10 +937,19 @@ step and checks both sides of the caret before deleting. A host
 that changes or delays its context can prevent a commit or caret restoration.
 The preview stops at the current line or the edge of the context the host
 shares, whichever comes first. If repeated characters could make both sides
-look unchanged after a move, the keyboard skips that step. The ruler appears
-only after the host confirms movement. If the keyboard loses track of the
-caret mid-drag, it hides the ruler without waiting for lift and skips deletion.
-The keyboard’s own undo history
+look unchanged after a move, the keyboard skips that step. If the keyboard
+loses track of the caret mid-drag, it hides the ruler without waiting for lift
+and skips deletion. Past the 10-point threshold the ruler appears first, at
+offset zero, and the caret stays put until it is drawn: `KeyboardView`’s
+`onAppear` calls `TypingBridge.deleteRulerAppeared()`, which waits two display
+frames and then calls `KeyboardKeyPlaneView.deletePreviewDidAppear(_:)`. Moves
+meanwhile only keep the finger’s latest position, and the first step goes
+straight there. A lift before that frame still takes the steps up to the
+last reported move, never further to the lift point, and deletes no more than
+the lift point allows; cancellation never steps or deletes. If the host refuses the first step, the ruler
+retracts and lifting does not tap. Only a host that sets
+`deletePreviewDrawsLater` (`TypingBridge`) waits; elsewhere, as in the engine
+tests, steps start at once. The keyboard’s own undo history
 clears on cursor movement as it does for the trackpad.
 `TypingBridge` uses the actual Delete row’s
 frames, so the ruler needs no extra keyboard height.

@@ -63,9 +63,11 @@ struct KeyboardView: View {
                 // retracts into it, so the keys never show through it. Only showing and
                 // hiding animate; the slide under the finger follows it unanimated. The
                 // z-index keeps the outgoing ruler above the keys until it is gone.
+                // Each slide gets its own ruler, and the caret waits until it is drawn.
                 DeleteRuler(preview: preview)
                     .padding(.leading, preview.row.minX)
                     .padding(.top, preview.row.minY)
+                    .onAppear { typing.deleteRulerAppeared() }
                     .transition(.asymmetric(
                         insertion: RulerReveal.from(preview.keyWidth, in: preview.row)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.12)),
@@ -73,6 +75,7 @@ struct KeyboardView: View {
                             .animation(reduceMotion ? nil : .easeIn(duration: 0.1))
                     ))
                     .zIndex(1)
+                    .id(preview.slide)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
