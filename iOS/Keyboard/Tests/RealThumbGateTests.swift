@@ -148,6 +148,61 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.text, "See you Frida!y ")
     }
 
+    /// The ruler waits for its first frame (`deletePreviewDrawsLater`). A finger that
+    /// rebounds under the threshold meanwhile still has the cursor checked when the
+    /// frame lands, so a host edit made during the wait hides the ruler at once.
+    func testDeleteRulerReboundDuringFirstFrameStillChecksTheCursor() throws {
+        let original = "See you Friday after work!"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            TypingLogTouchSample(point: CGPoint(x: key.midX - steps * 11, y: key.midY), timestamp: 1)
+        }
+        var previewVisible = false
+        plane.deletePreviewDrawsLater = true
+        plane.onDeletePreview = { previewVisible = $0 != nil }
+        plane.began(id: 1, sample: sample(0))
+        plane.moved(id: 1, sample: sample(1.5))
+        XCTAssertTrue(previewVisible)
+        let slide = try XCTUnwrap(plane.deleteSwipe)
+        field.insertText("?")
+        plane.moved(id: 1, sample: sample(0.5))
+        plane.deletePreviewDidAppear(slide)
+        XCTAssertEqual(plane.deleteSwipe?.lostCursor, true, "The rebound must still check the cursor")
+        XCTAssertFalse(previewVisible, "A host edit during the first frame must hide the ruler")
+        plane.ended(id: 1, sample: sample(0.5))
+        XCTAssertEqual(field.text, original + "?")
+    }
+
+    /// A lift before the ruler's first frame steps only as far as both the last move
+    /// and the lift reach: back at the start, no step and no haptic tick.
+    func testDeleteRulerEarlyLiftStepsNoFurtherThanTheLift() throws {
+        let original = "See you Friday after work!"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            TypingLogTouchSample(point: CGPoint(x: key.midX - steps * 11, y: key.midY), timestamp: 1)
+        }
+        var ticks = 0
+        plane.engine.onSelectionStep = { ticks += 1 }
+        plane.deletePreviewDrawsLater = true
+        plane.onDeletePreview = { _ in }
+
+        plane.began(id: 1, sample: sample(0))
+        plane.moved(id: 1, sample: sample(3))
+        plane.ended(id: 1, sample: sample(0))
+        XCTAssertEqual(ticks, 0, "A lift back at the start must take no step")
+        XCTAssertEqual(field.text, original)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+
+        plane.began(id: 2, sample: sample(0))
+        plane.moved(id: 2, sample: sample(3))
+        plane.ended(id: 2, sample: sample(1))
+        XCTAssertEqual(ticks, 1, "A shorter lift must step only as far as the lift")
+        XCTAssertEqual(field.text, "See you Friday after work")
+        XCTAssertEqual(field.documentContextAfterInput, "")
+    }
+
     func testDeleteRulerChecksHostMovement() throws {
         let (field, plane, _) = try makeSwipePlane(context: "first\nabcdefghi")
         let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
@@ -172,11 +227,15 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.documentContextAfterInput, "efghi")
         plane.cancelled(id: 10, sample: left)
         XCTAssertEqual(field.documentContextAfterInput, "")
+        // With the caret blocked (a pending draft) a drag past the threshold is
+        // consumed: no ruler, no repeat, and no tap on lift.
         plane.engine.canMoveDeleteCursor = { false }
         plane.began(id: 11, sample: down)
         plane.moved(id: 11, sample: left)
         plane.ended(id: 11, sample: left)
-        XCTAssertEqual(field.text, "first\nabcdefgh")
+        XCTAssertEqual(field.text, "first\nabcdefghi")
+        try tapCentered(.delete, on: plane, id: 30, at: 1.2)
+        XCTAssertEqual(field.text, "first\nabcdefgh", "A tap is still ordinary Delete")
 
         // A bounded window of identical letters cannot confirm even one step.
         plane.engine.canMoveDeleteCursor = { true }
@@ -433,6 +492,31 @@ final class RealThumbGateTests: XCTestCase {
             XCTAssertEqual(field.text, text)
             XCTAssertEqual(field.utf16Cursor, text.utf16.count)
         }
+    }
+
+    /// A pending dictation draft blocks the caret, so there is no ruler. A Delete drag
+    /// past the threshold, held past the repeat delay and brought back to the start,
+    /// must erase nothing: on b21a51e1 the drag was ignored and repeat wiped the field.
+    func testBlockedCursorDeleteDragHeldPastRepeatErasesNothing() async throws {
+        let original = "See you Friday after work!"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        plane.engine.canMoveDeleteCursor = { false }
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            TypingLogTouchSample(point: CGPoint(x: key.midX - steps * 11, y: key.midY), timestamp: 1)
+        }
+        plane.began(id: 1, sample: sample(0))
+        defer { plane.cancelAllTouches() }
+        plane.moved(id: 1, sample: sample(2))
+        // Hold well past `repeatDelay` (0.36 s) and several repeat intervals.
+        let hold = XCTestExpectation(description: "hold past repeat")
+        hold.isInverted = true
+        let result = await XCTWaiter.fulfillment(of: [hold], timeout: FullKeyboardEngine.repeatDelay + 0.5)
+        XCTAssertEqual(result, .completed)
+        XCTAssertEqual(field.text, original, "Repeat must not run after a blocked drag")
+        plane.moved(id: 1, sample: sample(0))
+        plane.ended(id: 1, sample: sample(0))
+        XCTAssertEqual(field.text, original, "Lifting must not tap")
     }
 
     func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {

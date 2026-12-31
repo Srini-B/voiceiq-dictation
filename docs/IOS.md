@@ -920,6 +920,10 @@ and its starting point is what will go. Slide right to keep characters again.
 Lift to delete: taking two characters from “work!” leaves “wor”.
 Return to the start or cancel to keep everything.
 Tap Delete for the usual backspace, or hold still for accelerating repeat.
+While a dictation draft is pending the keyboard may not move the caret, so
+there is no ruler. A drag past 10 points then ends the touch before repeat
+starts: it deletes nothing and lifting does not tap. A tap or a stationary
+hold still deletes as usual.
 
 `DeleteRulerSwipe` snapshots the context iOS supplies. The public
 [`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)
@@ -940,13 +944,18 @@ shares, whichever comes first. If repeated characters could make both sides
 look unchanged after a move, the keyboard skips that step. If the keyboard
 loses track of the caret mid-drag, it hides the ruler without waiting for lift
 and skips deletion. Past the 10-point threshold the ruler appears first, at
-offset zero, and the caret stays put until it is drawn: `KeyboardView`’s
-`onAppear` calls `TypingBridge.deleteRulerAppeared()`, which waits two display
-frames and then calls `KeyboardKeyPlaneView.deletePreviewDidAppear(_:)`. Moves
-meanwhile only keep the finger’s latest position, and the first step goes
-straight there. A lift before that frame still takes the steps up to the
-last reported move, never further to the lift point, and deletes no more than
-the lift point allows; cancellation never steps or deletes. If the host refuses the first step, the ruler
+offset zero, and the caret stays put until it is drawn. The field must still
+read as it did at touch-down, so a host edit before the threshold shows no
+ruler and ends the touch without a tap. `KeyboardView`’s `onAppear` calls
+`TypingBridge.deleteRulerAppeared(_:)` with its slide number, which waits two
+display frames and then calls `KeyboardKeyPlaneView.deletePreviewDidAppear(_:)`;
+a ruler from an earlier slide releases nothing. Moves meanwhile only keep the
+finger’s latest position, and the first step goes straight there. A finger
+back under the threshold by then still has the caret checked. A lift before
+that frame steps only as far as both the last reported move and the lift
+reach, so a lift back at the start takes no step and no haptic tick;
+cancellation never steps or deletes. The ruler’s retracting clip narrows its
+margin with its width, so it shrinks to nothing. If the host refuses the first step, the ruler
 retracts and lifting does not tap. Only a host that sets
 `deletePreviewDrawsLater` (`TypingBridge`) waits; elsewhere, as in the engine
 tests, steps start at once. The keyboard’s own undo history

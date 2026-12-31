@@ -162,6 +162,25 @@ the ruler on the next same-tick move after the host added `!`, keeping the edit.
 Native highlighting stayed in a separate experiment: it selected within an
 active composition but could not safely extend into committed text.
 
+Neon scored the timing change 82 with two Medium and three Low findings. A
+finger that rebounded under 10 points during the two-frame wait skipped the
+cursor check; the check now runs once the ruler shows. An early lift stepped
+to the last held position, ticking and moving the caret even when the lift
+came back to the start; it now steps only as far as both reach. A host edit
+before the threshold could flash the ruler; the start now verifies the field
+first. A late `onAppear` from an earlier slide could release the current one;
+it now carries its slide number. The retracting clip lost its last 4 points
+in one frame; its margin now shrinks with it. A Simulator run on b21a51e1 also
+found data loss: with a pending draft the caret is blocked, so a Delete drag
+was ignored and hold-repeat then wiped the field even after the finger came
+back. Such a drag now ends the touch before repeat, with no tap on lift; the
+existing check that expected a tap after a blocked drag now expects none. New
+tests cover both Medium findings and the blocked drag. They failed on the
+previous head. The fixed Release Simulator suite passed 162 tests with one
+optional skip and six exclusions. On the same synthetic pending draft, a
+hold and reversal left 22 of 28 characters on 0.31.0 and none on 0.32.0.
+The fixed keyboard kept all 28 and the original marked range through lift.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.

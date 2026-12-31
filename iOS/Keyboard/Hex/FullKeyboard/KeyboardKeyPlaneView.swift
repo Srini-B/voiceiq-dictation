@@ -992,11 +992,12 @@ final class KeyboardKeyPlaneView: UIView {
         let slide = deleteSwipe
         deleteSwipe = nil
         guard let slide else { return }
-        // A fast slide can lift before the ruler's first frame. Take the steps up to
-        // the last move it reported, never further to the lift point, so it still
-        // deletes what was dragged; `finish` keeps a shorter lift shorter. A
-        // cancellation never steps or deletes.
-        if let held = slide.releaseHold(), liftX != nil { slide.move(to: held) }
+        // A fast slide can lift before the ruler's first frame. Step only as far as
+        // both the last reported move and the lift reach (the larger x is the shorter
+        // drag), so a lift back at the start takes no step and no haptic tick;
+        // `finish` deletes no more than the lift allows. A cancellation never steps
+        // or deletes.
+        if let held = slide.releaseHold(), let liftX { slide.move(to: max(held, liftX)) }
         if slide.ownsKeyboard { onDeletePreview?(nil) }
         if slide.isActive { slide.finish(liftX: liftX) }
     }

@@ -13,6 +13,8 @@ final class DeleteRulerSwipe {
     private typealias Cursor = (left: String, right: String)
     private var positions: [(context: Cursor, path: [Cursor])]
     private(set) var lostCursor = false
+    /// The keyboard may not move the caret now (VoiceiQ: a pending dictation draft).
+    private let cursorBlocked: Bool
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
     /// The ruler is on screen or on its way, at offset zero until the first step.
@@ -30,15 +32,19 @@ final class DeleteRulerSwipe {
         step = min(12, max(10, engine.layout.letterWidth / 3))
         let target = engine.target
         document = target.documentIdentifier
-        before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
+        cursorBlocked = !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
+        before = engine.layout.isNumberPad || cursorBlocked || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
             ? "" : target.documentContextBeforeInput ?? ""
         line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
         positions = [((before, target.documentContextAfterInput ?? ""), [])]
     }
 
-    /// Whether a move to `x` would take the first step. Moves nothing.
+    /// Whether a move to `x` would take the first step. Moves nothing, but checks
+    /// that the field is still as the touch found it, so a host edit made before
+    /// the threshold never flashes the ruler.
     func wouldStart(at x: CGFloat) -> Bool {
-        !lostCursor && !isActive && !line.isEmpty && startX - x >= 10
+        guard !lostCursor, !isActive, !line.isEmpty, startX - x >= 10 else { return false }
+        return verifiedCursor() != nil
     }
 
     /// Shows the ruler before the caret moves, keeping the finger's latest x.
@@ -55,8 +61,16 @@ final class DeleteRulerSwipe {
 
     @discardableResult
     func move(to x: CGFloat) -> Bool {
+        // With the caret blocked there is no ruler, but a drag past the threshold is
+        // not a hold either: end it before repeat starts, so it deletes nothing and
+        // lifting doesn't tap (`lostCursor`).
+        if cursorBlocked, !lostCursor, startX - x >= 10 {
+            lostCursor = true
+            return false
+        }
         let drag = min(CGFloat(line.count) * step, max(0, startX - x))
-        guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
+        // Once the ruler shows, a rebound under the threshold is still checked.
+        guard !lostCursor, !line.isEmpty, ownsKeyboard || drag >= 10 else { return false }
         let wanted = Int((drag / step).rounded())
         let initial = positions.count
         // The host can edit between samples even when the drag stays on one tick.
@@ -72,7 +86,7 @@ final class DeleteRulerSwipe {
             engine.onSelectionStep?()
         }
         distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
-        return isActive
+        return ownsKeyboard
     }
 
     private func readCursor() -> Cursor? {

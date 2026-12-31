@@ -396,8 +396,10 @@ extension TypingBridge: @MainActor KeyboardTextTarget {
 
     /// `KeyboardView` put the Delete ruler in its hierarchy. Two display frames later
     /// it has been on screen at offset zero, and the caret may follow the finger.
-    func deleteRulerAppeared() {
-        guard let slide = previewSlide else { return }
+    /// `number` is the ruler's `DeletePreview.slide`: a ruler from an earlier slide
+    /// that appears late releases nothing.
+    func deleteRulerAppeared(_ number: Int) {
+        guard number == previewCount, let slide = previewSlide else { return }
         rulerFrames?.invalidate()
         var frames = 0
         let ticker = FrameTicker { [weak self, weak slide] link in

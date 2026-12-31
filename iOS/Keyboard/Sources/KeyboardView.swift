@@ -67,7 +67,7 @@ struct KeyboardView: View {
                 DeleteRuler(preview: preview)
                     .padding(.leading, preview.row.minX)
                     .padding(.top, preview.row.minY)
-                    .onAppear { typing.deleteRulerAppeared() }
+                    .onAppear { typing.deleteRulerAppeared(preview.slide) }
                     .transition(.asymmetric(
                         insertion: RulerReveal.from(preview.keyWidth, in: preview.row)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.12)),
@@ -248,9 +248,11 @@ private struct RulerReveal: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let width = from + (row.width - from) * progress
-        // A little past the row, so the backdrop and the cap's shadow stay whole.
+        // A little past the row, so the backdrop and the cap's shadow stay whole. The
+        // margin shrinks with the width, so the last sliver animates out to nothing.
+        let margin = min(4, max(0, width))
         let shown = width > 0
-            ? CGRect(x: row.maxX - width, y: row.minY, width: width, height: row.height).insetBy(dx: -4, dy: -4)
+            ? CGRect(x: row.maxX - width, y: row.minY, width: width, height: row.height).insetBy(dx: -margin, dy: -4)
             : .zero
         content.clipShape(Path(shown))
     }
