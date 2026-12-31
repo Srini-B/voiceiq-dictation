@@ -1854,9 +1854,60 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
-    func testLegacyWithoutWriterDoesNotSkipTheLiveWriter() async throws {
+    func testDictationCleanupOffKeepsWordsAndDictionaryWithoutWriter() async throws {
         let settings = SettingsStore()
-        UserDefaults.standard.set("none", forKey: "cleanupSource")
+        settings.setTidyStyle(.lists)
+        _ = DictionaryStore().add(term: "Hannah", misspelling: "Hanna")
+        let raw = "um ask Hanna comma tomorrow"
+        for saved in ["none", "onDevice"] {
+            UserDefaults.standard.set(saved, forKey: "cleanupSource")
+            for provider in CloudProvider.allCases {
+                settings.setCloudProvider(provider)
+                let models = provider == .assemblyAI
+                    ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.realtimeModel]
+                    : [GeminiConfig.transcribeModel, GeminiLiveTranscription.model]
+                for model in models + ["tinyasr/en"] {
+                    let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: model)
+                    let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+                        XCTFail("Writer requested for \(model) with \(saved)")
+                        return nil
+                    }
+                    XCTAssertEqual(result.rawTranscript, raw)
+                    XCTAssertEqual(result.cleanedTranscript, "um ask Hannah comma tomorrow")
+                    XCTAssertEqual(result.modelID, model)
+                    XCTAssertNil(result.notice)
+                }
+            }
+        }
+    }
+
+    func testWriterOffDeliversDictionarySpellingWithoutDraft() async throws {
+        SettingsStore().setDictationCleanupEnabled(false)
+        _ = DictionaryStore().add(term: "Stacey")
+        let raw = "Can you send the invoice to Stacy tomorrow?"
+        let expected = "Can you send the invoice to Stacey tomorrow?"
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        let result = try await service.write(input, context: DictationContext(), onHeard: { _ in
+            XCTFail("Without Writer the field should receive only the final text")
+        })
+        XCTAssertEqual(result.cleanedTranscript, expected)
+    }
+
+    func testCleanupSwitchPreservesSmartModeAndFallbackStyle() {
+        let settings = SettingsStore()
+        settings.setGeminiDictationMode(.smart)
+        settings.setTidyStyle(.messages)
+        XCTAssertTrue(settings.smartGeminiDictation)
+        settings.setDictationCleanupEnabled(false)
+        XCTAssertFalse(SettingsStore().smartGeminiDictation)
+        settings.setDictationCleanupEnabled(true)
+        XCTAssertTrue(SettingsStore().smartGeminiDictation)
+        XCTAssertEqual(settings.tidyStyle, .messages)
+    }
+
+    func testLiveWriterRunsByDefault() async throws {
+        let settings = SettingsStore()
         for provider in CloudProvider.allCases {
             settings.setCloudProvider(provider)
             let model = provider == .assemblyAI ? AssemblyAIConfig.realtimeModel : GeminiLiveTranscription.model
@@ -1872,6 +1923,7 @@ final class CloudDictationTests: XCTestCase {
 
     func testTypedWriterDoesNotReturnTidyOnFailure() async throws {
         let settings = SettingsStore()
+        UserDefaults.standard.set("none", forKey: "cleanupSource")
         settings.setCloudProvider(.assemblyAI)
         let raw = "Um, ask Priya for 42 copies."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")

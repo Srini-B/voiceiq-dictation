@@ -8,13 +8,15 @@ Choose one language to skip detection. Choose two or more to detect automaticall
 
 VoiceiQ checks for a change after about 0.8 seconds of quiet. Live detection uses up to four seconds of the next phrase, recorded detection up to 30. Short or uncertain phrases can stay in the previous language. If the first phrase is too short to identify, VoiceiQ tries the first selected language in the model catalog. Background noise can mask a pause. Rapid switches within a sentence can lose words. TinyLID picks the closest available language even for unsupported speech. Choose only your preferred script or dialect for each language, since speech alone cannot distinguish writing systems.
 
-With an approved Writer key, selecting a supported language such as Tamil makes **Output script** available even when English is also selected. **Roman letters** asks the online Writer to spell the words in Roman letters without translating them. Offline, you get the script from the recognizer.
+With Writer cleanup on and an approved key, selecting a supported language such as Tamil makes **Output script** available even when English is also selected. **Roman letters** asks the online Writer to spell the words in Roman letters without translating them. Offline, you get the script from the recognizer.
 
 Leave **Transcribe as I speak** off for a full-context pass after you stop. Turn it on to process speech as it arrives, including [Mac stop phrases](STOP_PHRASE.md). TinyASR revises open turns at pauses. VoiceiQ uses partial text as evidence of speech and inserts the final result. A failed or empty stream retries the recording locally.
 
 Unchecking a language leaves its files on disk. Use the trash button in **Downloads** to remove a pack, including its detection and formatting files. Turn off TinyASR to use cloud transcription for new recordings. You can still cancel downloads or delete installed packs directly below the TinyASR switch. A recording started with TinyASR stays on that route for History retries and crash recovery, even after switching providers. Reinstall its required packs to retry.
 
-**Writer still runs online** with the approved provider, even if the cloud Gemini mode is transcription alone. It receives text and context as described in [Privacy](PRIVACY.md). With no key or when Writer fails, the usual Tidy and Dictionary rules apply. TinyASR does not supply an offline Writer. Notes and chat still need a provider. iCloud sync is independent of transcription.
+Turn off **Settings › Dictation › Writer cleanup for dictation** to keep TinyASR transcripts out of Writer. VoiceiQ applies your Dictionary and keeps the transcribed words, including hesitations. The switch is on by default and saved separately on each device.
+
+When enabled, Writer runs online with the approved provider, even if the cloud Gemini mode is transcription alone. It receives text and context as described in [Privacy](PRIVACY.md). With no key or when Writer fails, the usual Tidy and Dictionary rules apply. TinyASR does not supply an offline Writer. Notes and chat still need a provider. iCloud sync is independent of transcription.
 
 ### Runtime and downloads
 

@@ -60,7 +60,7 @@ struct DictationPane: View {
     @State private var language = SettingsStore().dictationLanguage
     @AppStorage(SettingsStore.stopPhraseKey) private var stopPhrase = ""
     @State private var provider = SettingsStore().cloudProvider
-    @State private var geminiMode = SettingsStore().geminiConfig.dictation
+    @State private var smartGemini = SettingsStore().smartGeminiDictation
 
     var body: some View {
         VStack(spacing: 0) {
@@ -80,7 +80,7 @@ struct DictationPane: View {
                     ShortcutRecorderRow(action: .pasteLastTranscript)
                     ShortcutRecorderRow(action: .meetingToggle)
                     ShortcutRecorderRow(action: .fixTypedText)
-                    Text("Choose a letter with at least two of ⌃, ⌥ and ⇧. Fix typed text replaces the whole field. When writing is on, your writer receives the text. In Chrome, VoiceiQ briefly copies multiline text to keep paragraph breaks. Press ⌘Z to undo.")
+                    Text("Choose a letter with at least two of ⌃, ⌥ and ⇧. Fix typed text replaces the whole field and can send it to Writer even when dictation cleanup is off. In Chrome, VoiceiQ briefly copies multiline text to keep paragraph breaks. Press ⌘Z to undo.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 } header: {
@@ -194,7 +194,7 @@ struct DictationPane: View {
                     Text("Custom rules")
                         .font(VoiceIQUI.TypeScale.labelSmall())
                 } footer: {
-                    Text("\(provider == .gemini ? "Gemini 3.8 Flash" : "A writing model on AssemblyAI") writes your transcript by the built-in writing rules and yours: corrections you speak later fix what you said earlier, fillers and false starts are taken out and your own words kept, sentences are split by meaning rather than pauses, and the layout follows what you said. If the writing step can't run, the transcript goes in tidied. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
+                    Text("When Writer cleanup is on, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") applies the built-in rules and yours. It follows spoken corrections, removes fillers and false starts, and formats sentences. If Writer is unavailable, VoiceiQ uses your Tidy style. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && smartGemini ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -256,7 +256,7 @@ struct DictationPane: View {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             case "neutralVoice": neutralVoice = settings.neutralVoice
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
-            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
+            case "geminiDictationMode", "cleanupSource": smartGemini = settings.smartGeminiDictation
             case "meetingDetection": meetingDetection = settings.meetingDetectionEnabled
             case "muteOtherAudioWhileDictating": muteOtherAudio = settings.muteOtherAudioWhileDictating
             case "pauseMediaWhileDictating": pauseMedia = settings.pauseMediaWhileDictating

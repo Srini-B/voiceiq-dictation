@@ -30,7 +30,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
             return LiveDictation(provider: provider, stream: RealtimeTranscription(apiKey: key, languageCode: language.code))
         case .gemini:
-            let smart = settings.geminiConfig.dictation == .smart
+            let smart = settings.smartGeminiDictation
             let stream = GeminiLiveTranscription(apiKey: key, languages: GeminiLanguage.codes(for: language),
                                                  vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
             return LiveDictation(provider: provider, stream: stream, smart: smart)
@@ -39,7 +39,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     /// Only AssemblyAI keeps a connection warm; each Gemini call opens its own.
     public func warmUpWriter() {
-        guard settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
+        guard settings.dictationCleanupEnabled, settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpWriter() }
     }
 
@@ -75,7 +75,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let provider = settings.cloudProvider
         let dictation = live?.provider == provider ? live : nil
         if dictation == nil { live?.cancel() }
-        let smart = dictation?.smart ?? (provider == .gemini && settings.geminiConfig.dictation == .smart)
+        let smart = dictation?.smart ?? (provider == .gemini && settings.smartGeminiDictation)
         let clock = ContinuousClock()
         let started = clock.now
         func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
@@ -214,19 +214,23 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     typealias Writer = @Sendable (String, String, TimeInterval) async throws -> (text: String, start: LineStart)
 
-    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard: (@MainActor @Sendable (String) -> Void)?,
+    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard publishDraft: (@MainActor @Sendable (String) -> Void)?,
                writerFor: (CloudProvider) -> Writer?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
         let original = transcript.cleanedTranscript
         guard !original.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranscriptionError.emptyTranscript }
-        let style = settings.tidyStyle
         let provider = settings.cloudProvider
         let typed = transcript.modelID == "typed"
+        let cleanup = typed || settings.dictationCleanupEnabled
+        let style = cleanup ? settings.tidyStyle : .asSpoken
         // Typed text has no audio to transcribe. A missing key must not turn
         // the selected cloud writer into a local edit of the user's draft.
-        let usesWriter = !typed || provider != .gemini || settings.geminiConfig.dictation != .smart
+        let usesWriter = typed ? provider != .gemini || settings.geminiConfig.dictation != .smart : cleanup
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
+        // Without a Writer, insert the final text directly. Offering a draft
+        // would delay insertion and require an unnecessary field swap.
+        let onHeard = writer == nil ? nil : publishDraft
         let writing = writer != nil
         let draftForms = typed ? [] : ReplacementEngine.distinctForms(rules, in: original)
         if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original, distinct: draftForms)) }
