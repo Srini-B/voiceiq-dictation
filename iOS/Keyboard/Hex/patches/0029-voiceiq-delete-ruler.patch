@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2aa..28aa031e 100644
+index d94bd2aa..f443d226 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,188 @@
+@@ -1,119 +1,194 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -64,6 +64,8 @@ index d94bd2aa..28aa031e 100644
 +        guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
 +        let wanted = Int((drag / step).rounded())
 +        let initial = positions.count
++        // The host can edit between samples even when the drag stays on one tick.
++        if wanted == initial - 1, verifiedCursor() == nil { return false }
 +        while positions.count - 1 != wanted {
 +            guard moveOne(left: positions.count - 1 < wanted) else { break }
          }
@@ -146,16 +148,23 @@ index d94bd2aa..28aa031e 100644
 -        while index > before.startIndex, !isWordCharacter(before[before.index(before: index)]) {
 -            index = before.index(before: index)
 -            count += 1
++    private func verifiedCursor() -> Cursor? {
++        guard !lostCursor, let current = readCursor(), current == positions[positions.count - 1].context else {
++            lostCursor = true
++            return nil
+         }
+-        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
+-            index = before.index(before: index)
+-            count += 1
++        return current
++    }
++
 +    // A bounded window in "ababab" can look the same after one or three steps.
 +    // Cross one grapheme at a time, then retrace the exact snapshots on return.
 +    private func moveOne(left: Bool) -> Bool {
-+        let previous = positions[positions.count - 1]
-+        guard !lostCursor, let current = readCursor(), current == previous.context else {
-+            lostCursor = true
-+            return false
-+        }
++        guard let current = verifiedCursor() else { return false }
 +        if !left {
-+            guard retrace(previous.path) else { return false }
++            guard retrace(positions[positions.count - 1].path) else { return false }
 +            positions.removeLast()
 +            return true
 +        }
@@ -180,9 +189,7 @@ index d94bd2aa..28aa031e 100644
 +            let expected = String(decoding: prefix.dropFirst(prefix.first == 0xFFFD ? 1 : 0), as: UTF16.self)
 +            return cursor.left.utf16.suffix(expected.utf16.count).elementsEqual(expected.utf16)
          }
--        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
--            index = before.index(before: index)
--            count += 1
+-        return count
 +        let known = before.dropLast(positions.count - 1).utf16.count
 +        let windowMaySlide = positions.count == 1 || source.count > known
 +        if windowMaySlide && matches(current, remaining: 0) { return false }
@@ -234,8 +241,7 @@ index d94bd2aa..28aa031e 100644
 +            }
 +            units = split
 +            path.append(next)
-         }
--        return count
++        }
 +        return false
      }
 

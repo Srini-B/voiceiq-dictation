@@ -35,6 +35,8 @@ final class DeleteRulerSwipe {
         guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
         let wanted = Int((drag / step).rounded())
         let initial = positions.count
+        // The host can edit between samples even when the drag stays on one tick.
+        if wanted == initial - 1, verifiedCursor() == nil { return false }
         while positions.count - 1 != wanted {
             guard moveOne(left: positions.count - 1 < wanted) else { break }
         }
@@ -67,16 +69,20 @@ final class DeleteRulerSwipe {
         return true
     }
 
+    private func verifiedCursor() -> Cursor? {
+        guard !lostCursor, let current = readCursor(), current == positions[positions.count - 1].context else {
+            lostCursor = true
+            return nil
+        }
+        return current
+    }
+
     // A bounded window in "ababab" can look the same after one or three steps.
     // Cross one grapheme at a time, then retrace the exact snapshots on return.
     private func moveOne(left: Bool) -> Bool {
-        let previous = positions[positions.count - 1]
-        guard !lostCursor, let current = readCursor(), current == previous.context else {
-            lostCursor = true
-            return false
-        }
+        guard let current = verifiedCursor() else { return false }
         if !left {
-            guard retrace(previous.path) else { return false }
+            guard retrace(positions[positions.count - 1].path) else { return false }
             positions.removeLast()
             return true
         }

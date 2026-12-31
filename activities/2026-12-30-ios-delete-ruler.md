@@ -160,3 +160,8 @@ passed with the fix. The Release Simulator suite passed 159 tests with one
 optional skip and six exclusions. In Field Zoo, the host added `!` during
 a timed drag. The next move cleared the preview 1.6 seconds before lift,
 and the field kept the complete text. Patch 0029 replayed byte for byte.
+
+Neon scored the first fix 96 and found that a move within the same tick
+skipped the caret check. That assertion failed before the follow-up and
+the same suite passed after it. A one-point move within tick three cleared
+the preview in Field Zoo without deleting the host’s edit.
