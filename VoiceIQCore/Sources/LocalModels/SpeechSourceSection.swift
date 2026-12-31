@@ -11,6 +11,7 @@ public struct SpeechSourceSection<Header: View>: View {
     @State private var fallbackNotes = SettingsStore().speechFallbackNotes
     @State private var language = SettingsStore().dictationLanguage
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
+    @State private var cleanup = SettingsStore().dictationCleanupEnabled
     @State private var tidyStyle = SettingsStore().tidyStyle
     @State private var local = TinyASRChoice.current
     @ObservedObject private var diarizer = LocalModelStore.speakerDiarizer
@@ -45,10 +46,25 @@ public struct SpeechSourceSection<Header: View>: View {
         } header: {
             header("On this \(device)")
         } footer: {
-            Text("TinyASR keeps the audio it transcribes on this device. With an approved key, Writer sends text and enabled context to \(provider.displayName) for online cleanup.")
+            Text("TinyASR keeps the audio it transcribes on this device.")
                 .foregroundStyle(VQ.Colors.muted)
         }
         .onChange(of: local) { _, value in TinyASRChoice.select(value) }
+
+        Section {
+            Toggle("Writer cleanup for dictation", isOn: Binding(get: { cleanup }, set: {
+                cleanup = $0
+                settings.setDictationCleanupEnabled($0)
+            }))
+        } footer: {
+            if !cleanup {
+                Text("VoiceiQ keeps the transcribed words and applies your Dictionary. This setting affects only dictation on this device.")
+            } else if local == nil && provider == .gemini && geminiMode == .smart {
+                Text("Gemini cleans up speech during transcription. Choose With writing rules below to use Writer.")
+            } else {
+                Text("With an approved key, Writer sends your transcript and enabled context to \(provider.displayName) for cleanup, even with TinyASR.")
+            }
+        }
 
         Section {
             Picker("Cloud provider", selection: Binding(get: { provider }, set: {
@@ -69,7 +85,7 @@ public struct SpeechSourceSection<Header: View>: View {
                     Text("Live").tag(CloudDictationMode.live)
                 }
                 .sourcePickerStyle()
-                if provider == .gemini {
+                if provider == .gemini && cleanup {
                     Picker("Gemini dictation", selection: Binding(get: { geminiMode }, set: {
                         geminiMode = $0
                         settings.setGeminiDictationMode($0)
@@ -118,6 +134,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 provider = settings.cloudProvider
                 timing = .selected(for: provider)
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
+            case "cleanupSource": cleanup = settings.dictationCleanupEnabled
             case "tidyStyle": tidyStyle = settings.tidyStyle
             case "dictationLanguage": language = settings.dictationLanguage
             case TinyASRChoice.key: local = TinyASRChoice.current
@@ -128,7 +145,7 @@ public struct SpeechSourceSection<Header: View>: View {
             outputScript = settings.availableOutputScript
         }
 
-        if hasKey, let script = outputScript {
+        if cleanup, hasKey, let script = outputScript {
             Section {
                 Picker("Output script", selection: Binding(get: { outputScript ?? script }, set: {
                     outputScript = $0
@@ -163,6 +180,7 @@ public struct SpeechSourceSection<Header: View>: View {
             Text(tidyStyle.summary)
                 .foregroundStyle(VQ.Colors.muted)
         }
+        .disabled(!cleanup)
 
         if LocalModelSupport.isAvailable {
             if LocalModelRow.isVisible(diarizer.state, offered: local?.meetings == true) {
@@ -210,7 +228,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 ? "With writing rules: Gemini 3.8 Flash applies your writing rules to the transcript in a separate request."
                 : "Transcription alone: Gemini drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
             return ["Cloud dictation, meetings and notes use your Gemini account.",
-                    mode, CloudProvider.gemini.limits ?? ""]
+                    cleanup ? mode : nil, CloudProvider.gemini.limits].compactMap { $0 }
         }
     }
 }
