@@ -221,13 +221,13 @@ enum DictationBoundaries {
     /// Compare before optional voice/style edits. A punctuation change alone
     /// can't justify moving “not” to a different verb or dropping a condition.
     static func accepts(_ written: String, heard: String, questionContinues: Bool, rules: [ReplacementEngine.Rule],
-                        terms: [String], protected: [String]) -> Bool {
+                        terms: [String], protected: [String], distinct: [String] = []) -> Bool {
         // Only the transcript may claim a sound-alike spelling. Applying
         // that guess to both sides would let an unlisted writer name pass.
         func spelling(_ text: String) -> String {
-            let mapped = ReplacementEngine.apply(rules, to: text, protected: protected)
+            let mapped = ReplacementEngine.apply(rules, to: text, protected: protected, distinct: distinct)
             guard !terms.isEmpty, mapped != written else { return mapped }
-            let ranges = ReplacementEngine.protectedRanges(protected, in: mapped)
+            let ranges = ReplacementEngine.protectedRanges(protected + distinct, in: mapped)
             return SoundAlikeSpelling.apply(terms, to: mapped, language: "en", protected: ranges, matching: written)
         }
         let places = ["hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12, "crore": 7, "lakh": 5]
@@ -872,8 +872,13 @@ enum DictationBoundaries {
         if corrected.contains(task) || corrected.contains(direct) || output.contains(direct) || corrected.contains(ambiguousName) || corrected.contains(#/(?i)\bratio\b/#) {
             guard corrected.lowercased() == output.lowercased() else { return false }
         }
-        let proposedText = ReplacementEngine.apply(rules, to: output, protected: protected)
+        let proposedText = ReplacementEngine.apply(rules, to: output, protected: protected, distinct: distinct)
         let canonical = spelling(corrected)
+        // Compare only after accepted retractions and stutters. The raw
+        // transcript can still contain a name the speaker took back.
+        if !distinct.isEmpty, ReplacementEngine.mentions(distinct, in: canonical) != ReplacementEngine.mentions(distinct, in: proposedText) {
+            return false
+        }
         let original = datesAndTimes(canonical)
         let proposal = datesAndTimes(proposedText)
         // Tokenization loses the slash in a fraction or ambiguous numeric date.

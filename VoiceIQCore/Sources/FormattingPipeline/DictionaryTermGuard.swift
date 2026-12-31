@@ -18,7 +18,7 @@ public enum DictionaryTermGuard {
 
     /// A changed or unverified explicit spelling rejects the entire answer. The caller
     /// tidies the resolved transcript instead of mixing it with the writer's edits.
-    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = []) -> String? {
+    public static func apply(_ text: String, transcript: String, terms: [String], protected: [String] = [], distinct: [String] = []) -> String? {
         guard preservesSpellings(protected, in: text, transcript: transcript) else { return nil }
         let resolved = ReplacementEngine.protectedRanges(protected, in: transcript)
         let heard = tokens(transcript)
@@ -106,6 +106,7 @@ public enum DictionaryTermGuard {
             }
         }
         if heard.count >= 2, !resolved.contains(where: { $0.overlaps(heard[1].range) }),
+           !ReplacementEngine.protectedRanges(distinct, in: transcript).contains(where: { $0.overlaps(heard[1].range) }),
            !notes.contains(where: { $0.span.overlaps(heard[1].range) }) {
             output = correctingGreeting(output, transcript: transcript, terms: terms)
         }

@@ -23,7 +23,43 @@ public enum ReplacementEngine {
         }
     }
 
-    public static func apply(_ rules: [Rule], to text: String, protected: [String] = []) -> String {
+    /// Only recognition can establish that the speaker used both forms. Never
+    /// infer this from the writer's answer or a previous replacement.
+    static func distinctForms(_ rules: [Rule], in transcript: String) -> [String] {
+        var protected = Set<String>()
+        for rule in rules where !rule.wrong.isEmpty && !rule.right.isEmpty {
+            guard rule.wrong.caseInsensitiveCompare(rule.right) != .orderedSame,
+                  transcript.range(of: rule.wrong, options: .caseInsensitive) != nil,
+                  transcript.range(of: rule.right, options: .caseInsensitive) != nil else { continue }
+            let heard = protectedRanges([rule.wrong], in: transcript)
+            let written = protectedRanges([rule.right], in: transcript)
+            // A word inside the longer phrase isn't an independent mention,
+            // even when the speaker repeats the phrase.
+            let (short, long) = rule.wrong.count < rule.right.count ? (heard, written) : (written, heard)
+            guard !long.isEmpty, short.contains(where: { span in !long.contains { $0.overlaps(span) } }) else { continue }
+            protected.insert(rule.wrong)
+            protected.insert(rule.right)
+        }
+        return Array(protected)
+    }
+
+    /// Compare the mentions in order, allowing changes in casing, punctuation
+    /// and surrounding words (including transliteration into Roman letters).
+    static func mentions(_ forms: [String], in text: String) -> [String] {
+        protectedRanges(forms, in: text).sorted {
+            if $0.lowerBound == $1.lowerBound { return $0.upperBound > $1.upperBound }
+            return $0.lowerBound < $1.lowerBound
+        }.map { text[$0].lowercased() }
+    }
+
+    /// A longer shortcut can consume a complete form, never just part of it.
+    static func conflicts(_ match: Range<String.Index>, with mixed: [Range<String.Index>]) -> Bool {
+        mixed.contains { span in
+            span.overlaps(match) && (span == match || span.lowerBound < match.lowerBound || span.upperBound > match.upperBound)
+        }
+    }
+
+    public static func apply(_ rules: [Rule], to text: String, protected: [String] = [], distinct: [String] = []) -> String {
         guard !rules.isEmpty else { return text }
         var result = text
         // Longest wrong-form first so "gemini api" wins over "gemini".
@@ -36,8 +72,12 @@ public enum ReplacementEngine {
             let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
             guard !matches.isEmpty else { continue }
             let locked = protectedRanges(protected, in: result)
+            // Keep “cream” inside “ice cream”, but allow a longer shortcut
+            // containing the phrase and allow explicit capitalization.
+            let mixed = rule.wrong.caseInsensitiveCompare(rule.right) == .orderedSame ? [] : protectedRanges(distinct, in: result)
             for match in matches {
                 guard let range = Range(match.range, in: result), !locked.contains(where: { $0.overlaps(range) }) else { continue }
+                if conflicts(range, with: mixed) { continue }
                 let original = String(result[range])
                 result.replaceSubrange(range, with: propagateCase(from: original, to: rule.right, wrong: rule.wrong))
             }
