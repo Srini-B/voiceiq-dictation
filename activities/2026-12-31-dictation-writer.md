@@ -23,3 +23,19 @@ settings host). Seven multilingual or fixture cases were excluded. The
 isolated Mac settings host saved on → off → on, hid the Gemini mode while
 off and disabled Tidy style. No installed app, paid calls or device keyboard
 were exercised in this check.
+
+Neon scored the first implementation 92/100. Its three Low findings led
+to a single Dictionary-corrected draft when there is no Writer, a muted
+switch footer and a Custom rules note that follows the effective Gemini
+mode on both platforms. A field that cannot swap a draft now keeps the
+same spelling as History. The trial merge with #506 retained its handling
+of distinct Dictionary forms.
+
+The draft regression reproduced “Stacy” instead of “Stacey” in the draft
+alone before the fix. The revised run passed all 65 selected tests, including
+the new draft assertion. The Mac host repeated the switch round trip and
+showed both footer states in the surrounding text style.
+
+Review usage: 162,007 input, 49,611 output (45,952 thinking), 1,538,473
+cache read, 211,618 total. Weekly remaining 35.395586% to 34.178135%;
+five-hour remaining 74.93346% to 70.063645%.

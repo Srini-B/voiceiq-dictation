@@ -60,7 +60,7 @@ struct DictationPane: View {
     @State private var language = SettingsStore().dictationLanguage
     @AppStorage(SettingsStore.stopPhraseKey) private var stopPhrase = ""
     @State private var provider = SettingsStore().cloudProvider
-    @State private var geminiMode = SettingsStore().geminiConfig.dictation
+    @State private var smartGemini = SettingsStore().smartGeminiDictation
 
     var body: some View {
         VStack(spacing: 0) {
@@ -194,7 +194,7 @@ struct DictationPane: View {
                     Text("Custom rules")
                         .font(VoiceIQUI.TypeScale.labelSmall())
                 } footer: {
-                    Text("When Writer cleanup is on, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") applies the built-in rules and yours. It follows spoken corrections, removes fillers and false starts, and formats sentences. If Writer is unavailable, VoiceiQ uses your Tidy style. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
+                    Text("When Writer cleanup is on, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") applies the built-in rules and yours. It follows spoken corrections, removes fillers and false starts, and formats sentences. If Writer is unavailable, VoiceiQ uses your Tidy style. Spelling follows your Mac's region. Words you change after a dictation lands are added to the Dictionary.\(provider == .gemini && smartGemini ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -256,7 +256,7 @@ struct DictationPane: View {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             case "neutralVoice": neutralVoice = settings.neutralVoice
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
-            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
+            case "geminiDictationMode", "cleanupSource": smartGemini = settings.smartGeminiDictation
             case "meetingDetection": meetingDetection = settings.meetingDetectionEnabled
             case "muteOtherAudioWhileDictating": muteOtherAudio = settings.muteOtherAudioWhileDictating
             case "pauseMediaWhileDictating": pauseMedia = settings.pauseMediaWhileDictating

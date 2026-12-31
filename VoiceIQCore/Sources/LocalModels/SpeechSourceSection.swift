@@ -57,13 +57,16 @@ public struct SpeechSourceSection<Header: View>: View {
                 settings.setDictationCleanupEnabled($0)
             }))
         } footer: {
-            if !cleanup {
-                Text("VoiceiQ keeps the transcribed words and applies your Dictionary. This setting affects only dictation on this device.")
-            } else if local == nil && provider == .gemini && geminiMode == .smart {
-                Text("Gemini cleans up speech during transcription. Choose With writing rules below to use Writer.")
-            } else {
-                Text("With an approved key, Writer sends your transcript and enabled context to \(provider.displayName) for cleanup, even with TinyASR.")
+            Group {
+                if !cleanup {
+                    Text("VoiceiQ keeps the transcribed words and applies your Dictionary. This setting affects only dictation on this device.")
+                } else if local == nil && provider == .gemini && geminiMode == .smart {
+                    Text("Gemini cleans up speech during transcription. Choose With writing rules below to use Writer.")
+                } else {
+                    Text("With an approved key, Writer sends your transcript and enabled context to \(provider.displayName) for cleanup, even with TinyASR.")
+                }
             }
+            .foregroundStyle(VQ.Colors.muted)
         }
 
         Section {

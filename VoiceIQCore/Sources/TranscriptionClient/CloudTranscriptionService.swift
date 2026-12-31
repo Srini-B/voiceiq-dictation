@@ -213,7 +213,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     typealias Writer = @Sendable (String, String, TimeInterval) async throws -> (text: String, start: LineStart)
 
-    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard: (@MainActor @Sendable (String) -> Void)?,
+    func write(_ transcript: TranscriptionResult, context: DictationContext, onHeard publishDraft: (@MainActor @Sendable (String) -> Void)?,
                writerFor: (CloudProvider) -> Writer?) async throws -> TranscriptionResult {
         let rules = DictionaryStore().replacementRules()
         let original = transcript.cleanedTranscript
@@ -227,6 +227,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let usesWriter = typed ? provider != .gemini || settings.geminiConfig.dictation != .smart : cleanup
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
+        // Only publish provisional words while waiting for a Writer. Otherwise
+        // the first draft can already include the final Dictionary spelling.
+        let onHeard = writer == nil ? nil : publishDraft
         let writing = writer != nil
         if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
@@ -279,7 +282,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return result
         }
         guard let writer else {
-            return try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
+            let result = try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
+            if !typed { await publishDraft?(result.cleanedTranscript) }
+            return result
         }
         let model = settings.writingModel(for: provider)
         let neutral = checkSpeech && settings.neutralVoice

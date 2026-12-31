@@ -140,7 +140,7 @@ struct DictationSettingsView: View {
     @State private var microphone = MobileSettings.microphoneChoice
     @State private var language = SettingsStore().dictationLanguage
     @State private var provider = SettingsStore().cloudProvider
-    @State private var geminiMode = SettingsStore().geminiConfig.dictation
+    @State private var smartGemini = SettingsStore().smartGeminiDictation
     @State private var warmWindow = MobileSettings.warmWindow
     @State private var showsSessionActivity = MobileSettings.showsSessionActivity
 
@@ -201,7 +201,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("When Writer cleanup is on, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") applies the built-in rules and yours. It follows spoken corrections, removes fillers and false starts, and formats sentences. If Writer is unavailable, VoiceiQ uses your Tidy style. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
+                Text("When Writer cleanup is on, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") applies the built-in rules and yours. It follows spoken corrections, removes fillers and false starts, and formats sentences. If Writer is unavailable, VoiceiQ uses your Tidy style. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && smartGemini ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
             }
             if UIDevice.isPad {
                 Section {
@@ -227,7 +227,7 @@ struct DictationSettingsView: View {
             case "neutralVoice": neutralVoice = settings.neutralVoice
             case "dictationLanguage": language = settings.dictationLanguage
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
-            case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
+            case "geminiDictationMode", "cleanupSource": smartGemini = settings.smartGeminiDictation
             case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow
             case "showsSessionActivity": showsSessionActivity = MobileSettings.showsSessionActivity
             default: break
