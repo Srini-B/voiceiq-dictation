@@ -285,6 +285,18 @@ final class CloudDictationTests: XCTestCase {
             XCTAssertEqual(result.cleanedTranscript, answer, raw)
             XCTAssertNil(result.notice, raw)
         }
+
+        DictionaryStore().save([DictionaryEntry(term: "David", misspellings: ["Dave"]),
+                                DictionaryEntry(term: "Nitin", misspellings: ["Nathan"])])
+        let field = FocusedFieldCapture()
+        field.set(nil, surroundingText: SurroundingText(before: "Ask Dave", after: ""))
+        let raw = "Ask Dave about Nathan and Nitin."
+        var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
+        input.language = "en"
+        let fallback = try await service.write(input, context: DictationContext(focusedField: field), onHeard: nil) { _ in
+            { _, _, _ in ("about Nitin and Nitin.", .sameLine) }
+        }
+        XCTAssertEqual(fallback.cleanedTranscript, "about Nathan and Nitin.")
     }
 
     func testMixedFormsDoNotTreatRepeatedNamesAsStutters() async throws {

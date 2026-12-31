@@ -345,6 +345,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             let candidate = checkSpeech ? DictationBoundaries.repair(guarded) : guarded
             let unechoed = ValidationGate.droppingEcho(candidate, before: before, transcript: raw, start: start)
             let expected = before.isEmpty ? prose : ValidationGate.droppingEcho(prose, before: before, transcript: raw, start: start)
+            func droppingFallbackEcho(_ full: String) -> String {
+                let suffix = ValidationGate.droppingEcho(full, before: before, transcript: raw, start: start)
+                // A separate correction may have rewritten the repeated field prefix.
+                guard suffix == full, !distinct.isEmpty else { return suffix }
+                let field = ReplacementEngine.apply(rules, to: before, protected: resolved, distinct: distinct)
+                let said = ReplacementEngine.apply(rules, to: raw, protected: resolved, distinct: distinct)
+                return ValidationGate.droppingEcho(full, before: field, transcript: said, start: start)
+            }
             if checkSpeech && !unechoed.isEmpty {
                 // Compare the same span on both sides. A restart may already
                 // have been shortened by the writer or by droppingEcho.
@@ -381,8 +389,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                     }
                     var fallback = try tidied(notice: Self.changedNotice)
                     if expected != prose {
-                        fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
-                                                                                transcript: raw, start: start)
+                        fallback.cleanedTranscript = droppingFallbackEcho(fallback.cleanedTranscript)
                         // A repeated field prefix can leave identical continuations.
                         // Keep the transcript result without claiming the words changed.
                         if fallback.cleanedTranscript == unechoed { fallback.notice = nil }
@@ -424,14 +431,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                         if style == .lists { return try tidied(notice: Self.changedNotice, continuation: expected) }
                         var fallback = try tidied(notice: Self.changedNotice)
                         if expected != prose {
-                            let full = fallback.cleanedTranscript
-                            fallback.cleanedTranscript = ValidationGate.droppingEcho(full, before: before, transcript: raw, start: start)
-                            // A separate correction may have rewritten the repeated field prefix.
-                            if fallback.cleanedTranscript == full {
-                                let field = ReplacementEngine.apply(rules, to: before, protected: resolved, distinct: distinct)
-                                let said = ReplacementEngine.apply(rules, to: raw, protected: resolved, distinct: distinct)
-                                fallback.cleanedTranscript = ValidationGate.droppingEcho(full, before: field, transcript: said, start: start)
-                            }
+                            fallback.cleanedTranscript = droppingFallbackEcho(fallback.cleanedTranscript)
                         }
                         return fallback
                     }
