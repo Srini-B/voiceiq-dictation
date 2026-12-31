@@ -36,6 +36,17 @@ alone before the fix. The revised run passed all 65 selected tests, including
 the new draft assertion. The Mac host repeated the switch round trip and
 showed both footer states in the surrounding text style.
 
+The second review (84/100, one Medium) caught an unnecessary 300 ms
+draft wait and a swap of identical text. Without a Writer, the service now
+returns the Dictionary-corrected result without offering a draft. The
+coordinator takes its direct insertion path. Writer-backed drafts still
+appear while the request runs. The no-draft assertion failed before the
+change and passed after it, along with all 64 focused tests selected for
+this run (one additional non-English fixture excluded).
+
 Review usage: 162,007 input, 49,611 output (45,952 thinking), 1,538,473
 cache read, 211,618 total. Weekly remaining 35.395586% to 34.178135%;
 five-hour remaining 74.93346% to 70.063645%.
+Second review: 177,955 input, 39,947 output (34,740 thinking), 2,440,601
+cache read, 217,902 total. Weekly remaining 33.409932% to 32.160655%;
+five-hour remaining 66.99086% to 61.993736%.

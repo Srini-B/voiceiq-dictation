@@ -1602,21 +1602,17 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
-    func testWriterOffDraftAlreadyHasDictionarySpelling() async throws {
+    func testWriterOffDeliversDictionarySpellingWithoutDraft() async throws {
         SettingsStore().setDictationCleanupEnabled(false)
         _ = DictionaryStore().add(term: "Stacey")
         let raw = "Can you send the invoice to Stacy tomorrow?"
         let expected = "Can you send the invoice to Stacey tomorrow?"
         var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
         input.language = "en"
-        let draft = expectation(description: "One draft with the final spelling")
-        draft.assertForOverFulfill = true
-        let result = try await service.write(input, context: DictationContext(), onHeard: { text in
-            XCTAssertEqual(text, expected)
-            draft.fulfill()
+        let result = try await service.write(input, context: DictationContext(), onHeard: { _ in
+            XCTFail("Without Writer the field should receive only the final text")
         })
         XCTAssertEqual(result.cleanedTranscript, expected)
-        await fulfillment(of: [draft], timeout: 0.5)
     }
 
     func testCleanupSwitchPreservesSmartModeAndFallbackStyle() {

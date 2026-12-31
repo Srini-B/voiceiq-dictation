@@ -227,8 +227,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let usesWriter = typed ? provider != .gemini || settings.geminiConfig.dictation != .smart : cleanup
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
-        // Only publish provisional words while waiting for a Writer. Otherwise
-        // the first draft can already include the final Dictionary spelling.
+        // Without a Writer, insert the final text directly. Offering a draft
+        // would delay insertion and require an unnecessary field swap.
         let onHeard = writer == nil ? nil : publishDraft
         let writing = writer != nil
         if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
@@ -282,9 +282,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return result
         }
         guard let writer else {
-            let result = try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
-            if !typed { await publishDraft?(result.cleanedTranscript) }
-            return result
+            return try tidied(notice: usesWriter ? "Used transcript: no approved \(provider.displayName) key for writing" : nil)
         }
         let model = settings.writingModel(for: provider)
         let neutral = checkSpeech && settings.neutralVoice
