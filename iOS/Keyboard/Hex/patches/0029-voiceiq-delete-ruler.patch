@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2aa..f443d226 100644
+index d94bd2a..5e5c435 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,194 @@
+@@ -1,119 +1,234 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -27,8 +27,17 @@ index d94bd2aa..f443d226 100644
 +    private typealias Cursor = (left: String, right: String)
 +    private var positions: [(context: Cursor, path: [Cursor])]
 +    private(set) var lostCursor = false
++    /// The keyboard may not move the caret now (VoiceiQ: a pending dictation draft).
++    private let cursorBlocked: Bool
 +    private(set) var distance: CGFloat = 0
      private(set) var isActive = false
++    /// The ruler is on screen or on its way, at offset zero until the first step.
++    private(set) var isShown = false
++    /// The finger's latest x while the ruler is drawn for the first time; the caret
++    /// stays put until `releaseHold()`.
++    private(set) var heldX: CGFloat?
++    /// The ruler owns the keyboard: other keys and a tap on lift are off.
++    var ownsKeyboard: Bool { isActive || isShown }
 
      init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
          self.engine = engine
@@ -38,14 +47,34 @@ index d94bd2aa..f443d226 100644
 +        step = min(12, max(10, engine.layout.letterWidth / 3))
 +        let target = engine.target
 +        document = target.documentIdentifier
-+        before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
++        cursorBlocked = !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
++        before = engine.layout.isNumberPad || cursorBlocked || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
 +            ? "" : target.documentContextBeforeInput ?? ""
 +        line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
 +        positions = [((before, target.documentContextAfterInput ?? ""), [])]
      }
 
 -    var deletedWordCount: Int { deleted.count }
--
++    /// Whether a move to `x` would take the first step. Moves nothing, but checks
++    /// that the field is still as the touch found it, so a host edit made before
++    /// the threshold never flashes the ruler.
++    func wouldStart(at x: CGFloat) -> Bool {
++        guard !lostCursor, !isActive, !line.isEmpty, startX - x >= 10 else { return false }
++        return verifiedCursor() != nil
++    }
++
++    /// Shows the ruler before the caret moves, keeping the finger's latest x.
++    func hold(at x: CGFloat) {
++        isShown = true
++        heldX = x
++    }
++
++    /// Ends the hold and returns the latest x to step to, if any.
++    func releaseHold() -> CGFloat? {
++        defer { heldX = nil }
++        return heldX
++    }
+
 -    /// The finger moved: delete or restore words until their count matches how far left it
 -    /// is. True once the slide is active.
      @discardableResult
@@ -56,12 +85,21 @@ index d94bd2aa..f443d226 100644
 -            guard wanted > 0 else { return false }
 -            isActive = true
 -            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
--        }
++        // With the caret blocked there is no ruler, but a drag past the threshold is
++        // not a hold either: end it before repeat starts, so it deletes nothing and
++        // lifting doesn't tap (`lostCursor`). A draft can arrive after touch-down: on
++        // an empty line, which no cursor check reaches, ask again now.
++        let blocked = cursorBlocked || line.isEmpty && !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
++        if blocked, !lostCursor, startX - x >= 10 {
++            lostCursor = true
++            return false
+         }
 -        var changed = false
 -        while deleted.count < wanted, deleteWord() {
 -            changed = true
 +        let drag = min(CGFloat(line.count) * step, max(0, startX - x))
-+        guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
++        // Once the ruler shows, a rebound under the threshold is still checked.
++        guard !lostCursor, !line.isEmpty, ownsKeyboard || drag >= 10 else { return false }
 +        let wanted = Int((drag / step).rounded())
 +        let initial = positions.count
 +        // The host can edit between samples even when the drag stays on one tick.
@@ -84,15 +122,15 @@ index d94bd2aa..f443d226 100644
 +            isActive = true
              engine.onSelectionStep?()
 -            changed = true
--        }
+         }
 -        if changed {
 -            engine.textDidChange()
 -            engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
 -            engine.onEdit?()
-         }
+-        }
 -        return true
 +        distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
-+        return isActive
++        return ownsKeyboard
      }
 
 -    /// The finger lifted (or the touch was cancelled): what is deleted stays deleted.
@@ -152,10 +190,7 @@ index d94bd2aa..f443d226 100644
 +        guard !lostCursor, let current = readCursor(), current == positions[positions.count - 1].context else {
 +            lostCursor = true
 +            return nil
-         }
--        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
--            index = before.index(before: index)
--            count += 1
++        }
 +        return current
 +    }
 +
@@ -189,7 +224,9 @@ index d94bd2aa..f443d226 100644
 +            let expected = String(decoding: prefix.dropFirst(prefix.first == 0xFFFD ? 1 : 0), as: UTF16.self)
 +            return cursor.left.utf16.suffix(expected.utf16.count).elementsEqual(expected.utf16)
          }
--        return count
+-        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
+-            index = before.index(before: index)
+-            count += 1
 +        let known = before.dropLast(positions.count - 1).utf16.count
 +        let windowMaySlide = positions.count == 1 || source.count > known
 +        if windowMaySlide && matches(current, remaining: 0) { return false }
@@ -241,7 +278,8 @@ index d94bd2aa..f443d226 100644
 +            }
 +            units = split
 +            path.append(next)
-+        }
+         }
+-        return count
 +        return false
      }
 
@@ -281,7 +319,7 @@ index d94bd2aa..f443d226 100644
 
  @MainActor
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
-index b32d7f6c..a245271d 100644
+index b32d7f6..a245271 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine+Touches.swift
 @@ -14,6 +14,7 @@ extension FullKeyboardEngine {
@@ -293,7 +331,7 @@ index b32d7f6c..a245271d 100644
          swipePreview = nil
          activeAccentMenu = nil
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
-index d416ad3c..969e10f9 100644
+index d416ad3..969e10f 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/Engine/FullKeyboardEngine.swift
 @@ -255,6 +255,8 @@ final class FullKeyboardEngine {
@@ -347,10 +385,10 @@ index d416ad3c..969e10f9 100644
      }
 
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-index 755359c5..7384f3cd 100644
+index 755359c..a7e37df 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-@@ -30,8 +30,9 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -30,8 +30,12 @@ final class KeyboardKeyPlaneView: UIView {
      private var nextTouchID = 0
      private var deleteTimer: Timer?
      private var deleteStartedAt: TimeInterval = 0
@@ -359,10 +397,13 @@ index 755359c5..7384f3cd 100644
 +    /// Slide Delete left to move the host caret one character at a time.
 +    private(set) var deleteSwipe: DeleteRulerSwipe?
 +    var onDeletePreview: ((DeleteRulerSwipe?) -> Void)?
++    /// The host draws the ruler on a later frame and calls `deletePreviewDidAppear(_:)`
++    /// once it is on screen; until then the caret stays put. Otherwise steps start at once.
++    var deletePreviewDrawsLater = false
      /// Each held key's pending hold: a letter's accents, or the space bar's trackpad.
      private var accentHoldWork: [Int: DispatchWorkItem] = [:]
      /// Function keys just tapped, still drawn shaded (`functionLinger`).
-@@ -81,6 +82,7 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -81,6 +85,7 @@ final class KeyboardKeyPlaneView: UIView {
          isMultipleTouchEnabled = true
          contentMode = .redraw
          isAccessibilityElement = false
@@ -370,7 +411,7 @@ index 755359c5..7384f3cd 100644
      }
 
      @available(*, unavailable)
-@@ -693,6 +695,19 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -693,6 +698,19 @@ final class KeyboardKeyPlaneView: UIView {
      // and after a move, so the line names the key the finger slid onto.
 
      func began(id: Int, sample: TypingLogTouchSample) {
@@ -378,7 +419,7 @@ index 755359c5..7384f3cd 100644
 +        if let slide = deleteSwipe {
 +            // Only a ruler owns the keyboard. Another key ends a repeat without
 +            // deleting again, or commits the pending tap before typing the letter.
-+            guard !slide.isActive, !slide.lostCursor, let down = engine.touches[slide.touchID] else { return }
++            guard !slide.ownsKeyboard, !slide.lostCursor, let down = engine.touches[slide.touchID] else { return }
 +            clearDeleteSwipe()
 +            if engine.shift.state == .locked, engine.keyKind(at: sample.point) == .shift {
 +                // Shift must see the held Delete to preserve Caps Lock on rollover.
@@ -390,7 +431,7 @@ index 755359c5..7384f3cd 100644
          // A second finger on the trackpad: Two-thumb selection takes it, or it's ignored as
          // before (no click, no key). While its actions show, a touch only dismisses them.
          if engine.selectionActionsShown {
-@@ -718,14 +733,14 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -718,14 +736,14 @@ final class KeyboardKeyPlaneView: UIView {
              log.touch(.began, id: id, sample: sample, key: engine.key(at: sample.point), under: engine.layout.hitTest(sample.point))
          }
          engine.touchBegan(id: id, at: sample.point)
@@ -407,26 +448,23 @@ index 755359c5..7384f3cd 100644
              }
              if case .character = kind { armAccentTimer(for: id) }
              if kind == .space { armTrackpadHold(for: id) }
-@@ -734,6 +749,25 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -734,6 +752,22 @@ final class KeyboardKeyPlaneView: UIView {
      }
 
      func moved(id: Int, sample: TypingLogTouchSample) {
 +        if let slide = deleteSwipe, slide.touchID == id {
-+            let wasActive = slide.isActive
 +            guard engine.touches[id]?.committed == false else { return }
-+            if slide.move(to: sample.point.x) || slide.lostCursor {
-+                stopDeleteRepeat()
-+                if !wasActive {
-+                    for other in engine.touches.keys where other != id {
-+                        cancelled(id: other, sample: sample)
-+                    }
-+                }
-+                if slide.lostCursor {
-+                    engine.touches[id]?.committed = true
-+                    onDeletePreview?(nil)
-+                } else {
-+                    onDeletePreview?(slide)
-+                }
++            let x = sample.point.x
++            if slide.heldX != nil {
++                slide.hold(at: x)
++            } else if deletePreviewDrawsLater, !slide.isShown, slide.wouldStart(at: x) {
++                // Draw the ruler at offset zero first. The caret waits for
++                // `deletePreviewDidAppear(_:)`, so it never moves ahead of the ruler.
++                slide.hold(at: x)
++                takeKeyboard(for: slide, sample: sample)
++                onDeletePreview?(slide)
++            } else {
++                stepDeleteSwipe(slide, to: x, sample: sample)
 +            }
 +            return
 +        }
@@ -450,7 +488,7 @@ index 755359c5..7384f3cd 100644
 -        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
 -        finishDeleteSwipe(for: id)
 +        if let slide = deleteSwipe, slide.touchID == id {
-+            if slide.isActive, engine.touches[id] != nil {
++            if slide.ownsKeyboard, engine.touches[id] != nil {
 +                engine.touches[id]?.committed = true
 +            }
 +            clearDeleteSwipe(liftX: engine.touches[id] == nil ? nil : sample.point.x)
@@ -458,6 +496,15 @@ index 755359c5..7384f3cd 100644
          typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchEnded(id: id, at: sample.point)
          if let lingering { linger(lingering) }
+@@ -792,7 +827,7 @@ final class KeyboardKeyPlaneView: UIView {
+         switch touch.key.kind {
+         case .delete:
+             let repeated = CACurrentMediaTime() - deleteStartedAt >= FullKeyboardEngine.repeatDelay
+-            return repeated || deleteSwipe?.touchID == id && deleteSwipe?.isActive == true ? nil : .delete
++            return repeated || deleteSwipe?.touchID == id && deleteSwipe?.ownsKeyboard == true ? nil : .delete
+         case .space, .returnKey, .globe, .emoji, .dismiss:
+             return touch.key.kind
+         default:
 @@ -901,8 +936,7 @@ final class KeyboardKeyPlaneView: UIView {
              return
          }
@@ -468,7 +515,7 @@ index 755359c5..7384f3cd 100644
          typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchCancelled(id: id)
      }
-@@ -916,18 +950,19 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -916,18 +950,56 @@ final class KeyboardKeyPlaneView: UIView {
          touchIDs.removeAll()
          for work in accentHoldWork.values { work.cancel() }
          accentHoldWork.removeAll()
@@ -483,18 +530,55 @@ index 755359c5..7384f3cd 100644
 -    private func finishDeleteSwipe(for id: Int) {
 -        guard let swipe = deleteSwipe, swipe.touchID == id else { return }
 -        swipe.finish()
++    /// The host has drawn the ruler that `onDeletePreview` showed at offset zero:
++    /// the caret may now follow the finger's latest position.
++    func deletePreviewDidAppear(_ slide: DeleteRulerSwipe) {
++        guard deleteSwipe === slide, engine.touches[slide.touchID]?.committed == false,
++              let x = slide.releaseHold() else { return }
++        stepDeleteSwipe(slide, to: x, sample: nil)
++    }
++
++    /// The ruler owns the keyboard from its first frame: no repeat, no other touches.
++    private func takeKeyboard(for slide: DeleteRulerSwipe, sample: TypingLogTouchSample) {
++        stopDeleteRepeat()
++        for other in engine.touches.keys where other != slide.touchID {
++            cancelled(id: other, sample: sample)
++        }
++    }
++
++    private func stepDeleteSwipe(_ slide: DeleteRulerSwipe, to x: CGFloat, sample: TypingLogTouchSample?) {
++        let wasActive = slide.isActive
++        guard slide.move(to: x) || slide.lostCursor else { return }
++        if !wasActive, !slide.isShown, let sample {
++            takeKeyboard(for: slide, sample: sample)
++        }
++        stopDeleteRepeat()
++        if slide.lostCursor {
++            engine.touches[slide.touchID]?.committed = true
++            // Losing the caret hides the ruler at once, a refused first step included.
++            onDeletePreview?(nil)
++        } else {
++            onDeletePreview?(slide)
++        }
++    }
++
 +    private func clearDeleteSwipe(liftX: CGFloat? = nil) {
 +        stopDeleteRepeat()
 +        let slide = deleteSwipe
          deleteSwipe = nil
-+        if let slide, slide.isActive {
-+            onDeletePreview?(nil)
-+            slide.finish(liftX: liftX)
-+        }
++        guard let slide else { return }
++        // A fast slide can lift before the ruler's first frame. Step only as far as
++        // both the last reported move and the lift reach (the larger x is the shorter
++        // drag), so a lift back at the start takes no step and no haptic tick;
++        // `finish` deletes no more than the lift allows. A cancellation never steps
++        // or deletes.
++        if let held = slide.releaseHold(), let liftX { slide.move(to: max(held, liftX)) }
++        if slide.ownsKeyboard { onDeletePreview?(nil) }
++        if slide.isActive { slide.finish(liftX: liftX) }
      }
 
      private func armAccentTimer(for id: Int) {
-@@ -972,7 +1007,13 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -972,7 +1044,13 @@ final class KeyboardKeyPlaneView: UIView {
                  guard let self else { return }
                  let held = CACurrentMediaTime() - self.deleteStartedAt
                  guard held >= FullKeyboardEngine.repeatDelay else { return }

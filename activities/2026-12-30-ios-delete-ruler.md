@@ -147,6 +147,46 @@ modifiers or joiners still hid the base. The ruler now rejects those
 ambiguous joins for letters and emoji. The clipped cases failed before
 the change and the same Release suite passed afterwards.
 
+On 31 December Cyron saw the caret move about 260 ms before the slider first
+appeared: the first step ran on the touch move and the ruler followed through
+SwiftUI. The ruler now shows at offset zero first, and the caret waits for its
+`onAppear` plus two display frames, then jumps to the finger’s latest position.
+This reverses the earlier choice to show the ruler only after a confirmed step;
+a refused first step now retracts it instead. A lift during the wait still
+deletes, but only up to the last reported move, so the lift point cannot add
+unseen characters, and cancellation still only restores. The Release Simulator
+suite passed 159 tests with one optional skip and six exclusions. In Field Zoo
+the blue Delete cap appeared before the first caret step. Returning to zero
+sent no edits. A second drag deleted only `ing` on lift. A third drag dismissed
+the ruler on the next same-tick move after the host added `!`, keeping the edit.
+Native highlighting stayed in a separate experiment: it selected within an
+active composition but could not safely extend into committed text.
+
+Neon scored the timing change 82 with two Medium and three Low findings. A
+finger that rebounded under 10 points during the two-frame wait skipped the
+cursor check; the check now runs once the ruler shows. An early lift stepped
+to the last held position, ticking and moving the caret even when the lift
+came back to the start; it now steps only as far as both reach. A host edit
+before the threshold could flash the ruler; the start now verifies the field
+first. A late `onAppear` from an earlier slide could release the current one;
+it now carries its slide number. The retracting clip lost its last 4 points
+in one frame; its margin now shrinks with it. A Simulator run on b21a51e1 also
+found data loss: with a pending draft the caret is blocked, so a Delete drag
+was ignored and hold-repeat then wiped the field even after the finger came
+back. Such a drag now ends the touch before repeat, with no tap on lift; the
+existing check that expected a tap after a blocked drag now expects none. New
+tests cover both Medium findings and the blocked drag. They failed on the
+previous head. The fixed Release Simulator suite passed 162 tests with one
+optional skip and six exclusions. On the same synthetic pending draft, a
+hold and reversal left 22 of 28 characters on 0.31.0 and none on 0.32.0.
+The fixed keyboard kept all 28 and the original marked range through lift.
+A further Neon Low: a draft arriving after Delete went down on an empty line
+or a selection left the block unseen, so the drag fell through to a tap. On
+an empty line the drag now asks again whether the caret may move; a new test
+caught the lost newline before the fix. The Release suite then passed 163
+tests with one optional skip and six exclusions. Field Zoo recorded no edits
+after the pending draft appeared, including through reversal and lift.
+
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.
