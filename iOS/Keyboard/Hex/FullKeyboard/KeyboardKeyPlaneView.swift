@@ -761,6 +761,7 @@ final class KeyboardKeyPlaneView: UIView {
                 }
                 if slide.lostCursor {
                     engine.touches[id]?.committed = true
+                    onDeletePreview?(nil)
                 } else {
                     onDeletePreview?(slide)
                 }

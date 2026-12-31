@@ -123,16 +123,29 @@ final class RealThumbGateTests: XCTestCase {
             XCTAssertEqual(field.text, "See you Friday")
             XCTAssertEqual(field.documentContextAfterInput, "")
         }
+        var previewVisible = false
+        plane.onDeletePreview = { previewVisible = $0 != nil }
         plane.began(id: 7, sample: sample(0))
         plane.moved(id: 7, sample: sample(2))
+        XCTAssertTrue(previewVisible)
         field.adjustTextPosition(byCharacterOffset: 2)
         field.insertText(" 🐙")
         plane.moved(id: 7, sample: sample(5))
-        XCTAssertEqual(plane.deleteSwipe?.distance, 22)
+        XCTAssertFalse(previewVisible, "A host edit must dismiss the ruler before lift")
         plane.ended(id: 7, sample: sample(2))
         XCTAssertEqual(field.text, "See you Friday 🐙")
         try tapCentered(.delete, on: plane, id: 8, at: 2)
         XCTAssertEqual(field.text, "See you Friday ")
+
+        plane.began(id: 9, sample: sample(0))
+        plane.moved(id: 9, sample: sample(2))
+        plane.moved(id: 9, sample: sample(2.1))
+        XCTAssertTrue(previewVisible)
+        field.insertText("!")
+        plane.moved(id: 9, sample: sample(2.2))
+        XCTAssertFalse(previewVisible, "A move within the same tick must also detect a host edit")
+        plane.ended(id: 9, sample: sample(2.2))
+        XCTAssertEqual(field.text, "See you Frida!y ")
     }
 
     func testDeleteRulerChecksHostMovement() throws {
