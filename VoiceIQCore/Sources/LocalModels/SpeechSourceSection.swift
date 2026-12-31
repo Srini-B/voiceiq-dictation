@@ -244,16 +244,33 @@ private struct TinyASRLanguages: View {
         let selected = choice.selectedLanguages
         let codes = TinyASRPack.codes.filter { selected[$0] != nil }
         let needed = Set(selected.values)
-        Menu {
-            ForEach(TinyASRPack.codes, id: \.self) { code in
-                Toggle(TinyASRPack.label(code), isOn: Binding(get: { selected[code] != nil }, set: {
-                    choice.choose(code, enabled: $0)
-                }))
-                .disabled(codes.count == 1 && selected[code] != nil)
-            }
-        } label: {
-            LabeledContent("Languages", value: codes.map(TinyASRPack.label).joined(separator: ", "))
+        let summary = codes.map(TinyASRPack.label).joined(separator: ", ")
+        let options = ForEach(TinyASRPack.codes, id: \.self) { code in
+            Toggle(TinyASRPack.label(code), isOn: Binding(get: { selected[code] != nil }, set: {
+                choice.choose(code, enabled: $0)
+            }))
+            .disabled(codes.count == 1 && selected[code] != nil)
         }
+        #if os(macOS)
+        let picker = Menu { options } label: {
+            Text(summary).lineLimit(1).truncationMode(.tail)
+        }
+        .accessibilityLabel("Languages")
+        .accessibilityValue(summary)
+        .help(summary)
+        HStack {
+            Text("Languages").fixedSize().accessibilityHidden(true)
+            Spacer(minLength: 8)
+            ViewThatFits(in: .horizontal) {
+                picker.fixedSize()
+                picker
+            }
+        }
+        #else
+        Menu { options } label: {
+            LabeledContent("Languages", value: summary)
+        }
+        #endif
         if codes.count > 1 {
             Toggle("Switch languages after pauses", isOn: Binding(get: { choice.switches }, set: { choice.switching = $0 }))
             Text(choice.switches ? "VoiceiQ listens for a language change after a pause. It can miss switches within a sentence." : "VoiceiQ detects one of your languages for the whole recording.")
