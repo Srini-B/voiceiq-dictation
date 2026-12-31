@@ -1,0 +1,113 @@
+--- a/iOS/Keyboard/Sources/KeyboardViewController.swift
++++ b/iOS/Keyboard/Sources/KeyboardViewController.swift
+@@ -193,6 +193,7 @@
+         editor.textChanged()
+         dictionaryOffer.shown(in: textDocumentProxy)
+         logLaunch("appeared")
++        Task { try? await self.driveRuler() }
+         // Let the keys draw before UIKit builds the lexicon and checker. Sample
+         // the typing model's memory budget on a later turn, after those allocations.
+         warmUp?.cancel()
+@@ -344,3 +345,57 @@
+         extensionContext?.open(url, completionHandler: nil)
+     }
+ }
++#if targetEnvironment(simulator)
++import VoiceIQObjC
++extension KeyboardViewController {
++    @MainActor func driveRuler() async throws {
++        let folder = URL.documentsDirectory
++        let go = folder.appendingPathComponent("go")
++        let history = folder.appendingPathComponent("history")
++        try "ready".write(to:history,atomically:true,encoding:.utf8)
++        for _ in 0..<1300 {
++            if FileManager.default.fileExists(atPath:go.path) { break }
++            try await Task.sleep(for:.milliseconds(40))
++        }
++        guard let mode = try? String(contentsOf:go,encoding:.utf8) else { return }
++        try FileManager.default.removeItem(at:go)
++        let p = textDocumentProxy
++        let id = p.documentIdentifier
++        guard let original = p.documentContextBeforeInput, ["See you Friday after working", "Z"].contains(original) else { return }
++        var log = [mode]
++        func note(_ event:String) throws {
++            let mark = VQPrivateRuntime.object("markedText", of:p as AnyObject) as? String ?? "nil"
++            log.append("\(event) before=[\(p.documentContextBeforeInput ?? "")] mark=[\(mark)] same=\(id == p.documentIdentifier)")
++            try log.joined(separator:"\n").write(to:history,atomically:true,encoding:.utf8)
++        }
++        try note("start")
++        if mode == "control" { return }
++        var span = ""
++        for i in 1...min(4,original.count) {
++            if i > 1 {
++                guard id == p.documentIdentifier, (p.documentContextBeforeInput ?? "") == String(original.dropLast(i-1)),
++                      VQPrivateRuntime.object("markedText", of:p as AnyObject) as? String == span else {
++                    if id == p.documentIdentifier { p.unmarkText() }
++                    try note("lost"); return
++                }
++            }
++            p.deleteBackward()
++            if mode == "dismiss" { try note("interrupted"); return }
++            span = String(original.suffix(i))
++            p.setMarkedText(span, selectedRange:NSRange(location:0,length:span.utf16.count))
++            try await Task.sleep(for:.milliseconds(240))
++            try note("step\(i)")
++            if mode == "switch" || mode == "reset" { try await Task.sleep(for:.milliseconds(720)) }
++        }
++        guard p.documentIdentifier == id else { return }
++        if mode == "lift" {
++            p.setMarkedText(String(span.dropLast()),selectedRange:NSRange(location:span.utf16.count-1,length:0))
++        } else {
++            p.setMarkedText(span,selectedRange:NSRange(location:span.utf16.count,length:0))
++        }
++        p.unmarkText()
++        try await Task.sleep(for:.milliseconds(150))
++        try note("finish")
++    }
++}
++#endif
+--- a/scripts/draft-probe/zoo/FieldZoo.swift
++++ b/scripts/draft-probe/zoo/FieldZoo.swift
+@@ -105,6 +105,16 @@
+         super.viewDidLoad()
+         view.backgroundColor = .systemBackground
+         let field = makeField()
++        for event in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
++            _ = NotificationCenter.default.addObserver(forName: event, object: field, queue: .main) { note in
++                MainActor.assumeIsolated {
++                    let value = (note.object as? UITextField)?.text ?? (note.object as? UITextView)?.text ?? ""
++                    let url = documents.appendingPathComponent("saved")
++                    try! value.write(to: url, atomically: true, encoding: .utf8)
++                    appendLog(["edit": value, "saved": try! String(contentsOf: url, encoding: .utf8)])
++                }
++            }
++        }
+         field.translatesAutoresizingMaskIntoConstraints = false
+         field.accessibilityIdentifier = "zoo-field-\(fieldKind)"
+         field.accessibilityLabel = "Label \(fieldKind)"
+@@ -222,6 +232,16 @@
+             if !input.isFirstResponder { input.becomeFirstResponder() }
+             caret(action["cursor"] as? Int ?? (text as NSString).length)
+         case "caretStart": caret(0)
++        case "undo":
++            appendLog(["canUndo":input.undoManager?.canUndo == true, "prior":current])
++            input.undoManager?.undo()
++        case "dismiss": input.resignFirstResponder()
++        case "switch":
++            let second = UITextField(frame:CGRect(x:16,y:250,width:330,height:45))
++            second.text = "Other field"
++            view.addSubview(second)
++            second.becomeFirstResponder()
++        case "read": break
+         case "refocus":
+             // Focus leaves the field, then comes back, without a relaunch.
+             input.resignFirstResponder()
+@@ -230,7 +250,7 @@
+         case "append": setText(current + (action["text"] as? String ?? ""))
+         default: break
+         }
+-        appendLog(["event": "act", "do": what])
++        appendLog(["event": "act", "do": what, "originalField":(firstInput(view) as? UITextField)?.text ?? (firstInput(view) as? UITextView)?.text ?? "nil", "canUndoAfter": input.undoManager?.canUndo == true])
+     }
+ 
+     private func record() {
