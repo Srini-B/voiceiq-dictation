@@ -922,6 +922,8 @@ Lift with “ing” highlighted in “after working” to leave “after work”
 The normal row returns on lift, cancellation or loss of the caret.
 Return to the start or cancel to keep everything.
 Tap Delete for the usual backspace, or hold still for accelerating repeat.
+If the field already has a selection, dragging left by 10 points stops
+repeat. Lifting deletes only the selection.
 If a draft is pending or the field supplies no usable text on this line,
 there is no ruler. A drag left by 10 points then ends the touch before repeat
 starts: it deletes nothing and lifting does not tap. A tap or a stationary

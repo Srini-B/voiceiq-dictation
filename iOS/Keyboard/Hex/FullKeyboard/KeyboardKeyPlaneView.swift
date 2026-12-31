@@ -755,6 +755,8 @@ final class KeyboardKeyPlaneView: UIView {
         if let slide = deleteSwipe, slide.touchID == id {
             guard engine.touches[id]?.committed == false else { return }
             let x = sample.point.x
+            // A host selection keeps its single Delete on lift, never a repeating hold.
+            if slide.beganWithSelection, slide.crossedThreshold(at: x) { stopDeleteRepeat() }
             if slide.heldX != nil {
                 slide.hold(at: x)
             } else if deletePreviewDrawsLater, !slide.isShown, slide.wouldStart(at: x) {

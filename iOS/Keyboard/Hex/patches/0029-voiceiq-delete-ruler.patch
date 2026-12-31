@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2a..1a67899 100644
+index d94bd2a..37b1806 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,231 @@
+@@ -1,119 +1,233 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -24,7 +24,7 @@ index d94bd2a..1a67899 100644
 +    private let before: String
 +    private let line: String
 +    private let document: UUID?
-+    private let beganWithSelection: Bool
++    let beganWithSelection: Bool
 +    private typealias Cursor = (left: String, right: String)
 +    private var positions: [(context: Cursor, path: [Cursor])]
 +    private(set) var lostCursor = false
@@ -56,11 +56,13 @@ index d94bd2a..1a67899 100644
 +        positions = [((before, target.documentContextAfterInput ?? ""), [])]
 +    }
 +
++    func crossedThreshold(at x: CGFloat) -> Bool { startX - x >= 10 }
++
 +    /// Whether a move to `x` would take the first step. Moves nothing, but checks
 +    /// that the field is still as the touch found it, so a host edit made before
 +    /// the threshold never flashes the ruler.
 +    func wouldStart(at x: CGFloat) -> Bool {
-+        guard !lostCursor, !isActive, !line.isEmpty, startX - x >= 10 else { return false }
++        guard !lostCursor, !isActive, !line.isEmpty, crossedThreshold(at: x) else { return false }
 +        return verifiedCursor() != nil
      }
 
@@ -89,7 +91,7 @@ index d94bd2a..1a67899 100644
 -            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
 +        // A drag without a usable line is neither a tap nor a hold. Consume it
 +        // before repeat can erase unseen text, including a newly arrived draft.
-+        if line.isEmpty, !engine.layout.isNumberPad, startX - x >= 10 {
++        if line.isEmpty, !engine.layout.isNumberPad, crossedThreshold(at: x) {
 +            // An existing host selection already tells the user what Delete will remove.
 +            if beganWithSelection, engine.canMoveDeleteCursor(), engine.target.selectedText?.isEmpty == false { return false }
 +            lostCursor = true
@@ -123,12 +125,12 @@ index d94bd2a..1a67899 100644
 +            isActive = true
              engine.onSelectionStep?()
 -            changed = true
--        }
+         }
 -        if changed {
 -            engine.textDidChange()
 -            engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
 -            engine.onEdit?()
-         }
+-        }
 -        return true
 +        distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
 +        return ownsKeyboard
@@ -382,7 +384,7 @@ index d416ad3..969e10f 100644
      }
 
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-index 755359c..b552438 100644
+index 755359c..7b59df0 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 @@ -30,8 +30,12 @@ final class KeyboardKeyPlaneView: UIView {
@@ -445,13 +447,15 @@ index 755359c..b552438 100644
              }
              if case .character = kind { armAccentTimer(for: id) }
              if kind == .space { armTrackpadHold(for: id) }
-@@ -734,6 +752,22 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -734,6 +752,24 @@ final class KeyboardKeyPlaneView: UIView {
      }
 
      func moved(id: Int, sample: TypingLogTouchSample) {
 +        if let slide = deleteSwipe, slide.touchID == id {
 +            guard engine.touches[id]?.committed == false else { return }
 +            let x = sample.point.x
++            // A host selection keeps its single Delete on lift, never a repeating hold.
++            if slide.beganWithSelection, slide.crossedThreshold(at: x) { stopDeleteRepeat() }
 +            if slide.heldX != nil {
 +                slide.hold(at: x)
 +            } else if deletePreviewDrawsLater, !slide.isShown, slide.wouldStart(at: x) {
@@ -468,7 +472,7 @@ index 755359c..b552438 100644
          // Check row-2-to-space downward retargeting BEFORE swipe promotion so a low row-2
          // thumb slide onto Space never flashes the swipe trail.
          if swipe?.owns(id) != true,
-@@ -765,9 +799,6 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -765,9 +801,6 @@ final class KeyboardKeyPlaneView: UIView {
                  armAccentTimer(for: id)
              }
          }
@@ -478,7 +482,7 @@ index 755359c..b552438 100644
      }
 
      func ended(id: Int, sample: TypingLogTouchSample) {
-@@ -779,8 +810,12 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -779,8 +812,12 @@ final class KeyboardKeyPlaneView: UIView {
          }
          swipe?.forget(id)
          let lingering = lingerKind(forEnding: id)
@@ -493,7 +497,7 @@ index 755359c..b552438 100644
          typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchEnded(id: id, at: sample.point)
          if let lingering { linger(lingering) }
-@@ -792,7 +827,7 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -792,7 +829,7 @@ final class KeyboardKeyPlaneView: UIView {
          switch touch.key.kind {
          case .delete:
              let repeated = CACurrentMediaTime() - deleteStartedAt >= FullKeyboardEngine.repeatDelay
@@ -502,7 +506,7 @@ index 755359c..b552438 100644
          case .space, .returnKey, .globe, .emoji, .dismiss:
              return touch.key.kind
          default:
-@@ -901,8 +936,7 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -901,8 +938,7 @@ final class KeyboardKeyPlaneView: UIView {
              return
          }
          swipe?.forget(id)
@@ -512,7 +516,7 @@ index 755359c..b552438 100644
          typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchCancelled(id: id)
      }
-@@ -916,18 +950,55 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -916,18 +952,55 @@ final class KeyboardKeyPlaneView: UIView {
          touchIDs.removeAll()
          for work in accentHoldWork.values { work.cancel() }
          accentHoldWork.removeAll()
@@ -574,7 +578,7 @@ index 755359c..b552438 100644
      }
 
      private func armAccentTimer(for id: Int) {
-@@ -972,7 +1043,13 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -972,7 +1045,13 @@ final class KeyboardKeyPlaneView: UIView {
                  guard let self else { return }
                  let held = CACurrentMediaTime() - self.deleteStartedAt
                  guard held >= FullKeyboardEngine.repeatDelay else { return }

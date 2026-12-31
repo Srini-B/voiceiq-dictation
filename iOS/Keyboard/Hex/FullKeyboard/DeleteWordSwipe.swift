@@ -10,7 +10,7 @@ final class DeleteRulerSwipe {
     private let before: String
     private let line: String
     private let document: UUID?
-    private let beganWithSelection: Bool
+    let beganWithSelection: Bool
     private typealias Cursor = (left: String, right: String)
     private var positions: [(context: Cursor, path: [Cursor])]
     private(set) var lostCursor = false
@@ -41,11 +41,13 @@ final class DeleteRulerSwipe {
         positions = [((before, target.documentContextAfterInput ?? ""), [])]
     }
 
+    func crossedThreshold(at x: CGFloat) -> Bool { startX - x >= 10 }
+
     /// Whether a move to `x` would take the first step. Moves nothing, but checks
     /// that the field is still as the touch found it, so a host edit made before
     /// the threshold never flashes the ruler.
     func wouldStart(at x: CGFloat) -> Bool {
-        guard !lostCursor, !isActive, !line.isEmpty, startX - x >= 10 else { return false }
+        guard !lostCursor, !isActive, !line.isEmpty, crossedThreshold(at: x) else { return false }
         return verifiedCursor() != nil
     }
 
@@ -65,7 +67,7 @@ final class DeleteRulerSwipe {
     func move(to x: CGFloat) -> Bool {
         // A drag without a usable line is neither a tap nor a hold. Consume it
         // before repeat can erase unseen text, including a newly arrived draft.
-        if line.isEmpty, !engine.layout.isNumberPad, startX - x >= 10 {
+        if line.isEmpty, !engine.layout.isNumberPad, crossedThreshold(at: x) {
             // An existing host selection already tells the user what Delete will remove.
             if beganWithSelection, engine.canMoveDeleteCursor(), engine.target.selectedText?.isEmpty == false { return false }
             lostCursor = true

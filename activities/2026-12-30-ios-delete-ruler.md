@@ -233,3 +233,8 @@ The keyboard now settles those changes behind the preview and restores
 suggestions after it disappears. Light and dark recordings showed a clean
 handoff and a single save after lift. Release keyboard tests passed 168,
 with one optional skip and six exclusions.
+
+With “Friday” selected in “See you Friday”, a 10-point drag held for
+880 ms left “Se” on main and emptied the field with the 0.32.0 keyboard.
+The selection bypassed the ruler, leaving repeat armed. Crossing the same
+threshold now stops repeat without consuming the selection’s delete on lift.

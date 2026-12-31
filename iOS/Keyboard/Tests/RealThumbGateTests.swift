@@ -685,6 +685,22 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.text, "works")
     }
 
+    func testHeldDeleteDragWithSelectionDeletesOnlySelectionOnLift() async throws {
+        let (field, plane, _) = try makeSwipePlane(context: "See you Friday")
+        field.adjustTextPosition(byCharacterOffset: -6)
+        field.selected = 6
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 10, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: left)
+        try await Task.sleep(for: .milliseconds(880))
+        XCTAssertEqual(field.text, "See you Friday")
+        XCTAssertEqual(field.selectedText, "Friday")
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, "See you ")
+    }
+
     func testDeleteLiftRolloverAndFieldReset() throws {
         let (field, plane, _) = try makeSwipePlane(context: "Friday work!?")
         let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
