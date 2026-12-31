@@ -45,13 +45,4 @@ preview. The no-draft assertion failed before the
 change and passed after it, along with all 64 focused tests selected for
 this run (one additional non-English fixture excluded).
 
-Review usage: 162,007 input, 49,611 output (45,952 thinking), 1,538,473
-cache read, 211,618 total. Weekly remaining 35.395586% to 34.178135%;
-five-hour remaining 74.93346% to 70.063645%.
-Second review: 177,955 input, 39,947 output (34,740 thinking), 2,440,601
-cache read, 217,902 total. Weekly remaining 33.409932% to 32.160655%;
-five-hour remaining 66.99086% to 61.993736%.
-
-Final review: 97/100, all findings closed. 66,451 input, 10,013 output
-(9,399 thinking), 52,418 cache read, 76,464 total. Weekly remaining
-32.160655% to 31.862813%; five-hour remaining 61.993736% to 60.802376%.
+Neon passed the final code at 97/100 with all findings closed.
