@@ -163,33 +163,39 @@ public struct MeetingTranscriber: Sendable {
         guard choice.ready else { throw TinyASR.unavailable }
         let call = audio.isOnline
         let separate = call && audio.micIsEchoFree
-        func recognize(_ url: URL) throws -> [TinyASR.Word] {
-            do { return try TinyASR.recording(url, choice: choice).words.filter { !$0.text.allSatisfy(\.isWhitespace) } }
+        func recognize(_ url: URL, gain: Double) throws -> [TinyASR.Word] {
+            do { return try TinyASR.recording(url, choice: choice, gain: Float(gain)).words.filter { !$0.text.allSatisfy(\.isWhitespace) } }
             catch TranscriptionError.emptyTranscript { return [] }
         }
         let owner: [TimedWord]
         let tokens: [TinyASR.Word]
         if separate {
-            let mic = try recognize(audio.mic.url)
+            let mic = try recognize(audio.mic.url, gain: audio.mic.gain)
             owner = Self.join(mic, words: mic.map {
                 TimedWord(text: $0.text, speaker: MeetingSpeaker.you, start: $0.start, end: $0.end)
             })
-            tokens = try recognize(audio.system.url)
+            tokens = try recognize(audio.system.url, gain: audio.system.gain)
         } else {
             owner = []
             let mix = folder.appendingPathComponent("tinyasr-mix.caf")
             defer { try? FileManager.default.removeItem(at: mix) }
             try FarSideSpeakers.writeMix(duration: audio.duration, samples: audio.samples, to: mix)
-            tokens = try recognize(mix)
+            tokens = try recognize(mix, gain: 1) // CallAudio.samples already applied both gains.
         }
         guard !tokens.isEmpty || !owner.isEmpty else { throw TranscriptionError.emptyTranscript }
-        var words = tokens.map { word in
+        var words = [TimedWord]()
+        for word in tokens {
             var speaker = "s1"
             if call && !separate {
                 let sources = audio.sources(word.start...max(word.start, word.end))
-                if sources.mic > sources.system { speaker = MeetingSpeaker.you }
+                if sources.mic > sources.system {
+                    speaker = MeetingSpeaker.you
+                } else if sources.mic == 0, sources.system == 0, word.join == true,
+                          let previous = words.last, word.start - previous.end < 1 {
+                    speaker = previous.speaker
+                }
             }
-            return TimedWord(text: word.text, speaker: speaker, start: word.start, end: word.end)
+            words.append(TimedWord(text: word.text, speaker: speaker, start: word.start, end: word.end))
         }
         if words.contains(where: { $0.speaker != MeetingSpeaker.you }) {
             guard let heard = try await SpeakerVoices.speakerModel(diarizeFarSide,

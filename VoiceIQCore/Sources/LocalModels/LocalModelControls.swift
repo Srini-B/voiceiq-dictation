@@ -88,12 +88,18 @@ struct LocalModelRow: View {
                 .frame(minWidth: Self.minTarget, minHeight: Self.minTarget)
                 .accessibilityLabel("Deleting \(name)")
         case .failed:
-            Button("Retry") { store.download() }
-                .buttonStyle(.borderless)
-                .tint(VQ.Colors.accent)
-                .frame(minHeight: Self.minTarget)
-                .contentShape(Rectangle())
-                .accessibilityLabel("Retry downloading \(name)")
+            Button(store.deletionFailed ? "Retry deletion" : "Retry") {
+                if store.deletionFailed {
+                    Task { await store.deleteModel() }
+                } else {
+                    store.download()
+                }
+            }
+            .buttonStyle(.borderless)
+            .tint(VQ.Colors.accent)
+            .frame(minHeight: Self.minTarget)
+            .contentShape(Rectangle())
+            .accessibilityLabel(store.deletionFailed ? "Retry deleting \(name)" : "Retry downloading \(name)")
         }
     }
 
