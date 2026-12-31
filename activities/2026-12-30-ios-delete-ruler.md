@@ -218,3 +218,18 @@ passed 165 tests with one optional skip and six exclusions. In light and
 dark, the preview reached from a synthetic final through typed letters into
 existing text. Field Zoo logged no autosaves during drag or cancellation
 and one after lift, matching the baseline. The host’s later edit survived.
+
+## 31 December: keep the preview through lift
+
+A 33-point left drag held for 880 ms without context erased ten characters
+on 0.31.0 and nine on 0.32.0. Repeat ran before lift. The keyboard now
+consumes that drag while preserving a stationary hold and a host selection.
+Lift uses the last verified highlight even if its final coordinate differs.
+Returning the preview to zero cancels. The strip measures from the end of
+the line to avoid laying out distant text on every move.
+
+The first recording still showed Undo dictation fading over suggestions.
+The keyboard now settles those changes behind the preview and restores
+suggestions after it disappears. Light and dark recordings showed a clean
+handoff and a single save after lift. Release keyboard tests passed 168,
+with one optional skip and six exclusions.

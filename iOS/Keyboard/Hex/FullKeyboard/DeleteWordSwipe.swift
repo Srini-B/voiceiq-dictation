@@ -10,11 +10,10 @@ final class DeleteRulerSwipe {
     private let before: String
     private let line: String
     private let document: UUID?
+    private let beganWithSelection: Bool
     private typealias Cursor = (left: String, right: String)
     private var positions: [(context: Cursor, path: [Cursor])]
     private(set) var lostCursor = false
-    /// The keyboard may not move the caret now (VoiceiQ: a pending dictation draft).
-    private let cursorBlocked: Bool
     private(set) var distance: CGFloat = 0
     private(set) var isActive = false
     /// The ruler is on screen or on its way, at offset zero until the first step.
@@ -35,9 +34,9 @@ final class DeleteRulerSwipe {
         step = min(12, max(10, engine.layout.letterWidth / 3))
         let target = engine.target
         document = target.documentIdentifier
-        cursorBlocked = !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
-        before = engine.layout.isNumberPad || cursorBlocked || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
-            ? "" : target.documentContextBeforeInput ?? ""
+        let blocked = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true
+        beganWithSelection = !blocked && target.selectedText?.isEmpty == false
+        before = blocked || beganWithSelection ? "" : target.documentContextBeforeInput ?? ""
         line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
         positions = [((before, target.documentContextAfterInput ?? ""), [])]
     }
@@ -64,12 +63,11 @@ final class DeleteRulerSwipe {
 
     @discardableResult
     func move(to x: CGFloat) -> Bool {
-        // With the caret blocked there is no ruler, but a drag past the threshold is
-        // not a hold either: end it before repeat starts, so it deletes nothing and
-        // lifting doesn't tap (`lostCursor`). A draft can arrive after touch-down: on
-        // an empty line, which no cursor check reaches, ask again now.
-        let blocked = cursorBlocked || line.isEmpty && !engine.layout.isNumberPad && !engine.canMoveDeleteCursor()
-        if blocked, !lostCursor, startX - x >= 10 {
+        // A drag without a usable line is neither a tap nor a hold. Consume it
+        // before repeat can erase unseen text, including a newly arrived draft.
+        if line.isEmpty, !engine.layout.isNumberPad, startX - x >= 10 {
+            // An existing host selection already tells the user what Delete will remove.
+            if beganWithSelection, engine.canMoveDeleteCursor(), engine.target.selectedText?.isEmpty == false { return false }
             lostCursor = true
             return false
         }
@@ -205,27 +203,23 @@ final class DeleteRulerSwipe {
         return false
     }
 
-    func finish(liftX: CGFloat?) {
+    func finish(commit: Bool) {
         guard positions.count > 1 else { return }
         let shown = shownSuffix
         let target = engine.target
         while positions.count > 1 {
             guard moveOne(left: false) else { return }
         }
-        // On cancellation only restore the caret. Never delete at an unverified position,
-        // or add another character because of an unseen last movement on lift.
-        guard let liftX else { return }
-        let wanted = max(0, Int(((startX - liftX) / step).rounded()))
-        let count = min(shown.count, wanted)
-        guard count > 0 else { return }
+        // Cancellation only restores the caret. A lift commits exactly the preview.
+        guard commit else { return }
         engine.commitHangulComposition()
         engine.typingLog?.edit("delete", [
-            TypingLogField("deleted", .string(String(shown.suffix(count)))),
+            TypingLogField("deleted", .string(String(shown))),
             TypingLogField("src", .string("delete_swipe")),
         ])
         engine.forgetTextAroundKeys()
         engine.withOwnEdit {
-            for _ in 0..<count { target.deleteBackward() }
+            for _ in shown { target.deleteBackward() }
         }
         engine.textDidChange()
         engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)

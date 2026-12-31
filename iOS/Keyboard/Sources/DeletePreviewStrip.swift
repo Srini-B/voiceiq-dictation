@@ -19,19 +19,26 @@ struct DeletePreviewStrip: View {
 
     var highlightedLine: AttributedString {
         let line = suffix.base
-        // Find the longest tail that fits, never cutting into the verified suffix.
-        var fits = suffix.count
-        var upper = line.count
-        while fits < upper {
-            let count = (fits + upper + 1) / 2
-            let tail = String(line.suffix(count)) as NSString
-            if tail.size(withAttributes: [.font: Self.font]).width <= width - 16 {
-                fits = count
-            } else {
-                upper = count - 1
+        // Probe outward from the verified boundary. Neither counting nor measuring
+        // the entire host line belongs on the drag path when only a few words fit.
+        func fits(_ start: String.Index) -> Bool {
+            let tail = String(line[start...]) as NSString
+            return tail.size(withAttributes: [.font: Self.font]).width <= width - 16
+        }
+        var start = suffix.startIndex
+        var stride = 8
+        while start > line.startIndex {
+            let probe = line.index(start, offsetBy: -stride, limitedBy: line.startIndex) ?? line.startIndex
+            if !fits(probe) { break }
+            start = probe
+            stride *= 2
+        }
+        while stride > 1, start > line.startIndex {
+            stride /= 2
+            if let probe = line.index(start, offsetBy: -stride, limitedBy: line.startIndex), fits(probe) {
+                start = probe
             }
         }
-        var start = line.suffix(fits).startIndex
         // Drop a clipped first word when another word fits before the highlight.
         if start > line.startIndex, !line[line.index(before: start)].isWhitespace,
            let space = line[start..<suffix.startIndex].firstIndex(where: \.isWhitespace),

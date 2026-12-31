@@ -922,14 +922,17 @@ Lift with “ing” highlighted in “after working” to leave “after work”
 The normal row returns on lift, cancellation or loss of the caret.
 Return to the start or cancel to keep everything.
 Tap Delete for the usual backspace, or hold still for accelerating repeat.
-While a dictation draft is pending the keyboard may not move the caret, so
-there is no ruler. A drag past 10 points then ends the touch before repeat
+If a draft is pending or the field supplies no usable text on this line,
+there is no ruler. A drag left by 10 points then ends the touch before repeat
 starts: it deletes nothing and lifting does not tap. A tap or a stationary
 hold still deletes as usual.
 
 `DeleteRulerSwipe` snapshots the context iOS supplies. `DeletePreviewStrip`
 uses only the original line and its verified suffix, the same range used on
-lift. It drops distant words before scaling a long highlight to fit. It never
+lift. Once visible, the last preview wins over any change in finger position
+reported only on lift. Suggestions stay hidden through the edit until the
+preview leaves the screen. The strip measures outward from the suffix and
+drops distant words before scaling a long highlight to fit. It never
 reads the proxy or edits the field. No secure field or missing context can
 start a preview. The public
 [`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)

@@ -126,7 +126,66 @@ final class RealThumbGateTests: XCTestCase {
         XCTAssertEqual(field.text + deletion, original)
     }
 
-    func testDeleteStripStaysOffWithoutContextOrInSecureFields() throws {
+    func testDeleteStripRemainsThroughEditAndCommitsLastPreviewNotLiftPosition() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "after working")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ distance: CGFloat) -> TypingLogTouchSample {
+            TypingLogTouchSample(point: CGPoint(x: key.midX - distance, y: key.midY), timestamp: 1)
+        }
+        var visible: String?
+        var edits: [String?] = []
+        plane.deletePreviewDrawsLater = true
+        plane.onDeletePreview = { visible = $0.map { String($0.shownSuffix) } }
+        plane.engine.onEdit = { edits.append(visible) }
+        for (id, lift) in [11, 0, 88].enumerated() {
+            plane.began(id: id, sample: sample(0))
+            plane.moved(id: id, sample: sample(33))
+            let slide = try XCTUnwrap(plane.deleteSwipe)
+            plane.deletePreviewDidAppear(slide)
+            let shown = try XCTUnwrap(visible)
+            let original = field.text
+            XCTAssertEqual(shown, String(original.suffix(3)))
+            plane.ended(id: id, sample: sample(CGFloat(lift)))
+            XCTAssertEqual(edits, [shown], "Do not uncover suggestions during the edit")
+            XCTAssertEqual(field.text + shown, original)
+            XCTAssertNil(visible)
+            edits.removeAll()
+        }
+    }
+
+    func testDeleteStripFitsNearbyWholeWordsOnLongLineAndPreservesEmptyBoundary() throws {
+        let line = String(repeating: "earlier words ", count: 10_000) + "yesterday after working"
+        let width = ("day after working" as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 17)]).width + 17
+        for count in [0, 3] {
+            let text = DeletePreviewStrip(suffix: line.suffix(count), width: width).highlightedLine
+            XCTAssertEqual(String(text.characters), "after working")
+            let run = try XCTUnwrap(text.runs.last)
+            if count == 0 {
+                XCTAssertEqual(text.runs.count, 1)
+                XCTAssertNil(run.swiftUI.backgroundColor)
+            } else {
+                XCTAssertEqual(String(text[run.range].characters), "ing")
+                XCTAssertEqual(run.swiftUI.backgroundColor, KeyboardPalette.accent)
+            }
+        }
+    }
+
+    func testDeleteStripKeepsWholeClustersEvenWhenHighlightOverflows() throws {
+        let family = "👨‍👩‍👧‍👦"
+        let accent = "e\u{301}"
+        for ending in [family + accent, accent + family] {
+            let line = "work " + ending
+            for width: CGFloat in [20, 402] {
+                let text = DeletePreviewStrip(suffix: line.suffix(2), width: width).highlightedLine
+                XCTAssertEqual(String(text.characters), width == 20 ? ending : line)
+                let run = try XCTUnwrap(text.runs.last)
+                XCTAssertEqual(run.swiftUI.backgroundColor, KeyboardPalette.accent)
+                XCTAssertEqual(Array(String(text[run.range].characters).utf16), Array(ending.utf16))
+            }
+        }
+    }
+
+    func testDeleteStripStaysOffWithoutContextOrInSecureFields() async throws {
         let (field, plane, _) = try makeSwipePlane(context: "working")
         let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
         let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
@@ -137,9 +196,17 @@ final class RealThumbGateTests: XCTestCase {
             field.isSecureTextEntry = id == 2
             plane.began(id: id, sample: down)
             plane.moved(id: id, sample: left)
-            plane.cancelled(id: id, sample: left)
+            try await Task.sleep(for: .milliseconds(880))
+            XCTAssertEqual(field.text, "working", "A drag must stop repeat even without a preview")
+            plane.ended(id: id, sample: left)
             XCTAssertEqual(field.text, "working")
         }
+        field.contextLimit = 0
+        field.isSecureTextEntry = false
+        plane.began(id: 3, sample: down)
+        defer { plane.cancelAllTouches() }
+        try await Task.sleep(for: .milliseconds(880))
+        XCTAssertNotEqual(field.text, "working", "A stationary hold still repeats")
     }
 
     func testDeleteRulerIsReadOnlyUntilLift() throws {
@@ -174,7 +241,10 @@ final class RealThumbGateTests: XCTestCase {
             plane.moved(id: id, sample: sample(2))
             switch id {
             case 4: plane.cancelled(id: id, sample: sample(2))
-            case 5: plane.ended(id: id, sample: sample(0))
+            case 5:
+                plane.moved(id: id, sample: sample(0))
+                XCTAssertTrue(try XCTUnwrap(plane.deleteSwipe).shownSuffix.isEmpty)
+                plane.ended(id: id, sample: sample(0))
             default: plane.cancelAllTouches()
             }
             XCTAssertEqual(field.text, "See you Friday")
@@ -646,6 +716,8 @@ final class RealThumbGateTests: XCTestCase {
         plane.began(id: 7, sample: TypingLogTouchSample(point: CGPoint(x: shift.midX, y: shift.midY), timestamp: 2))
         plane.began(id: 8, sample: down)
         plane.moved(id: 8, sample: left)
+        // Return the preview to zero. Lift alone no longer changes the shown range.
+        plane.moved(id: 8, sample: down)
         plane.ended(id: 8, sample: down)
         plane.ended(id: 7, sample: left)
         try tapCentered(.character("a"), on: plane, id: 9, at: 2.2)
