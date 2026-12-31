@@ -59,9 +59,20 @@ struct KeyboardView: View {
                 // Catch additional fingers over the shortcuts and globe too. The first
                 // touch stays with the UIKit plane until lift or system cancellation.
                 Color.clear.contentShape(Rectangle()).onTapGesture {}
+                // Opaque and clipped, never faded: the ruler grows out of Delete and
+                // retracts into it, so the keys never show through it. Only showing and
+                // hiding animate; the slide under the finger follows it unanimated. The
+                // z-index keeps the outgoing ruler above the keys until it is gone.
                 DeleteRuler(preview: preview)
-                    .offset(x: preview.row.minX, y: preview.row.minY)
-                    .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: 0.13)))
+                    .padding(.leading, preview.row.minX)
+                    .padding(.top, preview.row.minY)
+                    .transition(.asymmetric(
+                        insertion: RulerReveal.from(preview.keyWidth, in: preview.row)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.12)),
+                        removal: RulerReveal.from(0, in: preview.row)
+                            .animation(reduceMotion ? nil : .easeIn(duration: 0.1))
+                    ))
+                    .zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -208,6 +219,37 @@ private struct DeleteRuler: View {
         .frame(width: preview.row.width, height: preview.row.height)
         .background(Color(uiColor: FullKeyboardPalette(isDark: preview.dark).backdrop).padding(-2))
         .allowsHitTesting(false)
+    }
+}
+
+/// Shows the ruler from the row's trailing end, where Delete sits, across `progress` of
+/// the rest of the row; everything left of that edge is cut off, not faded.
+private struct RulerReveal: ViewModifier, Animatable {
+    let row: CGRect
+    /// Width shown at progress 0.
+    let from: CGFloat
+    var progress: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    /// Between `width` at Delete's end of the row and the whole row.
+    static func from(_ width: CGFloat, in row: CGRect) -> AnyTransition {
+        .modifier(
+            active: RulerReveal(row: row, from: width, progress: 0),
+            identity: RulerReveal(row: row, from: width, progress: 1)
+        )
+    }
+
+    func body(content: Content) -> some View {
+        let width = from + (row.width - from) * progress
+        // A little past the row, so the backdrop and the cap's shadow stay whole.
+        let shown = width > 0
+            ? CGRect(x: row.maxX - width, y: row.minY, width: width, height: row.height).insetBy(dx: -4, dy: -4)
+            : .zero
+        content.clipShape(Path(shown))
     }
 }
 
