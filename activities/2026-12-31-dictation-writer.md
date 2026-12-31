@@ -37,10 +37,11 @@ the new draft assertion. The Mac host repeated the switch round trip and
 showed both footer states in the surrounding text style.
 
 The second review (84/100, one Medium) caught an unnecessary 300 ms
-draft wait and a swap of identical text. Without a Writer, the service now
-returns the Dictionary-corrected result without offering a draft. The
-coordinator takes its direct insertion path. Writer-backed drafts still
-appear while the request runs. The no-draft assertion failed before the
+draft wait and a swap of identical text. When cleanup is off or the key
+is missing, `write` returns the Dictionary-corrected result for direct
+insertion. Writer-backed drafts still appear while the request runs.
+Gemini Smart with cleanup on bypasses `write` and keeps its existing
+preview. The no-draft assertion failed before the
 change and passed after it, along with all 64 focused tests selected for
 this run (one additional non-English fixture excluded).
 
@@ -50,3 +51,7 @@ five-hour remaining 74.93346% to 70.063645%.
 Second review: 177,955 input, 39,947 output (34,740 thinking), 2,440,601
 cache read, 217,902 total. Weekly remaining 33.409932% to 32.160655%;
 five-hour remaining 66.99086% to 61.993736%.
+
+Final review: 97/100, all findings closed. 66,451 input, 10,013 output
+(9,399 thinking), 52,418 cache read, 76,464 total. Weekly remaining
+32.160655% to 31.862813%; five-hour remaining 61.993736% to 60.802376%.
