@@ -341,7 +341,7 @@ index d416ad3c..969e10f9 100644
      }
 
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
-index 755359c5..bb7a472f 100644
+index 755359c5..7384f3cd 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/KeyboardKeyPlaneView.swift
 @@ -30,8 +30,9 @@ final class KeyboardKeyPlaneView: UIView {
@@ -401,7 +401,7 @@ index 755359c5..bb7a472f 100644
              }
              if case .character = kind { armAccentTimer(for: id) }
              if kind == .space { armTrackpadHold(for: id) }
-@@ -734,6 +749,24 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -734,6 +749,25 @@ final class KeyboardKeyPlaneView: UIView {
      }
 
      func moved(id: Int, sample: TypingLogTouchSample) {
@@ -417,6 +417,7 @@ index 755359c5..bb7a472f 100644
 +                }
 +                if slide.lostCursor {
 +                    engine.touches[id]?.committed = true
++                    onDeletePreview?(nil)
 +                } else {
 +                    onDeletePreview?(slide)
 +                }
@@ -426,7 +427,7 @@ index 755359c5..bb7a472f 100644
          // Check row-2-to-space downward retargeting BEFORE swipe promotion so a low row-2
          // thumb slide onto Space never flashes the swipe trail.
          if swipe?.owns(id) != true,
-@@ -765,9 +798,6 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -765,9 +799,6 @@ final class KeyboardKeyPlaneView: UIView {
                  armAccentTimer(for: id)
              }
          }
@@ -436,7 +437,7 @@ index 755359c5..bb7a472f 100644
      }
 
      func ended(id: Int, sample: TypingLogTouchSample) {
-@@ -779,8 +809,12 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -779,8 +810,12 @@ final class KeyboardKeyPlaneView: UIView {
          }
          swipe?.forget(id)
          let lingering = lingerKind(forEnding: id)
@@ -451,7 +452,7 @@ index 755359c5..bb7a472f 100644
          typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchEnded(id: id, at: sample.point)
          if let lingering { linger(lingering) }
-@@ -901,8 +935,7 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -901,8 +936,7 @@ final class KeyboardKeyPlaneView: UIView {
              return
          }
          swipe?.forget(id)
@@ -461,7 +462,7 @@ index 755359c5..bb7a472f 100644
          typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
          engine.touchCancelled(id: id)
      }
-@@ -916,18 +949,19 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -916,18 +950,19 @@ final class KeyboardKeyPlaneView: UIView {
          touchIDs.removeAll()
          for work in accentHoldWork.values { work.cancel() }
          accentHoldWork.removeAll()
@@ -487,7 +488,7 @@ index 755359c5..bb7a472f 100644
      }
 
      private func armAccentTimer(for id: Int) {
-@@ -972,7 +1006,13 @@ final class KeyboardKeyPlaneView: UIView {
+@@ -972,7 +1007,13 @@ final class KeyboardKeyPlaneView: UIView {
                  guard let self else { return }
                  let held = CACurrentMediaTime() - self.deleteStartedAt
                  guard held >= FullKeyboardEngine.repeatDelay else { return }

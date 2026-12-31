@@ -123,12 +123,15 @@ final class RealThumbGateTests: XCTestCase {
             XCTAssertEqual(field.text, "See you Friday")
             XCTAssertEqual(field.documentContextAfterInput, "")
         }
+        var previewVisible = false
+        plane.onDeletePreview = { previewVisible = $0 != nil }
         plane.began(id: 7, sample: sample(0))
         plane.moved(id: 7, sample: sample(2))
+        XCTAssertTrue(previewVisible)
         field.adjustTextPosition(byCharacterOffset: 2)
         field.insertText(" 🐙")
         plane.moved(id: 7, sample: sample(5))
-        XCTAssertEqual(plane.deleteSwipe?.distance, 22)
+        XCTAssertFalse(previewVisible, "A host edit must dismiss the ruler before lift")
         plane.ended(id: 7, sample: sample(2))
         XCTAssertEqual(field.text, "See you Friday 🐙")
         try tapCentered(.delete, on: plane, id: 8, at: 2)

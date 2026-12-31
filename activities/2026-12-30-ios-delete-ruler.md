@@ -150,3 +150,13 @@ the change and the same Release suite passed afterwards.
 Patch 0029 applied to the four files on the original branch base reproduces
 the vendored changes byte for byte. Revert the feature commits, including that
 patch, to restore the prior gesture on the next keyboard build.
+
+## 31 December: dismiss a stale preview
+
+The 0.32.0 review found that losing the caret cancelled deletion but left
+the ruler visible until lift. The key plane now clears the preview on the
+move that detects the loss. The pre-lift assertion failed on 0.32.0 and
+passed with the fix. The Release Simulator suite passed 159 tests with one
+optional skip and six exclusions. In Field Zoo, the host added `!` during
+a timed drag. The next move cleared the preview 1.6 seconds before lift,
+and the field kept the complete text. Patch 0029 replayed byte for byte.

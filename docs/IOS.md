@@ -938,7 +938,9 @@ that changes or delays its context can prevent a commit or caret restoration.
 The preview stops at the current line or the edge of the context the host
 shares, whichever comes first. If repeated characters could make both sides
 look unchanged after a move, the keyboard skips that step. The ruler appears
-only after the host confirms movement. The keyboard’s own undo history
+only after the host confirms movement. If the keyboard loses track of the
+caret mid-drag, it hides the ruler without waiting for lift and skips deletion.
+The keyboard’s own undo history
 clears on cursor movement as it does for the trackpad.
 `TypingBridge` uses the actual Delete row’s
 frames, so the ruler needs no extra keyboard height.
