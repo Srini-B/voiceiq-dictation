@@ -398,6 +398,7 @@ final class CloudDictationTests: XCTestCase {
         for (from, to, script, raw, answer) in [
             ("Nathan", "Nitin", OutputScript.native, "Nathan-ஐ அழை, இல்லை, Nitin-ஐ அழை.", "Nitin-ஐ அழை."),
             ("Nathan", "Nitin", .native, "Nathan-ஐ அழை, இல்லை, Nitin-ஐ அழை.  ", "Nitin-ஐ அழை."),
+            ("Nathan", "Nitin", .native, "\nNathan-ஐ அழை, இல்லை, Nitin-ஐ அழை.\n", "Nitin-ஐ அழை."),
             ("Nathan", "Nitin", .native, "Nathan, no wait, Nitin நாளை வருவார்.", "Nitin நாளை வருவார்."),
             ("கல்", "kal", .roman, "கல் மற்றும் kal.", "kal matrum kal."),
             ("நதன்", "Nathan", .roman, "நதன் மற்றும் Nathan.", "Nathan matrum Nathan.")
@@ -469,6 +470,17 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertFalse(fallback.cleanedTranscript.contains("Nathan"))
         XCTAssertTrue(fallback.cleanedTranscript.contains("மற்றும் Nitin"))
         XCTAssertTrue(fallback.cleanedTranscript.contains("நாளை வா"))
+
+        settings.setTidyStyle(.sentences)
+        DictionaryStore().add(term: "David", misspelling: "Dave")
+        let existing = FocusedFieldCapture()
+        existing.set(nil, surroundingText: SurroundingText(before: "Ask Dave", after: ""))
+        let restart = "Ask Dave about Nathan and Nitin நாளை."
+        let repeated = TranscriptionResult(rawTranscript: restart, cleanedTranscript: restart, modelID: "standard")
+        let continuation = try await service.write(repeated, context: DictationContext(focusedField: existing), onHeard: nil) { _ in
+            { _, _, _ in ("about Nitin and Nitin naalai.", .sameLine) }
+        }
+        XCTAssertEqual(continuation.cleanedTranscript, "about Nathan and Nitin நாளை.")
     }
 
     func testWriterConfirmsDictionaryNamesAtSentenceStartsAndAfterTitles() async throws {

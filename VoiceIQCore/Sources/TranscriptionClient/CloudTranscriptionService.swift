@@ -415,7 +415,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                 if kept != ReplacementEngine.mentions(forms, in: mapped) {
                     // A speaker can retract the opening instruction. Accept
                     // only the exact remaining clause after an explicit cue.
-                    let correction = mapped.firstMatch(of: #/^[^,;.!?\n]+,\s*(?i:no wait|இல்லை),\s*(.+)$/#)
+                    let correction = mapped.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .firstMatch(of: #/^[^,;.!?\n]+,\s*(?i:no wait|இல்லை),\s*(.+)$/#)
                     guard let correction, correction.1.trimmingCharacters(in: .whitespacesAndNewlines) == result.cleanedTranscript,
                           !kept.isEmpty else {
                         // Strip the prefix before adding bullets, but after
@@ -423,8 +424,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
                         if style == .lists { return try tidied(notice: Self.changedNotice, continuation: expected) }
                         var fallback = try tidied(notice: Self.changedNotice)
                         if expected != prose {
-                            fallback.cleanedTranscript = ValidationGate.droppingEcho(fallback.cleanedTranscript, before: before,
-                                                                                    transcript: raw, start: start)
+                            let full = fallback.cleanedTranscript
+                            fallback.cleanedTranscript = ValidationGate.droppingEcho(full, before: before, transcript: raw, start: start)
+                            // A separate correction may have rewritten the repeated field prefix.
+                            if fallback.cleanedTranscript == full {
+                                let field = ReplacementEngine.apply(rules, to: before, protected: resolved, distinct: distinct)
+                                let said = ReplacementEngine.apply(rules, to: raw, protected: resolved, distinct: distinct)
+                                fallback.cleanedTranscript = ValidationGate.droppingEcho(full, before: field, transcript: said, start: start)
+                            }
                         }
                         return fallback
                     }
