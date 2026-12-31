@@ -238,7 +238,7 @@ private struct TinyASRLanguages: View {
         .accessibilityValue(summary)
         .help(summary)
         HStack {
-            Text("Languages").fixedSize()
+            Text("Languages").fixedSize().accessibilityHidden(true)
             Spacer(minLength: 8)
             ViewThatFits(in: .horizontal) {
                 picker.fixedSize()
