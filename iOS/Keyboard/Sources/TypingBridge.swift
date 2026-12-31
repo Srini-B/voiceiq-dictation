@@ -21,6 +21,7 @@ final class TypingBridge: ObservableObject {
         let offset: CGFloat
         let radius: CGFloat
         let dark: Bool
+        let suffix: Substring
     }
     @Published private(set) var emojiOpen = false
     /// Paste last sits beside cursor control, except while a suggestion too long for its
@@ -98,6 +99,7 @@ final class TypingBridge: ObservableObject {
                 self.rulerFrames = nil
                 self.previewSlide = nil
                 self.deletePreview = nil
+                self.applySuggestionsHidden()
                 return
             }
             if slide !== self.previewSlide {
@@ -110,8 +112,10 @@ final class TypingBridge: ObservableObject {
                 slide: self.previewCount,
                 row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
                 offset: min(slide.distance, row.width - key.frame.width),
-                radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark
+                radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark,
+                suffix: slide.shownSuffix
             )
+            self.applySuggestionsHidden()
         }
         view.allowsHaptics = { [weak self] in
             self?.controller?.hasFullAccess == true && FullKeyboardSettings().haptics
@@ -309,7 +313,8 @@ final class TypingBridge: ObservableObject {
     private func applySuggestionsHidden() {
         guard let keyboard else { return }
         // The emoji panel and a two-thumb selection keep the strip hidden themselves while up.
-        let hidden = suggestionsHidden || keyboard.emojiPanel != nil || keyboard.engine.selectionPresentation != nil
+        let hidden = suggestionsHidden || deletePreview != nil
+            || keyboard.emojiPanel != nil || keyboard.engine.selectionPresentation != nil
         if keyboard.stripView.isHidden != hidden { keyboard.stripView.isHidden = hidden }
     }
 

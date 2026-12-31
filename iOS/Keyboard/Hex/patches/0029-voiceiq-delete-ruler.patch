@@ -1,8 +1,8 @@
 diff --git a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-index d94bd2a..5e5c435 100644
+index d94bd2a..c0da69d 100644
 --- a/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
 +++ b/iOS/Keyboard/Hex/FullKeyboard/DeleteWordSwipe.swift
-@@ -1,119 +1,234 @@
+@@ -1,119 +1,237 @@
  import UIKit
 
 -/// Press and hold delete, then slide left: each key width the finger travels left of where it
@@ -38,6 +38,9 @@ index d94bd2a..5e5c435 100644
 +    private(set) var heldX: CGFloat?
 +    /// The ruler owns the keyboard: other keys and a tap on lift are off.
 +    var ownsKeyboard: Bool { isActive || isShown }
++
++    /// The verified suffix, with the original line as its base. Never infer it from pixels.
++    var shownSuffix: Substring { line.suffix(positions.count - 1) }
 
      init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
          self.engine = engine
@@ -290,7 +293,7 @@ index d94bd2a..5e5c435 100644
 -        return character.unicodeScalars.first?.properties.isEmojiPresentation == true
 +    func finish(liftX: CGFloat?) {
 +        guard positions.count > 1 else { return }
-+        let shown = line.suffix(positions.count - 1)
++        let shown = shownSuffix
 +        let target = engine.target
 +        while positions.count > 1 {
 +            guard moveOne(left: false) else { return }

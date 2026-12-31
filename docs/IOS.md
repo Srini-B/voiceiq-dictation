@@ -916,8 +916,10 @@ app as before.
 **Slide to delete characters.** Drag left from Delete before it starts repeating.
 The whole row becomes a ruler. The field’s caret moves back one character
 per third of a letter key (10–12 points). The text between the moving caret
-and its starting point is what will go. Slide right to keep characters again.
-Lift to delete: taking two characters from “work!” leaves “wor”.
+and its starting point is what will go. The suggestion row shows nearby
+words and highlights just that text. Slide right to shrink the highlight.
+Lift with “ing” highlighted in “after working” to leave “after work”.
+The normal row returns on lift, cancellation or loss of the caret.
 Return to the start or cancel to keep everything.
 Tap Delete for the usual backspace, or hold still for accelerating repeat.
 While a dictation draft is pending the keyboard may not move the caret, so
@@ -925,7 +927,11 @@ there is no ruler. A drag past 10 points then ends the touch before repeat
 starts: it deletes nothing and lifting does not tap. A tap or a stationary
 hold still deletes as usual.
 
-`DeleteRulerSwipe` snapshots the context iOS supplies. The public
+`DeleteRulerSwipe` snapshots the context iOS supplies. `DeletePreviewStrip`
+uses only the original line and its verified suffix, the same range used on
+lift. It drops distant words before scaling a long highlight to fit. It never
+reads the proxy or edits the field. No secure field or missing context can
+start a preview. The public
 [`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)
 can move the caret but exposes no setter for another app’s selection or
 text styling. Marking text inserts a composition, so the gesture uses only

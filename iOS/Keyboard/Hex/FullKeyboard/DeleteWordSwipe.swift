@@ -25,6 +25,9 @@ final class DeleteRulerSwipe {
     /// The ruler owns the keyboard: other keys and a tap on lift are off.
     var ownsKeyboard: Bool { isActive || isShown }
 
+    /// The verified suffix, with the original line as its base. Never infer it from pixels.
+    var shownSuffix: Substring { line.suffix(positions.count - 1) }
+
     init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
         self.engine = engine
         self.touchID = touchID
@@ -204,7 +207,7 @@ final class DeleteRulerSwipe {
 
     func finish(liftX: CGFloat?) {
         guard positions.count > 1 else { return }
-        let shown = line.suffix(positions.count - 1)
+        let shown = shownSuffix
         let target = engine.target
         while positions.count > 1 {
             guard moveOne(left: false) else { return }

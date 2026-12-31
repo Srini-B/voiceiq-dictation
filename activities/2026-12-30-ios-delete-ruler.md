@@ -205,3 +205,16 @@ Neon scored the first fix 96 and found that a move within the same tick
 skipped the caret check. That assertion failed before the follow-up and
 the same suite passed after it. A one-point move within tick three cleared
 the preview in Field Zoo without deleting the host’s edit.
+
+## 31 December: show what lift will delete
+
+In the field recording the caret moved, but the strip still said “Open
+VoiceiQ to finish”. The ruler now borrows the entire strip to highlight
+the verified suffix in context. The strip and lift share the same slice of
+the original line, not an estimate from the finger position. No new proxy
+reads, edits or notifications are needed. Tests cover reversal, lift,
+cancellation and unavailable or secure context. The Release Simulator suite
+passed 165 tests with one optional skip and six exclusions. In light and
+dark, the preview reached from a synthetic final through typed letters into
+existing text. Field Zoo logged no autosaves during drag or cancellation
+and one after lift, matching the baseline. The host’s later edit survived.
