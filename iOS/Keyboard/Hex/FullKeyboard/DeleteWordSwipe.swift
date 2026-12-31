@@ -1,119 +1,188 @@
 import UIKit
 
-/// Press and hold delete, then slide left: each key width the finger travels left of where it
-/// went down deletes one more word, sliding back right types those words back, and lifting the
-/// finger keeps what is deleted. Words are what Option-Delete removes on a Mac: the spaces and
-/// punctuation before the cursor go with the word in front of them. Only the text proxy is
-/// used: each word deleted is remembered so it can be typed back.
+/// Only the host caret moves during a drag. No text is rewritten to simulate selection.
 @MainActor
-final class DeleteWordSwipe {
+final class DeleteRulerSwipe {
     let touchID: Int
     private let engine: FullKeyboardEngine
     private let startX: CGFloat
     private let step: CGFloat
-    /// What each step deleted, oldest first; a slide back types the last one back.
-    private var deleted: [String] = []
-    /// Once the finger is a key width left: hold-to-repeat stops and the slide owns delete.
+    private let before: String
+    private let line: String
+    private let document: UUID?
+    private typealias Cursor = (left: String, right: String)
+    private var positions: [(context: Cursor, path: [Cursor])]
+    private(set) var lostCursor = false
+    private(set) var distance: CGFloat = 0
     private(set) var isActive = false
 
     init(engine: FullKeyboardEngine, touchID: Int, startX: CGFloat) {
         self.engine = engine
         self.touchID = touchID
         self.startX = startX
-        step = max(1, engine.layout.letterWidth)
+        step = min(12, max(10, engine.layout.letterWidth / 3))
+        let target = engine.target
+        document = target.documentIdentifier
+        before = engine.layout.isNumberPad || !engine.canMoveDeleteCursor() || target.isSecureTextEntry == true || target.selectedText?.isEmpty == false
+            ? "" : target.documentContextBeforeInput ?? ""
+        line = String(before.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last ?? "")
+        positions = [((before, target.documentContextAfterInput ?? ""), [])]
     }
 
-    var deletedWordCount: Int { deleted.count }
-
-    /// The finger moved: delete or restore words until their count matches how far left it
-    /// is. True once the slide is active.
     @discardableResult
     func move(to x: CGFloat) -> Bool {
-        let before = engine.textBefore
-        let wanted = max(0, Int(((startX - x) / step).rounded(.down)))
-        if !isActive {
-            guard wanted > 0 else { return false }
+        let drag = min(CGFloat(line.count) * step, max(0, startX - x))
+        guard !lostCursor, !line.isEmpty, isActive || drag >= 10 else { return false }
+        let wanted = Int((drag / step).rounded())
+        let initial = positions.count
+        while positions.count - 1 != wanted {
+            guard moveOne(left: positions.count - 1 < wanted) else { break }
+        }
+        // A refused or delayed first step must never become a tap on lift.
+        if wanted > 0, positions.count == 1 { lostCursor = true }
+        guard !lostCursor else { return false }
+        if positions.count != initial {
             isActive = true
-            engine.typingLog?.ui("delete_swipe_start", [TypingLogField("id", .int(touchID))])
-        }
-        var changed = false
-        while deleted.count < wanted, deleteWord() {
-            changed = true
-        }
-        while deleted.count > wanted, let text = deleted.popLast() {
-            engine.commitHangulComposition()
-            engine.typingLog?.edit("insert", [
-                TypingLogField("inserted", .string(text)),
-                TypingLogField("src", .string("delete_swipe_restore")),
-            ])
-            engine.forgetTextAroundKeys()
-            engine.target.insertText(text)
             engine.onSelectionStep?()
-            changed = true
         }
-        if changed {
-            engine.textDidChange()
-            engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
-            engine.onEdit?()
+        distance = positions.count - 1 == wanted ? drag : CGFloat(positions.count - 1) * step
+        return isActive
+    }
+
+    private func readCursor() -> Cursor? {
+        let target = engine.target
+        guard engine.canMoveDeleteCursor(), target.documentIdentifier == document,
+              target.isSecureTextEntry != true, target.selectedText?.isEmpty != false else { return nil }
+        return (target.documentContextBeforeInput ?? "", target.documentContextAfterInput ?? "")
+    }
+
+    private func retrace(_ path: [Cursor]) -> Bool {
+        for expected in path.reversed() {
+            engine.target.adjustTextPosition(byCharacterOffset: 1)
+            guard let next = readCursor(), next == expected else {
+                lostCursor = true
+                return false
+            }
         }
         return true
     }
 
-    /// The finger lifted (or the touch was cancelled): what is deleted stays deleted.
-    func finish() {
-        guard isActive else { return }
-        engine.typingLog?.ui("delete_swipe_end", [
-            TypingLogField("id", .int(touchID)),
-            TypingLogField("words", .int(deleted.count)),
-        ])
-        engine.typingLog?.context("delete_swipe")
-        deleted.removeAll()
+    // A bounded window in "ababab" can look the same after one or three steps.
+    // Cross one grapheme at a time, then retrace the exact snapshots on return.
+    private func moveOne(left: Bool) -> Bool {
+        let previous = positions[positions.count - 1]
+        guard !lostCursor, let current = readCursor(), current == previous.context else {
+            lostCursor = true
+            return false
+        }
+        if !left {
+            guard retrace(previous.path) else { return false }
+            positions.removeLast()
+            return true
+        }
+        // A sliding window can regroup adjacent flags or start on a combining
+        // accent. Take the character from the original line, never the new window.
+        let index = line.index(line.endIndex, offsetBy: -positions.count)
+        let moved = Array(String(line[index]).utf16)
+        let source = Array(current.left.utf16)
+        guard source.suffix(moved.count).elementsEqual(moved),
+              let last = current.left.last, String(last).utf16.count <= moved.count,
+              let first = line[index].unicodeScalars.first, first != "\u{FFFD}", first != "\u{200D}",
+              !first.properties.isGraphemeExtend, !first.properties.isEmojiModifier else { return false }
+        // A regional indicator on its own may be the clipped half of a flag.
+        if (0x1F1E6...0x1F1FF).contains(first.value), moved.count == 2 { return false }
+        let right = moved + Array(current.right.utf16)
+        func matches(_ cursor: Cursor, remaining: Int) -> Bool {
+            guard !cursor.right.isEmpty else { return false }
+            // Decode only the visible units, including clipped surrogate pairs.
+            let visible = right.dropFirst(remaining).prefix(cursor.right.utf16.count)
+            guard String(decoding: visible, as: UTF16.self).utf16.elementsEqual(cursor.right.utf16) else { return false }
+            let prefix = source.dropLast(moved.count - remaining)
+            let expected = String(decoding: prefix.dropFirst(prefix.first == 0xFFFD ? 1 : 0), as: UTF16.self)
+            return cursor.left.utf16.suffix(expected.utf16.count).elementsEqual(expected.utf16)
+        }
+        let known = before.dropLast(positions.count - 1).utf16.count
+        let windowMaySlide = positions.count == 1 || source.count > known
+        if windowMaySlide && matches(current, remaining: 0) { return false }
+        // A host step can be a grapheme, scalar or UTF-16 unit. Only continue
+        // through a split cluster if a strictly smaller prefix remains.
+        var path = [current]
+        var units = moved.count
+        while units > 0 {
+            engine.target.adjustTextPosition(byCharacterOffset: -1)
+            guard let next = readCursor() else { lostCursor = true; return false }
+            if next == path[path.count - 1] {
+                path.removeLast()
+                _ = retrace(path)
+                return false
+            }
+            var candidates = (0..<units).filter { matches(next, remaining: $0) }
+            // A lone emoji can leave replacement characters on both sides.
+            // If the right side grew by exactly what the left lost, use that
+            // displacement to distinguish the split from a whole character.
+            let removed = source.count - next.left.utf16.count
+            if candidates.count > 1, removed > 0, removed == next.right.utf16.count - current.right.utf16.count {
+                candidates = candidates.filter { moved.count - $0 == removed }
+            }
+            guard candidates.count == 1, let split = candidates.first else {
+                // A clipped window may split a flag the host crossed whole.
+                // Reverse the last request even if no visible split matched.
+                if retrace(path) {
+                    while positions.count > 1, moveOne(left: false) {}
+                }
+                lostCursor = true
+                return false
+            }
+            if split == 0 {
+                // A rolling window can reveal the base of a clipped character
+                // only after the move. Don't preview or delete just its suffix.
+                let alphabetic = first.properties.isAlphabetic
+                let possibleJoin = alphabetic && next.left.unicodeScalars.last?.properties.canonicalCombiningClass == .virama
+                    || (alphabetic || first.properties.isEmoji) && next.left.utf16.last == 0x200D
+                let hiddenBase = possibleJoin && before == line && line[..<index].unicodeScalars.allSatisfy {
+                    $0 == "\u{FFFD}" || $0 == "\u{200D}" || $0.properties.isGraphemeExtend || $0.properties.isEmojiModifier
+                }
+                guard !hiddenBase,
+                      (next.left + String(line[index])).count == next.left.count + 1 else {
+                    _ = retrace(path)
+                    return false
+                }
+                positions.append((next, path))
+                return true
+            }
+            units = split
+            path.append(next)
+        }
+        return false
     }
 
-    private func deleteWord() -> Bool {
-        // A word delete writes the field directly: it ends any Hangul run first. A finger's
-        // jitter before the first word must not, so this is here, not in `move`.
+    func finish(liftX: CGFloat?) {
+        guard positions.count > 1 else { return }
+        let shown = line.suffix(positions.count - 1)
+        let target = engine.target
+        while positions.count > 1 {
+            guard moveOne(left: false) else { return }
+        }
+        // On cancellation only restore the caret. Never delete at an unverified position,
+        // or add another character because of an unseen last movement on lift.
+        guard let liftX else { return }
+        let wanted = max(0, Int(((startX - liftX) / step).rounded()))
+        let count = min(shown.count, wanted)
+        guard count > 0 else { return }
         engine.commitHangulComposition()
-        guard let before = engine.target.documentContextBeforeInput,
-              let count = Self.wordLength(before: before) else { return false }
-        let text = String(before.suffix(count))
-        engine.typingLog?.edit("delete_word", [
-            TypingLogField("deleted", .string(text)),
+        engine.typingLog?.edit("delete", [
+            TypingLogField("deleted", .string(String(shown.suffix(count)))),
             TypingLogField("src", .string("delete_swipe")),
         ])
         engine.forgetTextAroundKeys()
-        for _ in 0..<count {
-            engine.target.deleteBackward()
+        engine.withOwnEdit {
+            for _ in 0..<count { target.deleteBackward() }
         }
-        deleted.append(text)
-        engine.onSelectionStep?()
-        return true
+        engine.textDidChange()
+        engine.autocorrect.noteDeleteAcrossCorrection(beforeDelete: before, afterDelete: engine.textBefore)
+        engine.onEdit?()
     }
 
-    /// How many characters at the end of `before` make up its last word with the spaces and
-    /// punctuation after it, as Option-Delete counts them ("Hello, world. " ends in
-    /// "world. "); nil when nothing is before the cursor. Only spaces and punctuation go at once.
-    static func wordLength(before: String) -> Int? {
-        guard !before.isEmpty else { return nil }
-        var count = 0
-        var index = before.endIndex
-        while index > before.startIndex, !isWordCharacter(before[before.index(before: index)]) {
-            index = before.index(before: index)
-            count += 1
-        }
-        while index > before.startIndex, isWordCharacter(before[before.index(before: index)]) {
-            index = before.index(before: index)
-            count += 1
-        }
-        return count
-    }
-
-    /// Letters, digits, emoji and the apostrophe inside "don't" belong to a word.
-    private static func isWordCharacter(_ character: Character) -> Bool {
-        if character.isLetter || character.isNumber || character == "_" { return true }
-        if character == "'" || character == "’" { return true }
-        return character.unicodeScalars.first?.properties.isEmojiPresentation == true
-    }
 }
 
 @MainActor

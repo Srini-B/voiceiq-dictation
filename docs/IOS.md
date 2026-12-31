@@ -913,6 +913,36 @@ the shortcut row, the recording strip, the edit panel and the dictation
 hand-off are VoiceiQ's. The keyboard never records: Dictate hands off to the
 app as before.
 
+**Slide to delete characters.** Drag left from Delete before it starts repeating.
+The whole row becomes a ruler. The field’s caret moves back one character
+per third of a letter key (10–12 points). The text between the moving caret
+and its starting point is what will go. Slide right to keep characters again.
+Lift to delete: taking two characters from “work!” leaves “wor”.
+Return to the start or cancel to keep everything.
+Tap Delete for the usual backspace, or hold still for accelerating repeat.
+
+`DeleteRulerSwipe` snapshots the context iOS supplies. The public
+[`UITextDocumentProxy`](https://developer.apple.com/documentation/uikit/uitextdocumentproxy)
+can move the caret but exposes no setter for another app’s selection or
+text styling. Marking text inserts a composition, so the gesture uses only
+`adjustTextPosition(byCharacterOffset:)` to preview. It never deletes and
+retypes to preview. It moves one host unit at a time, checking for an entire
+character or a smaller fragment at each step. That handles fields that count
+characters, Unicode scalars or UTF-16 units. Character boundaries come from
+the original line because a rolling window can split accents or change how
+regional indicators pair into flags. The ruler stops if newly visible text
+shows that the next character is a fragment. If the host fails to confirm
+the first step, lifting does not trigger a tap. On lift it retraces each confirmed
+step and checks both sides of the caret before deleting. A host
+that changes or delays its context can prevent a commit or caret restoration.
+The preview stops at the current line or the edge of the context the host
+shares, whichever comes first. If repeated characters could make both sides
+look unchanged after a move, the keyboard skips that step. The ruler appears
+only after the host confirms movement. The keyboard’s own undo history
+clears on cursor movement as it does for the trackpad.
+`TypingBridge` uses the actual Delete row’s
+frames, so the ruler needs no extra keyboard height.
+
 **Layout** (`KeyboardView`). The keyboard is exactly as tall as Hex's own:
 VoiceiQ adds no row.
 

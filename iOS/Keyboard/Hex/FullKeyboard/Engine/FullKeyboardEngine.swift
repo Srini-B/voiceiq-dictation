@@ -255,6 +255,8 @@ final class FullKeyboardEngine {
     var clock: () -> TimeInterval = { CACurrentMediaTime() }
     /// Called whenever something visible changed (page, shift, pressed keys, suggestions, accents).
     var onChange: (() -> Void)?
+    var onTouchesCancelled: (() -> Void)?
+    var canMoveDeleteCursor: () -> Bool = { true }
     /// Called after the keys typed or deleted anything.
     var onEdit: (() -> Void)?
     /// Called when an accent cell ticks, for selection haptics.
@@ -669,7 +671,8 @@ final class FullKeyboardEngine {
             }
             logState("shift_key")
         case .delete:
-            deleteBackward()
+            // The plane may turn this press into a non-destructive caret preview.
+            break
         case .layerSwitch(let next):
             commitHangulComposition()
             touch.returnLayer = layerState.layer
@@ -994,7 +997,9 @@ final class FullKeyboardEngine {
             onEmojiKey?()
         case .dismiss:
             onDismissKey?()
-        case .delete, .hex, .globe:
+        case .delete:
+            if !touch.committed { deleteBackward() }
+        case .hex, .globe:
             break
         }
         onChange?()
@@ -1007,8 +1012,18 @@ final class FullKeyboardEngine {
             activeAccentTouchID = nil
             typingLog?.ui("accent_cancel", [TypingLogField("id", .int(id))])
         }
-        guard touches.removeValue(forKey: id) != nil else { return }
+        guard let touch = touches.removeValue(forKey: id) else { return }
         touchOrder.removeAll { $0 == id }
+        if touch.key.kind == .shift {
+            // Cancelling a chord must not leave one-shot Shift armed for the next letter.
+            if shift.state == .on { shift.didType() }
+            shift.shiftUp()
+            refreshAutoCapitalization()
+        }
+        if let layer = touch.returnLayer {
+            layerState.switchTo(layer)
+            rebuildLayout(cause: "layer_cancel")
+        }
         onChange?()
     }
 

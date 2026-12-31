@@ -30,8 +30,9 @@ final class KeyboardKeyPlaneView: UIView {
     private var nextTouchID = 0
     private var deleteTimer: Timer?
     private var deleteStartedAt: TimeInterval = 0
-    /// Hold delete and slide left to delete word by word (`DeleteWordSwipe`).
-    private(set) var deleteSwipe: DeleteWordSwipe?
+    /// Slide Delete left to move the host caret one character at a time.
+    private(set) var deleteSwipe: DeleteRulerSwipe?
+    var onDeletePreview: ((DeleteRulerSwipe?) -> Void)?
     /// Each held key's pending hold: a letter's accents, or the space bar's trackpad.
     private var accentHoldWork: [Int: DispatchWorkItem] = [:]
     /// Function keys just tapped, still drawn shaded (`functionLinger`).
@@ -81,6 +82,7 @@ final class KeyboardKeyPlaneView: UIView {
         isMultipleTouchEnabled = true
         contentMode = .redraw
         isAccessibilityElement = false
+        engine.onTouchesCancelled = { [weak self] in self?.clearDeleteSwipe() }
     }
 
     @available(*, unavailable)
@@ -693,6 +695,19 @@ final class KeyboardKeyPlaneView: UIView {
     // and after a move, so the line names the key the finger slid onto.
 
     func began(id: Int, sample: TypingLogTouchSample) {
+        var deleteAfterShift: (Int, CGPoint)?
+        if let slide = deleteSwipe {
+            // Only a ruler owns the keyboard. Another key ends a repeat without
+            // deleting again, or commits the pending tap before typing the letter.
+            guard !slide.isActive, !slide.lostCursor, let down = engine.touches[slide.touchID] else { return }
+            clearDeleteSwipe()
+            if engine.shift.state == .locked, engine.keyKind(at: sample.point) == .shift {
+                // Shift must see the held Delete to preserve Caps Lock on rollover.
+                deleteAfterShift = (slide.touchID, down.point)
+            } else {
+                engine.touchEnded(id: slide.touchID, at: down.point)
+            }
+        }
         // A second finger on the trackpad: Two-thumb selection takes it, or it's ignored as
         // before (no click, no key). While its actions show, a touch only dismisses them.
         if engine.selectionActionsShown {
@@ -718,14 +733,14 @@ final class KeyboardKeyPlaneView: UIView {
             log.touch(.began, id: id, sample: sample, key: engine.key(at: sample.point), under: engine.layout.hitTest(sample.point))
         }
         engine.touchBegan(id: id, at: sample.point)
+        if let (held, point) = deleteAfterShift { engine.touchEnded(id: held, at: point) }
         if var active = engine.touches[id] {
             active.downTime = sample.timestamp
             engine.touches[id] = active
             let kind = active.key.kind
             if kind == .delete {
                 startDeleteRepeat()
-                deleteSwipe?.finish()
-                deleteSwipe = DeleteWordSwipe(engine: engine, touchID: id, startX: sample.point.x)
+                deleteSwipe = DeleteRulerSwipe(engine: engine, touchID: id, startX: sample.point.x)
             }
             if case .character = kind { armAccentTimer(for: id) }
             if kind == .space { armTrackpadHold(for: id) }
@@ -734,6 +749,24 @@ final class KeyboardKeyPlaneView: UIView {
     }
 
     func moved(id: Int, sample: TypingLogTouchSample) {
+        if let slide = deleteSwipe, slide.touchID == id {
+            let wasActive = slide.isActive
+            guard engine.touches[id]?.committed == false else { return }
+            if slide.move(to: sample.point.x) || slide.lostCursor {
+                stopDeleteRepeat()
+                if !wasActive {
+                    for other in engine.touches.keys where other != id {
+                        cancelled(id: other, sample: sample)
+                    }
+                }
+                if slide.lostCursor {
+                    engine.touches[id]?.committed = true
+                } else {
+                    onDeletePreview?(slide)
+                }
+            }
+            return
+        }
         // Check row-2-to-space downward retargeting BEFORE swipe promotion so a low row-2
         // thumb slide onto Space never flashes the swipe trail.
         if swipe?.owns(id) != true,
@@ -765,9 +798,6 @@ final class KeyboardKeyPlaneView: UIView {
                 armAccentTimer(for: id)
             }
         }
-        if let swipe = deleteSwipe, swipe.touchID == id, swipe.move(to: sample.point.x) {
-            stopDeleteRepeat()
-        }
     }
 
     func ended(id: Int, sample: TypingLogTouchSample) {
@@ -779,8 +809,12 @@ final class KeyboardKeyPlaneView: UIView {
         }
         swipe?.forget(id)
         let lingering = lingerKind(forEnding: id)
-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
-        finishDeleteSwipe(for: id)
+        if let slide = deleteSwipe, slide.touchID == id {
+            if slide.isActive, engine.touches[id] != nil {
+                engine.touches[id]?.committed = true
+            }
+            clearDeleteSwipe(liftX: engine.touches[id] == nil ? nil : sample.point.x)
+        }
         typingLog?.touch(.ended, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
         engine.touchEnded(id: id, at: sample.point)
         if let lingering { linger(lingering) }
@@ -901,8 +935,7 @@ final class KeyboardKeyPlaneView: UIView {
             return
         }
         swipe?.forget(id)
-        if engine.touches[id]?.key.kind == .delete { stopDeleteRepeat() }
-        finishDeleteSwipe(for: id)
+        if deleteSwipe?.touchID == id { clearDeleteSwipe() }
         typingLog?.touch(.cancelled, id: id, sample: sample, key: engine.touches[id]?.key, under: engine.layout.hitTest(sample.point))
         engine.touchCancelled(id: id)
     }
@@ -916,18 +949,19 @@ final class KeyboardKeyPlaneView: UIView {
         touchIDs.removeAll()
         for work in accentHoldWork.values { work.cancel() }
         accentHoldWork.removeAll()
-        stopDeleteRepeat()
-        deleteSwipe?.finish()
-        deleteSwipe = nil
         swipe?.cancelAll()
         endFunctionLingers()
         engine.cancelAllTouches()
     }
 
-    private func finishDeleteSwipe(for id: Int) {
-        guard let swipe = deleteSwipe, swipe.touchID == id else { return }
-        swipe.finish()
+    private func clearDeleteSwipe(liftX: CGFloat? = nil) {
+        stopDeleteRepeat()
+        let slide = deleteSwipe
         deleteSwipe = nil
+        if let slide, slide.isActive {
+            onDeletePreview?(nil)
+            slide.finish(liftX: liftX)
+        }
     }
 
     private func armAccentTimer(for id: Int) {
@@ -972,7 +1006,13 @@ final class KeyboardKeyPlaneView: UIView {
                 guard let self else { return }
                 let held = CACurrentMediaTime() - self.deleteStartedAt
                 guard held >= FullKeyboardEngine.repeatDelay else { return }
-                self.engine.repeatDelete(heldFor: held)
+                guard let id = self.deleteSwipe?.touchID, let touch = self.engine.touches[id] else { return }
+                if touch.committed {
+                    self.engine.repeatDelete(heldFor: held)
+                } else {
+                    self.engine.touches[id]?.committed = true
+                    self.engine.deleteBackward()
+                }
                 self.onKeyDown?(.delete)
             }
         }

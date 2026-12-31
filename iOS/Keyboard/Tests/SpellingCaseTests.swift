@@ -717,6 +717,14 @@ final class Field: KeyboardTextTarget {
     var documentIdentifier: UUID?
     /// As a real iPhone: nil, not "", before the cursor in an empty field.
     private let nilBeforeWhenEmpty: Bool
+    var contextLimit: Int = .max
+    var maxLeftMove: Int = .max
+    var utf16Cursor: Int?
+    var snapsSurrogates = false
+    var movesByGrapheme = false
+    var afterLimit: Int = .max
+    var refusesRightMove = false
+    var stopsAtUnit: Int?
 
     init(text: String = "", cursor: Int? = nil, nilBeforeWhenEmpty: Bool = false) {
         self.text = text
@@ -724,24 +732,53 @@ final class Field: KeyboardTextTarget {
         self.nilBeforeWhenEmpty = nilBeforeWhenEmpty
     }
     var documentContextBeforeInput: String? {
-        nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor))
+        if let utf16Cursor {
+            let before = text.utf16.prefix(utf16Cursor)
+            return String(decoding: before.suffix(min(contextLimit, before.count)), as: UTF16.self)
+        }
+        return nilBeforeWhenEmpty && text.isEmpty ? nil : String(text.prefix(cursor).suffix(contextLimit))
     }
-    var documentContextAfterInput: String? { String(text.dropFirst(cursor + selected)) }
+    var documentContextAfterInput: String? {
+        if let utf16Cursor {
+            let after = text.utf16.dropFirst(utf16Cursor)
+            return String(decoding: after.prefix(min(afterLimit, after.count)), as: UTF16.self)
+        }
+        return String(text.dropFirst(cursor + selected).prefix(contextLimit))
+    }
     var hasText: Bool { !text.isEmpty }
     func insertText(_ string: String) {
         deleteSelection()
         text.insert(contentsOf: string, at: text.index(text.startIndex, offsetBy: cursor))
         cursor += string.count
+        if utf16Cursor != nil { utf16Cursor = text.prefix(cursor).utf16.count }
     }
     func deleteBackward() {
         if selected > 0 { return deleteSelection() }
         guard cursor > 0 else { return }
         text.remove(at: text.index(text.startIndex, offsetBy: cursor - 1))
         cursor -= 1
+        if utf16Cursor != nil { utf16Cursor = text.prefix(cursor).utf16.count }
     }
     func adjustTextPosition(byCharacterOffset offset: Int) {
         selected = 0
-        cursor = max(0, min(text.count, cursor + offset))
+        if refusesRightMove && offset > 0 { return }
+        if let utf16Cursor {
+            if utf16Cursor == stopsAtUnit { return }
+            if movesByGrapheme {
+                cursor = max(0, min(text.count, cursor + offset))
+                self.utf16Cursor = text.prefix(cursor).utf16.count
+                return
+            }
+            let units = Array(text.utf16)
+            var next = min(units.count, max(0, utf16Cursor + max(-maxLeftMove, offset)))
+            if snapsSurrogates, next < units.count, (0xDC00...0xDFFF).contains(units[next]) {
+                next += offset.signum()
+            }
+            self.utf16Cursor = next
+            cursor = String(decoding: units.prefix(next), as: UTF16.self).count
+            return
+        }
+        cursor = max(0, min(text.count, cursor + max(-maxLeftMove, offset)))
     }
     private func deleteSelection() {
         guard selected > 0 else { return }

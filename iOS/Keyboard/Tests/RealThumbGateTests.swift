@@ -85,6 +85,415 @@ final class RealThumbGateTests: XCTestCase {
         plane.ended(id: id, sample: TypingLogTouchSample(point: pt, timestamp: timestamp + 0.03))
     }
 
+    func testDeleteRulerIsReadOnlyUntilLift() throws {
+        let original = "See you Friday after work!"
+        let (field, plane, _) = try makeSwipePlane(context: original)
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        func sample(_ steps: CGFloat) -> TypingLogTouchSample {
+            let x = key.midX - steps * 11
+            return TypingLogTouchSample(point: CGPoint(x: x, y: key.midY), timestamp: 1)
+        }
+        plane.began(id: 1, sample: sample(0))
+        XCTAssertEqual(field.text, original)
+        plane.moved(id: 1, sample: sample(1))
+        XCTAssertEqual(field.documentContextAfterInput, "!")
+        plane.moved(id: 1, sample: sample(3))
+        XCTAssertEqual(field.documentContextAfterInput, "rk!")
+        XCTAssertEqual(field.text, original)
+        try tapCentered(.character("x"), on: plane, id: 2, at: 1.05)
+        try tapCentered(.delete, on: plane, id: 3, at: 1.1)
+        plane.moved(id: 1, sample: sample(2))
+        XCTAssertEqual(field.documentContextAfterInput, "k!")
+        XCTAssertEqual(field.text, original)
+        plane.ended(id: 1, sample: sample(2))
+        XCTAssertEqual(field.text, "See you Friday after wor")
+        plane.began(id: 10, sample: sample(0))
+        plane.moved(id: 10, sample: sample(10))
+        plane.ended(id: 10, sample: sample(10))
+        XCTAssertEqual(field.text, "See you Friday")
+
+        for id in 4...6 {
+            plane.began(id: id, sample: sample(0))
+            plane.moved(id: id, sample: sample(2))
+            switch id {
+            case 4: plane.cancelled(id: id, sample: sample(2))
+            case 5: plane.ended(id: id, sample: sample(0))
+            default: plane.cancelAllTouches()
+            }
+            XCTAssertEqual(field.text, "See you Friday")
+            XCTAssertEqual(field.documentContextAfterInput, "")
+        }
+        plane.began(id: 7, sample: sample(0))
+        plane.moved(id: 7, sample: sample(2))
+        field.adjustTextPosition(byCharacterOffset: 2)
+        field.insertText(" 🐙")
+        plane.moved(id: 7, sample: sample(5))
+        XCTAssertEqual(plane.deleteSwipe?.distance, 22)
+        plane.ended(id: 7, sample: sample(2))
+        XCTAssertEqual(field.text, "See you Friday 🐙")
+        try tapCentered(.delete, on: plane, id: 8, at: 2)
+        XCTAssertEqual(field.text, "See you Friday ")
+    }
+
+    func testDeleteRulerChecksHostMovement() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "first\nabcdefghi")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 130, y: key.midY), timestamp: 1.1)
+        var ticks = 0
+        plane.engine.onSelectionStep = { ticks += 1 }
+        for limit in [0, 2, 9] {
+            field.maxLeftMove = limit
+            field.contextLimit = limit == 9 ? .max : 5
+            plane.began(id: limit, sample: down)
+            plane.moved(id: limit, sample: left)
+            XCTAssertEqual(field.documentContextAfterInput, limit == 2 ? "efghi" : String("abcdefghi".suffix(limit)))
+            XCTAssertEqual(plane.deleteSwipe?.isActive, limit > 0)
+            plane.cancelled(id: limit, sample: left)
+            XCTAssertEqual(field.documentContextAfterInput, "")
+        }
+        XCTAssertEqual(ticks, 2)
+        field.contextLimit = 5
+        plane.began(id: 10, sample: down)
+        plane.moved(id: 10, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "efghi")
+        plane.cancelled(id: 10, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+        plane.engine.canMoveDeleteCursor = { false }
+        plane.began(id: 11, sample: down)
+        plane.moved(id: 11, sample: left)
+        plane.ended(id: 11, sample: left)
+        XCTAssertEqual(field.text, "first\nabcdefgh")
+
+        // A bounded window of identical letters cannot confirm even one step.
+        plane.engine.canMoveDeleteCursor = { true }
+        field.insertText("aaaaaaaaaaaa")
+        field.adjustTextPosition(byCharacterOffset: -6)
+        let one = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 2.1)
+        plane.began(id: 12, sample: down)
+        plane.moved(id: 12, sample: one)
+        plane.cancelled(id: 12, sample: one)
+        field.contextLimit = .max
+        XCTAssertEqual(field.documentContextAfterInput, "aaaaaa")
+
+        field.adjustTextPosition(byCharacterOffset: 5)
+        let two = TypingLogTouchSample(point: CGPoint(x: key.midX - 22, y: key.midY), timestamp: 2.0)
+        plane.began(id: 13, sample: down)
+        plane.moved(id: 13, sample: two)
+        XCTAssertEqual(field.documentContextAfterInput, "aaa")
+        plane.moved(id: 13, sample: one)
+        XCTAssertEqual(field.documentContextAfterInput, "aa")
+        plane.cancelled(id: 13, sample: one)
+        XCTAssertEqual(field.documentContextAfterInput, "a")
+
+        let (pattern, keys, _) = try makeSwipePlane(context: "ababababababababab")
+        pattern.adjustTextPosition(byCharacterOffset: -8)
+        pattern.contextLimit = 5
+        pattern.maxLeftMove = 1
+        keys.began(id: 14, sample: down)
+        keys.moved(id: 14, sample: one)
+        keys.moved(id: 14, sample: two)
+        keys.cancelled(id: 14, sample: two)
+        pattern.contextLimit = .max
+        XCTAssertEqual(pattern.documentContextAfterInput, "abababab")
+        pattern.contextLimit = 5
+        let three = TypingLogTouchSample(point: CGPoint(x: key.midX - 33, y: key.midY), timestamp: 3)
+        keys.began(id: 15, sample: down)
+        keys.moved(id: 15, sample: three)
+        keys.ended(id: 15, sample: three)
+        pattern.contextLimit = .max
+        XCTAssertEqual(pattern.documentContextBeforeInput, "abababa")
+        XCTAssertEqual(pattern.documentContextAfterInput, "abababab")
+    }
+
+    func testDeleteRulerStopsAtFieldBoundaryAndIgnoresTouchesAfterDisruption() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "aaaa")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 150, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX - 49, y: key.midY), timestamp: 1.05))
+        let boundary = try XCTUnwrap(plane.deleteSwipe?.distance)
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "aaaa")
+        XCTAssertEqual(plane.deleteSwipe?.distance, boundary)
+        XCTAssertTrue((40...48).contains(try XCTUnwrap(plane.deleteSwipe?.distance)))
+        plane.cancelled(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+
+        plane.engine.canMoveDeleteCursor = { field.documentContextAfterInput == "" }
+        let frame = try XCTUnwrap(plane.engine.layout.key(.returnKey)).frame
+        let held = TypingLogTouchSample(point: CGPoint(x: frame.midX, y: frame.midY), timestamp: 1)
+        plane.began(id: 4, sample: held)
+        plane.began(id: 2, sample: down)
+        plane.moved(id: 2, sample: left)
+        plane.ended(id: 4, sample: held)
+        try tapCentered(.character("x"), on: plane, id: 3, at: 1.2)
+        plane.ended(id: 2, sample: left)
+        XCTAssertEqual(field.text, "aaaa")
+    }
+
+    func testDeleteRulerRetracesHostOffsetUnits() throws {
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        for last in ["!", "😀", "e\u{301}", "👍🏽", "🇺🇸", "👨‍👩‍👧‍👦"] {
+            for unit in ["character", "utf16", "scalar"] {
+                let (field, plane, _) = try makeSwipePlane(context: "ab" + last, model: model)
+                if unit != "character" { field.utf16Cursor = field.text.utf16.count }
+                field.snapsSurrogates = unit == "scalar"
+                let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+                let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+                let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 1.1)
+                plane.began(id: 1, sample: down)
+                plane.moved(id: 1, sample: left)
+                XCTAssertEqual(field.documentContextBeforeInput, "ab")
+                XCTAssertEqual(field.documentContextAfterInput, last)
+                plane.cancelled(id: 1, sample: left)
+                XCTAssertEqual(field.documentContextBeforeInput, "ab" + last)
+                XCTAssertEqual(field.documentContextAfterInput, "")
+                plane.began(id: 2, sample: down)
+                plane.moved(id: 2, sample: left)
+                plane.ended(id: 2, sample: left)
+                XCTAssertEqual(field.text, "ab")
+                XCTAssertEqual(field.documentContextBeforeInput, "ab")
+            }
+        }
+
+        let (field, plane, _) = try makeSwipePlane(context: String(repeating: "🐙", count: 8) + "aa", model: model)
+        field.utf16Cursor = field.text.utf16.count
+        field.contextLimit = 10
+        field.afterLimit = 4
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 55, y: key.midY), timestamp: 1.1)
+        plane.began(id: 3, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 3, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "🐙🐙")
+        plane.cancelled(id: 3, sample: left)
+        XCTAssertEqual(field.utf16Cursor, field.text.utf16.count)
+    }
+
+    func testDeleteRulerRetracesClippedClusters() throws {
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        for (text, limit, steps) in [("ab🇺🇸🇫🇷", 10, 2), ("e\u{301}abcdefghi", 10, 1),
+                                     ("👍🏽👍🏽👍🏽👍🏽👍🏽aa", 10, 3), ("🇺🇸🇺🇸🇺🇸🇺🇸aa", 10, 4),
+                                     ("ab👨‍👩‍👧‍👦", 13, 1)] {
+            for snap in [false, true] {
+                let (field, plane, _) = try makeSwipePlane(context: text, model: model)
+                field.utf16Cursor = text.utf16.count
+                field.snapsSurrogates = snap
+                field.contextLimit = limit
+                field.afterLimit = 4
+                let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+                let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+                let left = TypingLogTouchSample(point: CGPoint(x: key.midX - CGFloat(steps * 11), y: key.midY), timestamp: 1.1)
+                plane.began(id: 1, sample: down)
+                plane.moved(id: 1, sample: left)
+                XCTAssertEqual(plane.deleteSwipe?.lostCursor, false, text)
+                XCTAssertEqual(plane.deleteSwipe?.isActive, true, text)
+                plane.cancelled(id: 1, sample: left)
+                XCTAssertEqual(field.utf16Cursor, text.utf16.count, text)
+                plane.began(id: 2, sample: down)
+                plane.moved(id: 2, sample: left)
+                field.refusesRightMove = true
+                plane.moved(id: 2, sample: down)
+                XCTAssertEqual(plane.deleteSwipe?.lostCursor, true, text)
+                plane.ended(id: 2, sample: left)
+                XCTAssertEqual(field.text, text)
+            }
+        }
+    }
+
+    func testRulerStopsBeforeClippedFamilyAndCrossesIntactEmoji() throws {
+        let model = try XCTUnwrap(TypingDecoderModel.bundled("en"))
+        for (text, limit, steps, kept) in [("hello👨‍👩‍👧‍👦abcdefghi", 12, 11, "hello👨‍👩‍👧‍👦"),
+                                          ("hello👨‍👩‍👧‍👦a", 10, 2, "hello👨‍👩‍👧‍👦"),
+                                          ("hello👨‍👩‍👧‍👦", 8, 1, "hello👨‍👩‍👧‍👦"),
+                                          ("hello👩🏽‍💻", 3, 1, "hello👩🏽‍💻"), ("hello👩🏽‍💻", 4, 1, "hello👩🏽‍💻"),
+                                          ("hello🕵️‍♀️", 3, 1, "hello🕵️‍♀️"),
+                                          ("helloக்\u{200D}ஷ", 1, 1, "helloக்\u{200D}ஷ"),
+                                          ("helloக்\u{200D}ஷ", 2, 1, "helloக்\u{200D}ஷ"),
+                                          ("helloகா", 1, 1, "helloகா"),
+                                          ("helloக்ஷa", 2, 2, "helloக்ஷ"),
+                                          ("தமிழ் ", Int.max, 1, "தமிழ்"), ("அம்மா", Int.max, 1, "அம்"),
+                                          ("வணக்கம்!", Int.max, 1, "வணக்கம்"), ("a\u{200D} ", Int.max, 1, "a\u{200D}"),
+                                          ("hello\u{1100}\u{1161}\u{11A8}", 1, 1, "hello\u{1100}\u{1161}\u{11A8}"),
+                                          ("hello\u{1100}\u{1161}\u{11A8}", 2, 1, "hello\u{1100}\u{1161}\u{11A8}"),
+                                          ("😀", Int.max, 1, ""), ("🇪🇪", Int.max, 1, ""),
+                                          ("🇺🇸🇺🇸🇺🇸🇺🇸aa", 10, 4, "🇺🇸🇺🇸")] {
+            for snap in [true, false] {
+                let (field, plane, _) = try makeSwipePlane(context: text, model: model)
+                field.utf16Cursor = text.utf16.count
+                field.contextLimit = limit
+                field.afterLimit = limit == 12 ? 4 : .max
+                field.snapsSurrogates = snap
+                let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+                let left = TypingLogTouchSample(point: CGPoint(x: key.midX - CGFloat(steps * 11), y: key.midY), timestamp: 1.1)
+                plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+                plane.moved(id: 1, sample: left)
+                XCTAssertEqual(field.utf16Cursor, kept.utf16.count, text)
+                plane.ended(id: 1, sample: left)
+                XCTAssertEqual(field.text, kept, text)
+            }
+        }
+    }
+
+    func testUnconfirmedFirstStepNeverCommitsATap() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "ab🇺🇸🇫🇷")
+        field.utf16Cursor = field.text.utf16.count
+        field.snapsSurrogates = true
+        field.contextLimit = 6
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 12, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.documentContextAfterInput, "")
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, "ab🇺🇸🇫🇷")
+
+        let (delayed, keys, _) = try makeSwipePlane(context: "abc")
+        delayed.maxLeftMove = 0
+        keys.began(id: 2, sample: down)
+        keys.moved(id: 2, sample: left)
+        delayed.maxLeftMove = .max
+        delayed.adjustTextPosition(byCharacterOffset: -1) // The host finally applies the request.
+        keys.ended(id: 2, sample: left)
+        XCTAssertEqual(delayed.text, "abc")
+    }
+
+    func testRefusedRollbackInsideFlagSkipsDeletion() throws {
+        let text = "ab🇺🇸a"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.stopsAtUnit = 4
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 22, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, 4)
+        XCTAssertEqual(plane.deleteSwipe?.lostCursor, true)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testUnmatchedWholeEmojiMoveIsReversedBeforeLift() throws {
+        let text = "hello👨‍👩‍👧‍👦"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.movesByGrapheme = true
+        field.contextLimit = 8
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 11, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, text.utf16.count)
+        XCTAssertEqual(plane.deleteSwipe?.lostCursor, true)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testClippedFlagRestoresWholeCharacterMovement() throws {
+        let text = "🇺🇸🇫🇷🇺🇸🇫🇷aa"
+        let (field, plane, _) = try makeSwipePlane(context: text)
+        field.utf16Cursor = text.utf16.count
+        field.movesByGrapheme = true
+        field.contextLimit = 8
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 33, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+        plane.moved(id: 1, sample: left)
+        plane.cancelled(id: 1, sample: left)
+        XCTAssertEqual(field.utf16Cursor, text.utf16.count)
+        XCTAssertEqual(field.text, text)
+    }
+
+    func testAmbiguousSurrogateWindowRestoresEarlierStepsAndSkipsDeletion() throws {
+        for text in ["👨‍👩‍👧‍👦", "👨‍👩‍👧‍👦a"] {
+            let (field, plane, _) = try makeSwipePlane(context: text)
+            field.utf16Cursor = text.utf16.count
+            field.afterLimit = 1
+            let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+            let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 22, y: key.midY), timestamp: 1.1)
+            plane.began(id: 1, sample: TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1))
+            plane.moved(id: 1, sample: left)
+            XCTAssertEqual(field.utf16Cursor, text.utf16.count)
+            plane.ended(id: 1, sample: left)
+            XCTAssertEqual(field.text, text)
+            XCTAssertEqual(field.utf16Cursor, text.utf16.count)
+        }
+    }
+
+    func testLetterEndsDeleteRepeatWithoutAnotherDeletion() async throws {
+        let (field, plane, _) = try makeSwipePlane(context: "work!")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        plane.began(id: 1, sample: down)
+        defer { plane.cancelAllTouches() }
+        let repeated = expectation(description: "first repeat")
+        plane.onKeyDown = { [weak plane] kind in
+            guard kind == .delete, let plane else { return }
+            plane.onKeyDown = nil
+            XCTAssertEqual(field.text, "work")
+            do { try self.tapCentered(.character("s"), on: plane, id: 2, at: 1.5) }
+            catch { XCTFail(String(describing: error)) }
+            repeated.fulfill()
+        }
+        let result = await XCTWaiter.fulfillment(of: [repeated], timeout: 3)
+        XCTAssertEqual(result, .completed)
+        plane.ended(id: 1, sample: down)
+        XCTAssertEqual(field.text, "works")
+    }
+
+    func testDeleteLiftRolloverAndFieldReset() throws {
+        let (field, plane, _) = try makeSwipePlane(context: "Friday work!?")
+        let key = try XCTUnwrap(plane.engine.layout.key(.delete)).frame
+        let down = TypingLogTouchSample(point: CGPoint(x: key.midX, y: key.midY), timestamp: 1)
+        let left = TypingLogTouchSample(point: CGPoint(x: key.midX - 90, y: key.midY), timestamp: 1.1)
+        plane.began(id: 1, sample: down)
+        plane.ended(id: 1, sample: left)
+        XCTAssertEqual(field.text, "Friday work!")
+        plane.began(id: 2, sample: down)
+        try tapCentered(.character("s"), on: plane, id: 3, at: 1.2)
+        plane.ended(id: 2, sample: down)
+        XCTAssertEqual(field.text, "Friday works")
+
+        plane.began(id: 4, sample: down)
+        plane.moved(id: 4, sample: left)
+        plane.engine.configureForField()
+        try tapCentered(.character("x"), on: plane, id: 5, at: 1.4)
+        plane.ended(id: 4, sample: left)
+        XCTAssertEqual(field.text, "Friday worksx")
+
+        field.adjustTextPosition(byCharacterOffset: -6)
+        field.selected = 6
+        plane.began(id: 6, sample: down)
+        plane.moved(id: 6, sample: left)
+        plane.ended(id: 6, sample: left)
+        XCTAssertEqual(field.text, "Friday ")
+
+        let shift = try XCTUnwrap(plane.engine.layout.key(.shift)).frame
+        plane.began(id: 7, sample: TypingLogTouchSample(point: CGPoint(x: shift.midX, y: shift.midY), timestamp: 2))
+        plane.began(id: 8, sample: down)
+        plane.moved(id: 8, sample: left)
+        plane.ended(id: 8, sample: down)
+        plane.ended(id: 7, sample: left)
+        try tapCentered(.character("a"), on: plane, id: 9, at: 2.2)
+        XCTAssertEqual(field.text, "Friday a")
+
+        plane.engine.shift = ShiftStateMachine(state: .locked)
+        plane.began(id: 10, sample: down)
+        try tapCentered(.shift, on: plane, id: 11, at: 3)
+        plane.ended(id: 10, sample: down)
+        try tapCentered(.character("b"), on: plane, id: 12, at: 3.2)
+        XCTAssertEqual(field.text, "Friday B")
+
+        let (sentence, auto, _) = try makeSwipePlane(context: "Hello. ", autocapitalization: .sentences)
+        auto.began(id: 13, sample: down)
+        try tapCentered(.shift, on: auto, id: 14, at: 4)
+        auto.ended(id: 13, sample: down)
+        try tapCentered(.character("a"), on: auto, id: 15, at: 4.2)
+        XCTAssertEqual(sentence.text, "Hello.A")
+    }
+
     private func drainStrip(on engine: FullKeyboardEngine) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             engine.suggestionWorker.queue.async {
