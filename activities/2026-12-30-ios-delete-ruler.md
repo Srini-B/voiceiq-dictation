@@ -205,3 +205,36 @@ Neon scored the first fix 96 and found that a move within the same tick
 skipped the caret check. That assertion failed before the follow-up and
 the same suite passed after it. A one-point move within tick three cleared
 the preview in Field Zoo without deleting the host’s edit.
+
+## 31 December: show what lift will delete
+
+In the field recording the caret moved, but the strip still said “Open
+VoiceiQ to finish”. The ruler now borrows the entire strip to highlight
+the verified suffix in context. The strip and lift share the same slice of
+the original line, not an estimate from the finger position. No new proxy
+reads, edits or notifications are needed. Tests cover reversal, lift,
+cancellation and unavailable or secure context. The Release Simulator suite
+passed 165 tests with one optional skip and six exclusions. In light and
+dark, the preview reached from a synthetic final through typed letters into
+existing text. Field Zoo logged no autosaves during drag or cancellation
+and one after lift, matching the baseline. The host’s later edit survived.
+
+## 31 December: keep the preview through lift
+
+A 33-point left drag held for 880 ms without context erased ten characters
+on 0.31.0 and nine on 0.32.0. Repeat ran before lift. The keyboard now
+consumes that drag while preserving a stationary hold and a host selection.
+Lift uses the last verified highlight even if its final coordinate differs.
+Returning the preview to zero cancels. The strip measures from the end of
+the line to avoid laying out distant text on every move.
+
+The first recording still showed Undo dictation fading over suggestions.
+The keyboard now settles those changes behind the preview and restores
+suggestions after it disappears. Light and dark recordings showed a clean
+handoff and a single save after lift. Release keyboard tests passed 168,
+with one optional skip and six exclusions.
+
+With “Friday” selected in “See you Friday”, a 10-point drag held for
+880 ms left “Se” on main and emptied the field with the 0.32.0 keyboard.
+The selection bypassed the ruler, leaving repeat armed. Crossing the same
+threshold now stops repeat without consuming the selection’s delete on lift.

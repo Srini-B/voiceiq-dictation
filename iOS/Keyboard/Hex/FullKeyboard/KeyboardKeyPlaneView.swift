@@ -755,6 +755,8 @@ final class KeyboardKeyPlaneView: UIView {
         if let slide = deleteSwipe, slide.touchID == id {
             guard engine.touches[id]?.committed == false else { return }
             let x = sample.point.x
+            // A host selection keeps its single Delete on lift, never a repeating hold.
+            if slide.beganWithSelection, slide.crossedThreshold(at: x) { stopDeleteRepeat() }
             if slide.heldX != nil {
                 slide.hold(at: x)
             } else if deletePreviewDrawsLater, !slide.isShown, slide.wouldStart(at: x) {
@@ -994,12 +996,11 @@ final class KeyboardKeyPlaneView: UIView {
         guard let slide else { return }
         // A fast slide can lift before the ruler's first frame. Step only as far as
         // both the last reported move and the lift reach (the larger x is the shorter
-        // drag), so a lift back at the start takes no step and no haptic tick;
-        // `finish` deletes no more than the lift allows. A cancellation never steps
-        // or deletes.
+        // drag). Once drawn, the last verified preview decides the range instead.
         if let held = slide.releaseHold(), let liftX { slide.move(to: max(held, liftX)) }
+        // Keep suggestions hidden through the edit and its synchronous refresh.
+        if slide.isActive { slide.finish(commit: liftX != nil) }
         if slide.ownsKeyboard { onDeletePreview?(nil) }
-        if slide.isActive { slide.finish(liftX: liftX) }
     }
 
     private func armAccentTimer(for id: Int) {

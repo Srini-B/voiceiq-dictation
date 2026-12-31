@@ -21,6 +21,7 @@ final class TypingBridge: ObservableObject {
         let offset: CGFloat
         let radius: CGFloat
         let dark: Bool
+        let suffix: Substring
     }
     @Published private(set) var emojiOpen = false
     /// Paste last sits beside cursor control, except while a suggestion too long for its
@@ -53,6 +54,9 @@ final class TypingBridge: ObservableObject {
     private weak var previewSlide: DeleteRulerSwipe?
     private var previewCount = 0
     private var rulerFrames: CADisplayLink?
+    /// UIKit refreshes synchronously, but SwiftUI removes the strip on its next pass.
+    /// Track mounts separately: two quick drags can swap strips in either callback order.
+    private var mountedDeleteStrips: Set<Int> = []
     /// VoiceiQ shows its own content in the suggestion row; Hex shows its strip again after
     /// the emoji panel or a selection, so this is applied again each time the strip refreshes.
     private var suggestionsHidden = false
@@ -98,6 +102,7 @@ final class TypingBridge: ObservableObject {
                 self.rulerFrames = nil
                 self.previewSlide = nil
                 self.deletePreview = nil
+                self.applySuggestionsHidden()
                 return
             }
             if slide !== self.previewSlide {
@@ -110,8 +115,10 @@ final class TypingBridge: ObservableObject {
                 slide: self.previewCount,
                 row: view.plane.convert(row, to: view), keyWidth: key.frame.width,
                 offset: min(slide.distance, row.width - key.frame.width),
-                radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark
+                radius: layout.metrics.cornerRadius, dark: view.plane.palette.isDark,
+                suffix: slide.shownSuffix
             )
+            self.applySuggestionsHidden()
         }
         view.allowsHaptics = { [weak self] in
             self?.controller?.hasFullAccess == true && FullKeyboardSettings().haptics
@@ -306,10 +313,21 @@ final class TypingBridge: ObservableObject {
         applySuggestionsHidden()
     }
 
+    func setDeleteStripMounted(_ mounted: Bool, slide: Int) {
+        if mounted { mountedDeleteStrips.insert(slide) }
+        else { mountedDeleteStrips.remove(slide) }
+        applySuggestionsHidden()
+    }
+
     private func applySuggestionsHidden() {
         guard let keyboard else { return }
+        // Settle Undo dictation and its replacement words behind the preview.
+        // Otherwise the chip is still fading across the new words on lift.
+        let previewing = deletePreview != nil || !mountedDeleteStrips.isEmpty
+        keyboard.stripView.holdsStill = previewing
         // The emoji panel and a two-thumb selection keep the strip hidden themselves while up.
-        let hidden = suggestionsHidden || keyboard.emojiPanel != nil || keyboard.engine.selectionPresentation != nil
+        let hidden = suggestionsHidden || previewing
+            || keyboard.emojiPanel != nil || keyboard.engine.selectionPresentation != nil
         if keyboard.stripView.isHidden != hidden { keyboard.stripView.isHidden = hidden }
     }
 

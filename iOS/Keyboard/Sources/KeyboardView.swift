@@ -88,7 +88,15 @@ struct KeyboardView: View {
     }
 
     @ViewBuilder private var suggestionRow: some View {
-        if isLive {
+        if let preview = typing.deletePreview {
+            DeletePreviewStrip(suffix: preview.suffix, width: typing.stripRow.width)
+                .environment(\.colorScheme, preview.dark ? .dark : .light)
+                .onAppear { typing.setDeleteStripMounted(true, slide: preview.slide) }
+                .onDisappear { typing.setDeleteStripMounted(false, slide: preview.slide) }
+                .id(preview.slide)
+                .transition(.identity)
+                .transaction { $0.animation = nil }
+        } else if isLive {
             RecordingStrip(model: model, compact: compact, buttonHeight: buttonHeight)
                 .frame(height: buttonHeight)
                 .frame(maxHeight: .infinity)
