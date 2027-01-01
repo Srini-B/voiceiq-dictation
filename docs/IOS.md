@@ -5,8 +5,6 @@ panel. The keyboard never records or calls a model. It sends
 commands to the VoiceiQ app, which records, transcribes, and hands the text
 back. For [on-device transcription](ON_DEVICE.md), select TinyASR and download a pack in Settings › Dictation. The app uses the same pack for the keyboard and, if enabled separately, for room recordings in Notes. For cloud transcription, Writer, summaries and chat, approve an AssemblyAI or Gemini key in Settings › Provider keys. This also authorizes retries of saved cloud recordings.
 
-Turn off **Settings › Dictation › Writer cleanup for dictation** in the app to use the transcript with your Dictionary in both the app and keyboard. The app handles the keyboard's recordings, so there is no second keyboard switch. This choice stays on the device and does not change meetings.
-
 When replacing a key, tap **Cancel** to return to the saved key. If the provider rejects the replacement, the saved key’s controls return automatically. If approval fails, tap **Review and use** to try again.
 
 **Agree and use** selects the provider once the key is usable. The selection

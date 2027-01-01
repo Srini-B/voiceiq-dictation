@@ -182,14 +182,8 @@ final class NeutralVoiceTests: XCTestCase {
         DictionaryStore().add(term: "Lakshmi", misspelling: "Laxmi")
         let name = try await write("I'll call Laxmi tomorrow.", answer: "I'll call Laxmi tomorrow.")
         XCTAssertEqual(name, "I will call Lakshmi tomorrow.")
-        // A declined spelling substitution bypasses neutral voice as well.
-        let raw = "I'll ask Smith with a Y tomorrow."
-        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "assemblyai")
-        let spelled = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
-            { _, _, _ in ("I'll ask Smyth tomorrow.", .sameLine) }
-        }
-        XCTAssertEqual(spelled.notice, CloudTranscriptionService.changedNotice)
-        XCTAssertEqual(spelled.cleanedTranscript, raw)
+        let spelled = try await write("I'll ask Smith with a Y tomorrow.", answer: "I'll ask Smyth tomorrow.")
+        XCTAssertEqual(spelled, "I will ask Smyth tomorrow.")
         let corrected = try await write("Please ask Priya, I mean Laxmi to call Maya today.",
                                         answer: "Please ask Lakshmi to call Maya today.", before: "Priya and Lakshmy.")
         XCTAssertEqual(corrected, "Please ask Lakshmi to call Maya today.")

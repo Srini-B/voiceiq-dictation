@@ -4,9 +4,9 @@
 
 Cloud dictation and meeting transcription send audio directly to AssemblyAI or Gemini using your key. They require internet access and explicit approval on each device. Approval includes queued and interrupted cloud recordings, which can retry automatically. A synced key, an old provider choice or an earlier approval does not authorize uploads after this upgrade.
 
-Turn off **Settings › Dictation › Writer cleanup for dictation** on each device to skip the writing requests below. This covers Standard and Live dictation, including the iOS keyboard. Cloud transcription still sends audio and, for Gemini, Dictionary vocabulary. Gemini uses verbatim transcription while cleanup is off. Fix typed text, meetings, notes, chat and iCloud sync are independent of this switch.
+The former **Writer cleanup for dictation** switch no longer applies. Even if you turned it off, an approved provider can receive your transcript and enabled context again on Mac and iOS. This includes dictation with TinyASR. Gemini cloud dictation in **Transcription alone** mode still skips the separate Writer request.
 
-[TinyASR](ON_DEVICE.md) downloads the packs for your chosen languages from GitHub. It detects and switches languages on your device for dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With cleanup on and an approved provider key, Writer receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
+[TinyASR](ON_DEVICE.md) downloads the packs for your chosen languages from GitHub. It detects and switches languages on your device for dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
 
 The 21.6 MB [speaker model](ON_DEVICE.md) downloads from Hugging Face when first needed. It runs locally. The keyboard’s
 typing model downloads from GitHub by itself on Wi-Fi (below).
@@ -29,7 +29,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    Detect and Universal-2 only upload the WAV as you speak. They don't open
    a realtime stream. Standard, failed streams and failed uploads send
    the FLAC recording after you stop. AssemblyAI transcribes the recording
-   with STT-3.7 or Universal-2. With cleanup on, the transcript and the dictation
+   with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,
    which answers with the finished text; it never gets the audio.
    The prompt contains the built-in writing rules, your custom rules from
@@ -54,7 +54,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    Transcribe 1 transcribes it. Requests under 10 minutes ask Google not to
    store them (`store: false`). Longer ones run in the background, which
    needs them stored, and VoiceiQ deletes them when it has read the result.
-   With cleanup on, Gemini 3.8 Flash gets the same writing prompt as above. With
+   Then Gemini 3.8 Flash gets the same writing prompt as above. With
    "Gemini dictation: Transcription alone", Gemini uses Smart transcription to return
    the finished text and no writing request is made: no screen, field or
    window context leaves the Mac. Free-tier Gemini keys let Google use what
