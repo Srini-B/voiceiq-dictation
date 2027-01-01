@@ -196,12 +196,16 @@ public enum ValidationGate {
     public static func restoringListNumber(_ text: String, before: String, transcript: String) -> String {
         let line = before.split(separator: "\n").last { !$0.allSatisfy(\.isWhitespace) } ?? ""
         guard let item = line.firstMatch(of: #/^\s*(\d{1,3})([.)]) \S/#), let number = Int(item.1),
-              let first = text.first, !first.isNumber,
-              let said = transcript.firstMatch(of: #/^\W*([\p{L}\d]+)\s*[,.:;]/#),
+              let first = text.first,
+              let said = transcript.firstMatch(of: #/^\s*([\p{L}\d]+)\s*[,.:;](?!\d)/#),
               (numberWords[said.1.lowercased()] ?? Int(said.1)) == number + 1 else { return text }
-        // The writer kept the number as a word ("Three, rent a car."): it becomes the marker.
+        // A digit followed by a pause ("3, rent") can also be a marker.
+        // Don't take a leading amount or a clock time for an item number.
         var rest = Substring(text)
-        if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
+        if first.isNumber {
+            guard let kept = text.firstMatch(of: #/^(\d+)[,:;]\s+/#), Int(kept.1) == number + 1 else { return text }
+            rest = text[kept.range.upperBound...]
+        } else if let kept = text.firstMatch(of: #/^(\p{L}+)[,.:;]?\s+/#), numberWords[kept.1.lowercased()] == number + 1 {
             rest = text[kept.range.upperBound...]
         }
         return "\(number + 1)\(item.2) " + rest.prefix(1).uppercased() + rest.dropFirst()

@@ -210,7 +210,7 @@ public struct SpeechSourceSection<Header: View>: View {
                 ? "With writing rules: Gemini 3.8 Flash applies your writing rules to the transcript in a separate request."
                 : "Transcription alone: Gemini drops fillers, applies spoken corrections and formats lists and numbers. Writing rules, the text around the cursor and screen context aren't used, and it costs less."
             return ["Cloud dictation, meetings and notes use your Gemini account.",
-                    mode, CloudProvider.gemini.limits ?? ""]
+                    mode, CloudProvider.gemini.limits].compactMap { $0 }
         }
     }
 }

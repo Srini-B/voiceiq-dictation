@@ -225,7 +225,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         let writer = usesWriter ? writerFor(provider) : nil
         if typed && usesWriter && writer == nil { throw TranscriptionError.auth }
         let writing = writer != nil
-        if !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
+        // Without a writer, deliver the local result once, with no field swap.
+        if writing && !typed { await onHeard?(ReplacementEngine.apply(rules, to: original)) }
         let screen = settings.screenContextEnabled ? context.screen : nil
         let needsScreen = writing || (style != .asSpoken && PromptV1.needsSpellingScreen(original))
         if needsScreen, let screen {

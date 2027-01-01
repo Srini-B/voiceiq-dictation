@@ -294,7 +294,7 @@ final class CloudDictationTests: XCTestCase {
         var input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "live")
         input.language = "en"
         let local = try await service.write(input, context: DictationContext(), onHeard: { draft in
-            XCTAssertEqual(draft, expected)
+            XCTFail("Offered a draft without a writer: \(draft)")
         }) { _ in nil }
         let smart = try CloudTranscriptionService.smartResult(
             .init(text: raw, words: [], model: "smart", audioSeconds: 4, language: "en"),
