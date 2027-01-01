@@ -238,10 +238,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
-        var heardLanguage: String? {
-            transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-                ?? (typed ? Self.detectedLanguage(raw) : nil)
-        }
+        let heardLanguage = transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
+            ?? Self.detectedLanguage(raw)
         func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
@@ -266,7 +264,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         }
         let model = settings.writingModel(for: provider)
         let neutral = !typed && settings.neutralVoice && context.outputScript != .roman
-            && Tidy.isEnglish(heardLanguage ?? Self.detectedLanguage(raw))
+            && Tidy.isEnglish(heardLanguage)
         let prompt = dictationPrompt(context: context, transcript: raw)
         do {
             // Luna answers in about 1 s (p90 under 2 s on the eval). A second

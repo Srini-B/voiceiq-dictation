@@ -305,6 +305,20 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
+    func testTidyDetectsEnglishWhenLiveWriterFailsWithoutLanguageMetadata() async throws {
+        let settings = SettingsStore()
+        settings.setCloudProvider(.gemini)
+        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.code == nil }))
+        settings.setTidyStyle(.sentences)
+        let raw = "Um, buy milk. Call the dentist. Book the flights."
+        let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: GeminiLiveTranscription.model)
+        let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
+            { _, _, _ in throw TranscriptionError.timeout }
+        }
+        XCTAssertEqual(result.notice, "Used transcript: the writer timed out")
+        XCTAssertEqual(result.cleanedTranscript, "Buy milk. Call the dentist. Book the flights.")
+    }
+
     func testLegacyWithoutWriterDoesNotSkipTheLiveWriter() async throws {
         let settings = SettingsStore()
         UserDefaults.standard.set("none", forKey: "cleanupSource")

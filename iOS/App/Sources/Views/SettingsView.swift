@@ -201,7 +201,7 @@ struct DictationSettingsView: View {
             Section {
                 NavigationLink("Custom rules") { CustomRulesView(text: $customRules) }
             } footer: {
-                Text("With your \(provider.displayName) key, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") writes your transcript by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && geminiMode == .smart ? " With Gemini dictation set to Transcription alone, Gemini dictations don't use these rules." : "")")
+                Text("With your \(provider.displayName) key, \(provider == .gemini ? "Gemini 3.8 Flash" : "a writing model on AssemblyAI") writes your transcript by the built-in writing rules and yours: it takes out fillers and false starts, applies spoken corrections and lays the text out, keeping your words. If the writing step can't run, the transcript goes in tidied. Spelling follows your \(UIDevice.current.localizedModel)'s region.\(provider == .gemini && geminiMode == .smart ? " Gemini cloud dictation skips these rules in Transcription alone mode." : "")")
             }
             if UIDevice.isPad {
                 Section {
