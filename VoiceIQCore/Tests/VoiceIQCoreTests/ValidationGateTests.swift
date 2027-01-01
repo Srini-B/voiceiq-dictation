@@ -1021,6 +1021,10 @@ final class ValidationGateTests: XCTestCase {
                        "3. Rent a car.")
         XCTAssertEqual(ValidationGate.restoringListNumber("Three, rent a car.", before: list, transcript: "Three, rent a car."),
                        "3. Rent a car.")
+        for amount in ["$3.50 for parking.", "(3:30) departure.", "3.50 per hour."] {
+            XCTAssertEqual(ValidationGate.restoringListNumber("Parking costs extra.", before: list, transcript: amount),
+                           "Parking costs extra.")
+        }
     }
 
     func testLeavesInternalQuotesAlone() {

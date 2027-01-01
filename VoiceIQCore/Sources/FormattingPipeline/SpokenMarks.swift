@@ -375,13 +375,12 @@ enum SpokenMarks {
     }
 
     /// "new line of products", "new line cook": a noun phrase, not the command.
-    static let layoutNouns: Set<String> = ["of", "cook", "cooks", "item", "items", "manager", "managers", "worker", "workers", "break", "breaks"]
-
     private static func nounAfterLayout(_ chars: [Character], after end: Int) -> Bool {
         let start = skip(chars, from: end, also: "")
         var stop = start
         while stop < chars.count, TidyText.isWordCharacter(chars[stop]) { stop += 1 }
-        return layoutNouns.contains(String(chars[start..<stop]).lowercased())
+        return ["of", "cook", "cooks", "item", "items", "manager", "managers", "worker", "workers", "break", "breaks"]
+            .contains(String(chars[start..<stop]).lowercased())
     }
 
     /// The word before `index`, lowercased; "" when a mark comes between

@@ -446,8 +446,8 @@ public enum ValidationGate {
 
     // A long instruction can leave the withdrawn name outside the cue's usual reach.
     // Compare the entire reply, so another occurrence cannot cover a missing name.
-    static func keepsNameCorrection(_ written: String, transcript: String, missing: String? = nil,
-                                   rules: [ReplacementEngine.Rule]) -> Bool {
+    private static func keepsNameCorrection(_ written: String, transcript: String, missing: String,
+                                            rules: [ReplacementEngine.Rule]) -> Bool {
         guard transcript.contains(", I mean "),
               let match = transcript.wholeMatch(of: #/((?:\p{L}+ )*(?:[Aa]sk|[Tt]ell|[Ii]nvite|[Rr]emind|to) )(\p{Lu}\p{Ll}+), I mean (\p{Lu}\p{Ll}+)((?: to \p{Ll}+(?: \p{L}+)*)?[.!?]?)/#) else { return false }
         let (_, prefix, old, name, suffix) = match.output
@@ -455,10 +455,7 @@ public enum ValidationGate {
         let names = [old.lowercased(), name.lowercased()]
         let excluded = subjects.union(other).union(["him", "her", "them", "us", "me", "his", "its", "their", "my", "our", "your",
                                                      "hers", "theirs", "mine", "ours", "yours", "himself", "herself", "themselves"])
-        // Only final acceptance judges whether the replacement looks like a name.
-        // A missing field token asks about field influence, not whether to trust the edit.
-        guard old != name, missing != nil || DictationBoundaries.possibleName(name),
-              missing.map(names.contains) ?? true, excluded.isDisjoint(with: names),
+        guard old != name, names.contains(missing), excluded.isDisjoint(with: names),
               !corrections.contains(where: { contains(other, $0.0) }) else { return false }
         if written == "\(prefix)\(name)\(suffix)" { return true }
         let mappings = rules.filter { $0.wrong.lowercased() == name.lowercased() }
@@ -1047,8 +1044,7 @@ public enum ValidationGate {
     /// the number ("nine one one", "twenty first", "15 hundred thousand",
     /// "9 50" of "$9.50"), so part of a number isn't read as the whole; an
     /// ordinal that can't join it ends it ("one second").
-    static func openingNumber(_ words: [String], extendedScales: Bool = false) -> (value: Int, count: Int)? {
-        let scales = extendedScales ? Self.dictationScales : Self.scales
+    private static func openingNumber(_ words: [String]) -> (value: Int, count: Int)? {
         let cardinal = { (word: String) -> Int? in ordinals.contains(word) ? nil : numberWords[word] ?? tens[word] ?? Int(word) }
         var total = 0, group: Int?, scale = Int.max, count = 0
         for (i, word) in words.enumerated() {
@@ -1105,7 +1101,6 @@ public enum ValidationGate {
     }
 
     private static let scales = ["thousand": 1000, "million": 1_000_000, "billion": 1_000_000_000]
-    private static let dictationScales = scales.merging(["lakh": 100_000, "crore": 10_000_000, "trillion": 1_000_000_000_000]) { first, _ in first }
 
     private static let spokenNumbers = Set(tens.keys).union(["hundred", "thousand", "million", "billion", "point"])
         .union(numberWords.keys.filter { !$0.hasSuffix("th") && !["first", "second", "third"].contains($0) })
@@ -1122,10 +1117,6 @@ public enum ValidationGate {
                                       "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19,
                                       "twentieth": 20, "thirtieth": 30, "fortieth": 40, "fiftieth": 50, "sixtieth": 60,
                                       "seventieth": 70, "eightieth": 80, "ninetieth": 90]
-
-    static func ordinalValue(_ word: String) -> Int? {
-        ordinals.contains(word) ? numberWords[word] : dayOrdinals[word]
-    }
 
     /// Whether the transcript is English, or too short to tell.
     private static func inEnglish(_ transcript: String) -> Bool {

@@ -23,11 +23,6 @@ public enum SoundAlikeSpelling {
     private static let maxEdits = 2
 
     public static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>] = []) -> String {
-        apply(terms, to: text, language: language, protected: protected, matching: nil)
-    }
-
-    static func apply(_ terms: [String], to text: String, language: String, protected: [Range<String.Index>],
-                      matching written: String?) -> String {
         guard language.lowercased().hasPrefix("en"), !text.isEmpty else { return text }
         // Every word of a listed term counts as listed (VoiceiQ): a Dictionary
         // replacement to "Stacy Smith" keeps "Stacy" even with "Stacey" listed.
@@ -38,36 +33,16 @@ public enum SoundAlikeSpelling {
         var output = ""
         var copied = text.startIndex
         let all = words(in: text)
-        // Align each pair of spellings in order. Formatting a number can
-        // move the name's word index without changing which mention it is.
-        let proposal = written.map { words(in: $0).map { $0.stem.lowercased() } }
-        var seen: [String: Int] = [:]
-        var mentions: [String: [String]] = [:]
         for (index, word) in all.enumerated() {
-            let heard = word.stem.lowercased()
-            if proposal != nil { seen[heard, default: 0] += 1 }
             let opensSentence = startsSentence(word.range.lowerBound, in: text)
             let followsCapital = index > 0 && !opensSentence
                 && all[index - 1].stem.first?.isUppercase == true
                 && !startsSentence(all[index - 1].range.lowerBound, in: text)
-            // “Dr.” looks like a sentence end. Only a writer-confirmed name
-            // after an honorific can use the looser phonetic match there.
-            let titled = proposal != nil && index > 0 && ["Dr", "Mr", "Mrs", "Ms", "Prof"].contains(all[index - 1].stem)
-                && text[all[index - 1].range.upperBound..<word.range.lowerBound].wholeMatch(of: #/\.?\h+/#) != nil
-            if opensSentence && !titled {
-                // An initial capital alone is weak evidence (“Mark the invoice”).
-                // Require a subject and a close spelling, never just a similar sound.
-                guard proposal != nil, text[word.range.upperBound...].contains(#/^\h+(?:called|said|asked|sent|wrote|replied|emailed|texted|joined|arrived|left|is|was|has|will)\b/#) else { continue }
-            }
-            guard !protected.contains(where: { $0.overlaps(word.range) }),
-                  let term = match(word, candidates: candidates, listed: listed, soundsAlike: titled || (!opensSentence && !followsCapital))
+            // Every word opening a sentence has a capital, so there a common word ("Feel",
+            // "Carry") could pass for a name: VoiceiQ leaves it as heard.
+            guard !opensSentence, !protected.contains(where: { $0.overlaps(word.range) }),
+                  let term = match(word, candidates: candidates, listed: listed, soundsAlike: !followsCapital)
             else { continue }
-            if let proposal {
-                let name = term.lowercased()
-                if mentions[heard] == nil { mentions[heard] = proposal.filter { $0 == heard || $0 == name } }
-                let position = seen[heard, default: 0] + seen[name, default: 0] - 1
-                guard let pair = mentions[heard], pair.indices.contains(position), pair[position] == name else { continue }
-            }
             output.append(contentsOf: text[copied..<word.range.lowerBound])
             output.append(term)
             output.append(word.possessive)
