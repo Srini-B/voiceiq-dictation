@@ -23,7 +23,7 @@ public enum LocalModelState: Equatable, Sendable {
     case failed(String)
 }
 
-/// Owns one downloaded model or pack. Nothing here downloads or loads it on its
+/// Owns the downloaded speaker model. Nothing here downloads or loads it on its
 /// own: downloads start only from `download()`, and inference code loads it
 /// from the folder `acquireSession` returns. Each store has its own folder and
 /// state, so one download or delete never affects another.
@@ -39,9 +39,6 @@ public final class LocalModelStore: ObservableObject {
         didSet {
             if case .failed = state { deletionFailed = oldValue == .deleting }
             else { deletionFailed = false }
-            if (state == .ready || oldValue == .deleting), manifest.repository == "dkaraush/tinyasr" {
-                NotificationCenter.default.post(name: .gtSettingDidChange, object: TinyASRChoice.key)
-            }
         }
     }
     private let manifest: LocalModelManifest
@@ -54,10 +51,10 @@ public final class LocalModelStore: ObservableObject {
     private var cleanupTask: Task<Void, Never>?
     private var sessions: [UUID: @Sendable () async -> Void] = [:]
 
-    init(manifest: LocalModelManifest, displayName: String) {
+    private init(manifest: LocalModelManifest, displayName: String) {
         self.displayName = displayName
         self.manifest = manifest
-        guard LocalModelSupport.isAvailable || manifest.repository == "dkaraush/tinyasr" else {
+        guard LocalModelSupport.isAvailable else {
             state = .unsupported
             return
         }

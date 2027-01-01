@@ -42,8 +42,6 @@ public enum GeminiPrices {
 
 /// What one Gemini Transcribe 1 request asks for (`transcription_config`).
 public struct GeminiTranscribeRequest: Sendable, Equatable {
-    /// BCP-47 hints; empty detects the language and follows code-switching.
-    public var languageCodes: [String] = []
     /// Terms to bias spelling toward, at most `GeminiConfig.vocabularyLimit`.
     public var vocabulary: [String] = []
     /// Smart transcription: no fillers, spoken corrections and edits applied,
@@ -54,9 +52,8 @@ public struct GeminiTranscribeRequest: Sendable, Equatable {
     /// A start and end time for each word.
     public var wordTimestamps = false
 
-    public init(languageCodes: [String] = [], vocabulary: [String] = [], smart: Bool = false,
+    public init(vocabulary: [String] = [], smart: Bool = false,
                 speakers: Bool = false, wordTimestamps: Bool = false) {
-        self.languageCodes = languageCodes
         self.vocabulary = vocabulary
         self.smart = smart
         self.speakers = speakers
@@ -65,7 +62,6 @@ public struct GeminiTranscribeRequest: Sendable, Equatable {
 
     var transcriptionConfig: [String: Any] {
         var config: [String: Any] = [:]
-        if !languageCodes.isEmpty { config["language_codes"] = languageCodes }
         let terms = vocabulary.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         if !terms.isEmpty { config["custom_vocabulary"] = Array(terms.prefix(GeminiConfig.vocabularyLimit)) }
         if smart {
@@ -273,7 +269,6 @@ public actor GeminiClient {
     /// stay under it (`meetingWindowSpeech`), so this is the fallback.
     func transcribeWords(audio: Data, seconds: Double, speakerLabels: Bool, deadline: TimeInterval) async throws -> [DiarizedWord] {
         let request = GeminiTranscribeRequest(
-            languageCodes: GeminiLanguage.codes(for: SettingsStore().dictationLanguage),
             vocabulary: DictionaryStore().sanitizedVocabulary(),
             speakers: speakerLabels && seconds <= GeminiConfig.diarizationLimit, wordTimestamps: true)
         let transcript = try await transcribe(audio: audio, seconds: seconds, request: request, deadline: deadline,
@@ -563,31 +558,4 @@ public actor GeminiClient {
         }
         return json
     }
-}
-
-/// The BCP-47 code Gemini Transcribe 1 gets for a dictation language: a
-/// locale its supported-language table lists. A language the table doesn't
-/// list, or Detect, sends none, so the model detects it and follows
-/// code-switching.
-public enum GeminiLanguage {
-    public static func codes(for language: DictationLanguage, region: String? = Locale.current.region?.identifier) -> [String] {
-        guard let code = language.code else { return [] }
-        if code == "en" {
-            switch region {
-            case "IN": return ["en-IN"]
-            case "GB", "IE": return ["en-GB"]
-            default: return ["en-US"]
-            }
-        }
-        return locales[code].map { [$0] } ?? []
-    }
-
-    /// From ai.google.dev/gemini-api/docs/transcribe#supported-languages,
-    /// read 2026-12-11.
-    static let locales: [String: String] = [
-        "hi": "hi-IN", "mr": "mr-IN", "zh": "cmn-Hans-CN", "ja": "ja-JP", "ko": "ko-KR", "es": "es-US",
-        "fr": "fr-FR", "de": "de-DE", "it": "it-IT", "pt": "pt-BR", "nl": "nl-NL", "ru": "ru-RU", "tr": "tr-TR",
-        "vi": "vi-VN", "fa": "fa-IR", "he": "he-IL", "te": "te-IN", "kn": "kn-IN", "ml": "ml-IN", "bn": "bn-IN",
-        "gu": "gu-IN", "pa": "pa-IN",
-    ]
 }

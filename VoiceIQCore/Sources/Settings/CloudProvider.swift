@@ -72,10 +72,6 @@ enum CloudDictationMode: String {
     func save(for provider: CloudProvider, defaults: UserDefaults = .standard) {
         SettingsStore.set(rawValue, forKey: Self.key(for: provider), defaults: defaults)
     }
-
-    func streams(_ provider: CloudProvider, language: DictationLanguage) -> Bool {
-        self == .live && (provider == .gemini || (language.streams && language.code != nil))
-    }
 }
 
 @MainActor

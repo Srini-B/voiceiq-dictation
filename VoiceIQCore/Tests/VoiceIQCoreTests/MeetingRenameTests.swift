@@ -29,6 +29,21 @@ final class MeetingRenameTests: XCTestCase {
 
     private func meta(_ id: MeetingID) throws -> MeetingMeta { try XCTUnwrap(store.list().first { $0.id == id }) }
 
+    @MainActor func testRedoDoesNotSendAnOfflineMeetingOrDiscardItsCache() throws {
+        let id = try finishedMeeting()
+        var saved = try meta(id)
+        saved.tinyASR = LegacyOfflineRoute(packName: "en-ru-uk.tzf.gz", language: "en", live: false, meetings: true)
+        try store.save(meta: saved)
+        let cache = try XCTUnwrap(store.folder(for: id)).appendingPathComponent("transcribe-old")
+        try Data([42]).write(to: cache)
+        let engine = MeetingEngine(clients: .keyless, store: store, hasKey: { true })
+        engine.retry(id: id, fresh: true)
+        XCTAssertFalse(engine.isBusy(id))
+        XCTAssertEqual(try Data(contentsOf: cache), Data([42]))
+        XCTAssertEqual(try store.loadTranscript(id: id).first?.text, "Pricing ships in May.")
+        XCTAssertEqual(try meta(id).status, .done)
+    }
+
     /// A meeting the app died on while transcribing or writing notes fails as
     /// interrupted at the next launch instead of showing "Making notes" forever;
     /// the one that was writing notes keeps its transcript, so Retry writes the notes.

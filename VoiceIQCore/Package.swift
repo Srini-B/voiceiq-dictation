@@ -22,7 +22,6 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: ["Diarizer"]),
     ],
     targets: [
-        .binaryTarget(name: "CTinyASR", path: "Vendor/TinyASR/CTinyASR.xcframework"),
         // WebRTC's AEC3 echo canceller and a small C bridge, built by
         // Vendor/WebRTCAEC/build.sh. BSD-licensed; see Vendor/WebRTCAEC/Notices.
         .binaryTarget(
@@ -38,7 +37,6 @@ let package = Package(
         .target(
             name: "VoiceIQCore",
             dependencies: [
-                "CTinyASR",
                 "VoiceIQObjC",
                 "VoiceIQBridge",
                 "VoiceIQSpeech",
@@ -50,9 +48,7 @@ let package = Package(
             ],
             path: "Sources",
             exclude: ["Bridge"],
-            resources: [.copy("LocalModels/TinyASR.json"), .copy("LocalModels/TinyASR-Licenses.txt")],
             linkerSettings: [
-                .linkedLibrary("z"),
                 .linkedLibrary("c++", .when(platforms: [.macOS])),
                 .linkedFramework("CoreFoundation"),
             ]

@@ -66,6 +66,13 @@ public final class RecoveryScanner {
                 continue
             }
 
+            guard let context = meta.retryContext else {
+                meta.status = .failed
+                meta.errorCode = "local_only"
+                meta.errorMessage = LegacyOfflineRoute.notice
+                _ = store.save(meta: meta, folder: folder, retry: true)
+                continue
+            }
             if mostRecent {
                 // Auto-transcribe only the most recent (quota-respectful).
                 do {
@@ -75,7 +82,7 @@ public final class RecoveryScanner {
                         ?? FileLayout.estimatedDuration(ofCAF: cafURL)
                         ?? 60
                     let result = try await transcription.transcribe(
-                        audioURL: cafURL, durationSeconds: duration, context: meta.retryContext
+                        audioURL: cafURL, durationSeconds: duration, context: context
                     )
                     meta.rawTranscript = result.rawTranscript
                     meta.cleanedTranscript = result.cleanedTranscript

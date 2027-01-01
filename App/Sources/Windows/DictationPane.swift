@@ -57,7 +57,6 @@ struct DictationPane: View {
     @State private var pressReturnApps = SettingsStore().pressReturnApps
     @State private var preferredMicrophone = SettingsStore().preferredInputDeviceUID
     @State private var microphones = AudioInputDevices.list()
-    @State private var language = SettingsStore().dictationLanguage
     @AppStorage(SettingsStore.stopPhraseKey) private var stopPhrase = ""
     @State private var provider = SettingsStore().cloudProvider
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
@@ -70,7 +69,7 @@ struct DictationPane: View {
                 Section {
                     TextField("Stop phrase", text: $stopPhrase, prompt: Text("Off"))
                 } footer: {
-                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Turn on Transcribe as I speak for TinyASR, or use Live with Gemini (first 10 minutes) or AssemblyAI (choose an STT-3.7 language, not Detect). Clear to turn off.")
+                    Text("Say this phrase last, then pause to finish hands-free dictation. VoiceiQ leaves it out. Use Live with Gemini (first 10 minutes) or AssemblyAI. In Standard, use the hotkey. Clear to turn off.")
                         .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
                         .foregroundStyle(VQ.Colors.muted)
                 }
@@ -137,16 +136,6 @@ struct DictationPane: View {
                         .foregroundStyle(VQ.Colors.muted)
                 }
                 .onChange(of: pressReturnApps) { _, apps in settings.setPressReturnApps(apps) }
-
-                Section {
-                    SearchablePicker("Cloud language", selection: $language,
-                                     options: DictationLanguage.all.map { SearchOption(value: $0, name: $0.name(for: provider)) })
-                    .onChange(of: language) { _, language in settings.setDictationLanguage(language) }
-                } footer: {
-                    Text(DictationLanguage.footer(for: provider))
-                        .font(GTFont.flex(VQ.TypeScale.meta.size, weight: VQ.TypeScale.meta.weight))
-                        .foregroundStyle(VQ.Colors.muted)
-                }
 
                 SpeechSourceSection(device: "Mac") { Text($0).font(VoiceIQUI.TypeScale.labelSmall()) }
 
@@ -272,7 +261,6 @@ struct DictationPane: View {
             case "hidePillFromScreenSharing": hidePillFromScreenSharing = settings.hidePillFromScreenSharing
             case "pressReturnAfterPaste": pressReturn = settings.pressReturnAfterPaste
             case "pressReturnApps": pressReturnApps = settings.pressReturnApps
-            case "dictationLanguage": language = settings.dictationLanguage
             default: break
             }
         }

@@ -330,7 +330,6 @@ public final class DictationCoordinator: ObservableObject {
             var meta = SessionMeta(id: id, startedAt: startedAt, status: .recording)
             var context = contextProvider()
             context.sessionID = id
-            meta.tinyASR = context.tinyASR
             meta.targetAppBundleID = context.targetAppBundleID
             meta.targetAppName = context.targetAppName
             meta.write(to: folder)
@@ -686,7 +685,7 @@ public final class DictationCoordinator: ObservableObject {
         }
 
         // Live words outweigh the meter, but the API still rejects clips under 0.2s.
-        let heardSpeech = live?.stream?.heardSpeech == true
+        let heardSpeech = live?.stream.heardSpeech == true
         let spokeClearly = heardSpeech || (result.peakIsTrustworthy && result.peakLevel >= Self.shortClipSpeechPeak)
         guard result.durationSeconds >= Self.shortClipDuration
                 || (result.durationSeconds >= Self.minimumSendableDuration && spokeClearly) else {

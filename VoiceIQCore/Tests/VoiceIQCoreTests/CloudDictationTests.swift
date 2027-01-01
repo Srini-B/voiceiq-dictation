@@ -1,5 +1,4 @@
 import XCTest
-import AVFoundation
 import VoiceIQBridge
 import VoiceIQSpeech
 import Combine
@@ -20,201 +19,6 @@ final class CloudDictationTests: XCTestCase {
     }
 
     override func tearDown() { setUp() }
-
-    func testCloudRetryKeepsItsRouteAfterSelectingBilingualTinyASR() throws {
-        let meta = SessionMeta(id: UUID(), startedAt: Date(), status: .recorded)
-        let previous = UserDefaults.standard.data(forKey: TinyASRChoice.key)
-        defer { UserDefaults.standard.set(previous, forKey: TinyASRChoice.key) }
-        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true)
-        choice.choose("ta", enabled: true)
-        UserDefaults.standard.set(try JSONEncoder().encode(choice), forKey: TinyASRChoice.key)
-        SettingsStore().setOutputScript(.roman)
-        XCTAssertEqual(DictationContext().outputScript, .roman)
-        XCTAssertNil(meta.retryContext.tinyASR)
-    }
-
-    func testCancelledTinyASRFinalizationStopsBeforeDecoding() async throws {
-        let stream = TinyASRStream(choice: TinyASRChoice(packName: "missing", live: true))
-        let task = Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            return try await stream.result()
-        }
-        do {
-            _ = try await task.value
-            XCTFail("Cancelled stream returned a transcript")
-        } catch is CancellationError {}
-    }
-
-    func testLocalChoiceSurvivesRecoveryWithoutCloudFallback() async throws {
-        let choice = TinyASRChoice(packName: "missing.tzf.gz", language: "en", live: true)
-        var meta = SessionMeta(id: UUID(), startedAt: Date(), status: .recorded)
-        meta.tinyASR = choice
-        let recovered = try JSONDecoder().decode(SessionMeta.self, from: JSONEncoder().encode(meta))
-        let context = recovered.retryContext
-        let live = try XCTUnwrap(service.listen(context: context))
-        XCTAssertNil(live.upload)
-        do {
-            _ = try await service.transcribe(audioURL: URL(fileURLWithPath: "/missing"), durationSeconds: 3,
-                                             context: context, live: live, onHeard: nil)
-            XCTFail("Missing pack must block transcription")
-        } catch let error as TranscriptionError {
-            XCTAssertEqual(error, TinyASR.unavailable)
-        }
-    }
-
-    func testTinyASRCatalogAndSpacing() throws {
-        XCTAssertEqual(TinyASRPack.packs.count, 38)
-        for pack in TinyASRPack.packs {
-            XCTAssertEqual(pack.manifest.files.count, 4)
-            XCTAssertTrue(pack.manifest.files.allSatisfy { $0.downloadURL != nil && $0.sha256.count == 64 })
-        }
-        let json = #"[{"text":"One","start":0,"end":1},{"text":"!","start":1,"end":1,"join":true},{"text":"\n\n","start":1,"end":1,"join":true},{"text":"Two","start":2,"end":3}]"#
-        XCTAssertEqual(TinyASR.text(try JSONDecoder().decode([TinyASR.Word].self, from: Data(json.utf8))), "One!\n\nTwo")
-    }
-
-    func testTinyASRLanguageSelection() throws {
-        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true, meetings: true)
-        choice.choose("ta", enabled: true)
-        XCTAssertTrue(choice.switches)
-        XCTAssertEqual(choice.downloads, ["en": "en-ru-uk.tzf.gz", "ta": "ta-te-kn-ml.tzf.gz"])
-        let saved = try JSONDecoder().decode(TinyASRChoice.self, from: JSONEncoder().encode(choice))
-        XCTAssertEqual(saved, choice)
-        choice.choose("en", enabled: false)
-        XCTAssertFalse(choice.detectsLanguage)
-        XCTAssertEqual(choice.language, "ta")
-        XCTAssertEqual(choice.packName, "ta-te-kn-ml.tzf.gz")
-        choice.choose("ta", enabled: false)
-        XCTAssertEqual(choice.selectedLanguages, ["ta": "ta-te-kn-ml.tzf.gz"])
-    }
-
-    /// Public FLEURS validation clips in both orders, separated by one second.
-    func testTinyASRLanguageSwitching() async throws {
-        guard let path = ProcessInfo.processInfo.environment["TINYASR_BILINGUAL"] else { throw XCTSkip("No bilingual fixtures requested") }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        FileLayout.overrideRoot = root
-        defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
-        var choice = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: true)
-        choice.choose("ta", enabled: true)
-        for pack in TinyASRPack.packs where choice.selectedLanguages.values.contains(pack.name) {
-            try await LocalModelInstaller.install(pack.manifest) { _ in }
-        }
-        let bilingual = URL(fileURLWithPath: path)
-        let mic = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedET.wav"))
-        let system = try TrackAudio(url: bilingual.appendingPathComponent("test-mixedTE.wav"))
-        let tamil = try system.samples(0...5).map { Float($0) / 32768 }
-        for live in [false, true] {
-            for switching in [false, true] {
-                var auto = choice
-                auto.switching = switching
-                let router = try TinyASR.Router(choice: auto, live: live)
-                let window = (live ? 4 : 30) * 16_000
-                var opening = [Float](repeating: 0, count: window)
-                opening[20] = 0.6
-                var received = [Float]()
-                func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
-                    XCTAssertEqual(position, received.count)
-                    received += chunk
-                }
-                try router.append(opening, output: collect)
-                try router.append(tamil, finish: true, output: collect)
-                XCTAssertEqual(router.language, "ta")
-                XCTAssertTrue(received == opening + tamil)
-            }
-        }
-        // A quiet headset must still switch languages independently of a loud far side.
-        let quiet = root.appendingPathComponent("quiet.caf")
-        try FarSideSpeakers.writeMix(duration: mic.duration, samples: { range in
-            try mic.samples(range).map { $0 / 40 }
-        }, to: quiet)
-        let call = CallAudio(mic: try TrackAudio(url: quiet), system: system, micIsEchoFree: true, detectedCall: true)
-        XCTAssertTrue(call.isOnline)
-        let worker = MeetingTranscriber(client: CloudClients.keyless.gemini, diarizeFarSide: { _ in
-            LocalMeetingResult(words: [], segments: [])
-        })
-        let cache = root.appendingPathComponent(MeetingTranscriber.farSpeakersCacheName)
-        try JSONEncoder().encode(LocalMeetingResult(words: [], segments: [])).write(to: cache)
-        let words = try await worker.localWords(choice, audio: call, folder: root)
-        XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker == MeetingSpeaker.you && $0.text.contains("satellite") })
-        XCTAssertTrue(words.contains { $0.start > 7 && $0.speaker == MeetingSpeaker.you && $0.text.contains("இந்திய") })
-        XCTAssertTrue(words.contains { $0.start < 7 && $0.speaker != MeetingSpeaker.you && $0.text.contains("இந்திய") })
-        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
-        for (file, first, second) in [("test-mixedET.wav", "satellite", "இந்திய"), ("test-mixedTE.wav", "இந்திய", "satellite")] {
-            let url = URL(fileURLWithPath: path).appendingPathComponent(file)
-            let recording = try TinyASR.recording(url, choice: choice)
-            XCTAssertEqual(recording.language, "mul")
-            let before = try XCTUnwrap(recording.words.first { $0.text.contains(first) })
-            let after = try XCTUnwrap(recording.words.first { $0.text.contains(second) })
-            XCTAssertLessThan(before.end, 7)
-            XCTAssertGreaterThan(after.start, 7)
-            XCTAssertLessThan(after.end, 14)
-            let live = TinyASRStream(choice: choice)
-            let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
-            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 997))
-            while audio.framePosition < audio.length {
-                let start = Int(audio.framePosition)
-                try audio.read(into: buffer)
-                // A steady 100 Hz hum at about -60 dBFS, including in the gap.
-                let samples = UnsafeBufferPointer(start: buffer.int16ChannelData![0], count: Int(buffer.frameLength))
-                live.append(samples.enumerated().map { index, sample in
-                    let hum = 46 * sin(Double(start + index) * .pi / 80)
-                    return Int16(clamping: Int(sample) + Int(hum))
-                })
-            }
-            let result = try await live.result()
-            XCTAssertEqual(result.language, "mul")
-            let a = try XCTUnwrap(result.text.range(of: first))
-            let b = try XCTUnwrap(result.text.range(of: second))
-            XCTAssertLessThan(a.lowerBound, b.lowerBound)
-        }
-    }
-
-    /// Opt in with the public 16 kHz jfk.wav sample. Regular CI never downloads models.
-    func testTinyASROfflineSample() async throws {
-        guard let path = ProcessInfo.processInfo.environment["TINYASR_SAMPLE"] else { throw XCTSkip("No sample requested") }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        FileLayout.overrideRoot = root
-        defer { FileLayout.overrideRoot = nil; try? FileManager.default.removeItem(at: root) }
-        var context = DictationContext()
-        let choice = TinyASRChoice(packName: "fr-de.tzf.gz", live: true)
-        context.tinyASR = choice
-        let manifest = try XCTUnwrap(choice.pack).manifest
-        try await LocalModelInstaller.install(manifest) { _ in }
-        let english = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false)
-        try await LocalModelInstaller.install(try XCTUnwrap(english.pack).manifest) { _ in }
-        // A quiet 200 ms ending must reach the recognizer even when TinyLID
-        // cannot classify it, including across the four-second live boundary.
-        for leading in [0, 62_400] {
-            let router = try TinyASR.Router(choice: choice, live: true)
-            let ending = [Float](repeating: 0.0001, count: 3_200)
-            let samples = [Float](repeating: 0, count: leading) + ending
-            var delivered = [Float]()
-            func collect(_: TinyASRPack, _: String, chunk: [Float], position: Int) {
-                XCTAssertEqual(position, delivered.count)
-                delivered += chunk
-            }
-            try router.append(Array(samples.prefix(64_000)), output: collect)
-            try router.append(Array(samples.dropFirst(64_000)), finish: true, output: collect)
-            XCTAssertEqual(Array(delivered.suffix(ending.count)), ending)
-        }
-        let url = URL(fileURLWithPath: path)
-        XCTAssertEqual(try TinyASR.recording(url, choice: english).language, "en")
-        let result = try await service.transcribe(audioURL: url, durationSeconds: 11, context: context)
-        XCTAssertTrue(result.rawTranscript.contains("country"))
-        XCTAssertEqual(result.language, "en")
-        XCTAssertNotNil(result.notice)
-        let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: 1600))
-        let live = try XCTUnwrap(service.listen(context: context))
-        while audio.framePosition < audio.length {
-            try audio.read(into: buffer)
-            live.append(Array(UnsafeBufferPointer(start: buffer.int16ChannelData![0], count: Int(buffer.frameLength))))
-        }
-        let text = try await XCTUnwrap(live.stream).finish(timeout: 10)
-        XCTAssertTrue(text.contains("country"))
-        try LocalModelInstaller.removeAll(manifest)
-        XCTAssertFalse(choice.ready)
-        XCTAssertTrue(english.ready)
-    }
 
     func testWriterUsesInjectedKeyAvailability() async throws {
         for provider in CloudProvider.allCases {
@@ -255,11 +59,22 @@ final class CloudDictationTests: XCTestCase {
     }
 
     func testUpgradeRequiresFreshConsentForEachProvider() {
+        let defaults = UserDefaults.standard
+        let keys = ["tinyASRDictation", "requiresPostOfflineConsent"]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
+        for key in keys { defaults.removeObject(forKey: key) }
         let oldApprovals = ["assemblyai-consent", "gemini-consent"]
         let accounts = CloudProvider.allCases.map(KeychainStore.consentAccount)
         XCTAssertTrue(Set(accounts).isDisjoint(with: oldApprovals))
         XCTAssertEqual(Set(accounts).count, CloudProvider.allCases.count)
         XCTAssertFalse(SharedSetting.both.contains { $0.key == "transcriptionSource" || accounts.contains($0.key) })
+        defaults.set(Data(), forKey: "tinyASRDictation")
+        let afterOffline = CloudProvider.allCases.map(KeychainStore.consentAccount)
+        XCTAssertTrue(Set(accounts).isDisjoint(with: afterOffline))
+        defaults.set(true, forKey: "requiresPostOfflineConsent")
+        defaults.removeObject(forKey: "tinyASRDictation")
+        XCTAssertEqual(CloudProvider.allCases.map(KeychainStore.consentAccount), afterOffline)
     }
 
     func testBothProvidersRejectAudioWithoutAKey() async {
@@ -274,7 +89,7 @@ final class CloudDictationTests: XCTestCase {
             do {
                 switch provider {
                 case .assemblyAI:
-                    _ = try await CloudClients.keyless.assemblyAI.transcribe(audio: Data([1]), request: .init(), deadline: 1, stage: .transcribe)
+                    _ = try await CloudClients.keyless.assemblyAI.transcribe(audio: Data([1]), request: .dictation, deadline: 1, stage: .transcribe)
                 case .gemini:
                     _ = try await CloudClients.keyless.gemini.transcribe(audio: Data([1]), seconds: 1, request: .init(), deadline: 1, stage: .transcribe)
                 }
@@ -308,7 +123,7 @@ final class CloudDictationTests: XCTestCase {
     func testTidyDetectsEnglishWhenLiveWriterFailsWithoutLanguageMetadata() async throws {
         let settings = SettingsStore()
         settings.setCloudProvider(.gemini)
-        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.code == nil }))
+        UserDefaults.standard.set("fr", forKey: "dictationLanguage")
         settings.setTidyStyle(.sentences)
         let raw = "Um, buy milk. Call the dentist. Book the flights."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: GeminiLiveTranscription.model)
@@ -393,11 +208,11 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertNil(result)
     }
 
-    func testTypedCloudTranscriptionAloneUsesCloudLanguageWithoutWriter() async throws {
+    func testTypedCloudTranscriptionIgnoresOldLanguageWithoutWriter() async throws {
         let settings = SettingsStore()
+        UserDefaults.standard.set("fr", forKey: "dictationLanguage")
         settings.setCloudProvider(.gemini)
         settings.setGeminiDictationMode(.smart)
-        settings.setDictationLanguage(.english)
         let raw = "Um, we we should, uh, leave."
         let input = TranscriptionResult(rawTranscript: raw, cleanedTranscript: raw, modelID: "typed")
         let result = try await service.write(input, context: DictationContext(), onHeard: nil) { _ in
@@ -442,7 +257,6 @@ final class CloudDictationTests: XCTestCase {
     }
 
     func testTidyKeepsDistinctNames() async throws {
-        SettingsStore().setDictationLanguage(.english)
         for term in ["Kiran", "Vaanya"] { _ = DictionaryStore().add(term: term, misspelling: nil) }
         for text in ["Karan and Harsh will meet Vanya Petrova.", "Ask Karen and Vanya to join.", "Ask Karan and Vanya to join."] {
             var input = TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "universal-3-7")
@@ -454,7 +268,6 @@ final class CloudDictationTests: XCTestCase {
 
     func testTidyReadsNormalizedStackedNotes() async throws {
         let settings = SettingsStore()
-        settings.setDictationLanguage(.english)
         let raw = "Ask Hannah with two ends without the H to join."
         _ = DictionaryStore().add(term: "Hannah", misspelling: "Hanna")
         let digits = "Ask Hannah with 2 ends without the H to join."
@@ -543,15 +356,14 @@ final class CloudDictationTests: XCTestCase {
         }
     }
 
-    func testOutputScriptFollowsSelectedLanguageAndWriter() throws {
+    func testCloudOutputScriptFollowsWriterRegardlessOfLegacyLanguage() {
         let settings = SettingsStore()
         settings.setCloudProvider(.assemblyAI)
         settings.setOutputScript(.roman)
-        for code in ["ta", "en", "es", "auto", "ja", "ta"] {
-            settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == code }))
-            let expected: OutputScript? = code == "ta" || code == "ja" ? .roman : nil
-            XCTAssertEqual(settings.availableOutputScript, expected, code)
-            XCTAssertEqual(DictationContext().outputScript, expected ?? .native, code)
+        for code in ["en", "auto", "fr"] {
+            UserDefaults.standard.set(code, forKey: "dictationLanguage")
+            XCTAssertEqual(settings.availableOutputScript, .roman, code)
+            XCTAssertEqual(DictationContext().outputScript, .roman, code)
         }
         settings.setCloudProvider(.gemini)
         settings.setGeminiDictationMode(.smart)
@@ -568,7 +380,6 @@ final class CloudDictationTests: XCTestCase {
         XCTAssertEqual(Array(PromptV1.dictationPrompt(transcript: raw).utf8), Array(original.utf8))
         let settings = SettingsStore()
         settings.setCloudProvider(.assemblyAI)
-        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "ta" }))
         XCTAssertEqual(settings.outputScript, .native)
         let native = service.dictationPrompt(context: DictationContext(), transcript: raw)
         settings.setOutputScript(.roman)
@@ -595,7 +406,6 @@ final class CloudDictationTests: XCTestCase {
     }
 
     func testWithoutWriterKeepsTranscriptAndAppliesDictionary() async throws {
-        SettingsStore().setDictationLanguage(.english)
         _ = DictionaryStore().add(term: "Srini", misspelling: "Sreenie")
         _ = DictionaryStore().add(term: "Stacey", misspelling: nil)
         let transcript = TranscriptionResult(rawTranscript: "ping sreenie on Slack", cleanedTranscript: "Ping Sreenie and Stacy on Slack.",
@@ -684,8 +494,9 @@ final class CloudDictationTests: XCTestCase {
                                                     withIntermediateDirectories: true)
         }
         let obsolete = ["cohere-transcribe-2-nano-gguf", "cohere-transcribe-2-gguf", "cohere-transcribe-2-nano-coreml",
-                        "cohere-transcribe-2-nano-coreml-v5-int8", "parakeet-v3", "fluid-speech-pro"]
-        let kept = ["speaker-diarization-community-1", "cohere-transcribe-2-user", "typing", "voiceprints"]
+                        "cohere-transcribe-2-nano-coreml-v5-int8", "parakeet-v3", "fluid-speech-pro",
+                        "TinyASR-en-ru-uk.tzf.gz", "TinyASR-yue.tzf.gz"]
+        let kept = ["speaker-diarization-community-1", "cohere-transcribe-2-user", "typing", "voiceprints", "TinyASR-backup"]
         try (obsolete + kept).forEach(make)
         let recording = root.appendingPathComponent("note.caf")
         try Data([42]).write(to: recording)
@@ -704,7 +515,6 @@ final class CloudDictationTests: XCTestCase {
 
     func testWithoutWriterTidiesInTheChosenStyle() async throws {
         let settings = SettingsStore()
-        settings.setDictationLanguage(.english)
         _ = DictionaryStore().add(term: "Srini", misspelling: "Sreenie")
         func written(_ text: String) async throws -> String {
             try await service.write(TranscriptionResult(rawTranscript: text, cleanedTranscript: text, modelID: "universal-3-7"),
@@ -720,6 +530,9 @@ final class CloudDictationTests: XCTestCase {
         let spoken = try await written("um ping Sreenie comma")
         XCTAssertEqual(spoken, "um ping Srini comma")
         settings.setTidyStyle(.sentences)
+        UserDefaults.standard.set("en", forKey: "dictationLanguage")
+        let portuguese = try await written("Um amigo meu precisa de um bilhete para amanhã.")
+        XCTAssertEqual(portuguese, "Um amigo meu precisa de um bilhete para amanhã.")
         do {
             _ = try await written("Um, uh.")
             XCTFail("expected emptyTranscript")

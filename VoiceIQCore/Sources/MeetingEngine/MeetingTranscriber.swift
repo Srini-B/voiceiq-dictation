@@ -28,7 +28,6 @@ public struct MeetingTranscriber: Sendable {
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private let diarizeFarSide: FarSideDiarizer?
     var allowReplacingOldWindows = false
-    var tinyASR: TinyASRChoice?
 
     /// Who spoke when in a recording (16 kHz mono), and each voice, from the
     /// on-device speaker model: the far side alone, the owner's mic, or a
@@ -66,10 +65,6 @@ public struct MeetingTranscriber: Sendable {
 
     public func transcribe(folder: URL) async throws -> [TranscriptSegment] {
         let audio = try Self.callAudio(folder: folder)
-        if let tinyASR {
-            let words = try await localWords(tinyASR, audio: audio, folder: folder)
-            return Self.transcript(words)
-        }
         let split = audio.isOnline && audio.micIsEchoFree
         let mixed = audio.isOnline && !split
         let fm = FileManager.default
@@ -148,83 +143,9 @@ public struct MeetingTranscriber: Sendable {
         }
         if fm.fileExists(atPath: approval.path) { try fm.removeItem(at: approval) }
         if audio.isOnline { words = try await splitFarSide(words, audio: audio, folder: folder) }
-        return Self.transcript(words)
-    }
-
-    private static func transcript(_ words: [TimedWord]) -> [TranscriptSegment] {
-        SpeakerLinker.overlappingTurns(words, paragraph: Self.paragraphSeconds).map { turn in
+        return SpeakerLinker.overlappingTurns(words, paragraph: Self.paragraphSeconds).map { turn in
             TranscriptSegment(speaker: turn.speaker, text: turn.text, chunkIndex: 0, start: turn.start, end: turn.end)
         }
-    }
-
-    /// Align words and voice embeddings on the same uncut timeline. Unlike a
-    /// cloud transcript there are no provider labels to keep if the model fails.
-    func localWords(_ choice: TinyASRChoice, audio: CallAudio, folder: URL) async throws -> [TimedWord] {
-        guard choice.ready else { throw TinyASR.unavailable }
-        let call = audio.isOnline
-        let separate = call && audio.micIsEchoFree
-        func recognize(_ url: URL, gain: Double) throws -> [TinyASR.Word] {
-            do { return try TinyASR.recording(url, choice: choice, gain: Float(gain)).words.filter { !$0.text.allSatisfy(\.isWhitespace) } }
-            catch TranscriptionError.emptyTranscript { return [] }
-        }
-        let owner: [TimedWord]
-        let tokens: [TinyASR.Word]
-        if separate {
-            let mic = try recognize(audio.mic.url, gain: audio.mic.gain)
-            owner = Self.join(mic, words: mic.map {
-                TimedWord(text: $0.text, speaker: MeetingSpeaker.you, start: $0.start, end: $0.end)
-            })
-            tokens = try recognize(audio.system.url, gain: audio.system.gain)
-        } else {
-            owner = []
-            let mix = folder.appendingPathComponent("tinyasr-mix.caf")
-            defer { try? FileManager.default.removeItem(at: mix) }
-            try FarSideSpeakers.writeMix(duration: audio.duration, samples: audio.samples, to: mix)
-            tokens = try recognize(mix, gain: 1) // CallAudio.samples already applied both gains.
-        }
-        guard !tokens.isEmpty || !owner.isEmpty else { throw TranscriptionError.emptyTranscript }
-        var words = [TimedWord]()
-        for word in tokens {
-            var speaker = "s1"
-            if call && !separate {
-                let sources = audio.sources(word.start...max(word.start, word.end))
-                if sources.mic > sources.system {
-                    speaker = MeetingSpeaker.you
-                } else if sources.mic == 0, sources.system == 0, word.join == true,
-                          let previous = words.last, word.start - previous.end < 1 {
-                    speaker = previous.speaker
-                }
-            }
-            words.append(TimedWord(text: word.text, speaker: speaker, start: word.start, end: word.end))
-        }
-        if words.contains(where: { $0.speaker != MeetingSpeaker.you }) {
-            guard let heard = try await SpeakerVoices.speakerModel(diarizeFarSide,
-                cache: call ? Self.farSpeakersCacheName : SpeakerVoices.roomCacheName, folder: folder,
-                duration: call ? audio.system.duration : audio.duration, requireCurrentVoices: true,
-                samples: call ? audio.system.samples : audio.samples) else { throw MeetingFailure.missingSpeakers }
-            // A successful run can hear too little to separate voices. Keep
-            // the words under one speaker rather than losing the transcript.
-            if !heard.segments.isEmpty { words = Self.split(words, segments: heard.segments) }
-        }
-        let joined = Self.join(tokens, words: words)
-        guard separate else { return joined }
-        return (owner + Self.droppingOwnerEcho(joined, owner: owner)).sorted { $0.start < $1.start }
-    }
-
-    private static func join(_ tokens: [TinyASR.Word], words: [TimedWord]) -> [TimedWord] {
-        // Assign each timed character before joining unspaced scripts. A new
-        // speaker can start without a space or a paragraph break.
-        var joined = [TimedWord]()
-        for (token, word) in zip(tokens, words) {
-            if token.join == true, let last = joined.indices.last, joined[last].speaker == word.speaker,
-               word.start - joined[last].end < 1, !SpeakerLinker.endsSentence(joined[last].text) {
-                joined[last].text += word.text
-                joined[last].end = max(joined[last].end, word.end)
-            } else {
-                joined.append(word)
-            }
-        }
-        return joined
     }
 
     /// The mic alone is the note owner and the far side alone is everyone

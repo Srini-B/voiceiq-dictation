@@ -161,10 +161,11 @@ public enum KeychainStore {
     /// it. (Defaults are restored from iCloud backup, which would let a
     /// restored phone use a synced key without the sheet.)
     static func consentAccount(_ provider: CloudProvider) -> String {
-        switch provider {
-        case .assemblyAI: return "assemblyai-cloud-audio-v2"
-        case .gemini: return "gemini-cloud-audio-v2"
-        }
+        // A device using offline speech could already have approved a key for
+        // Writer. Require fresh approval before sending new audio from it.
+        let defaults = SettingsStore.defaults
+        let migrated = defaults.bool(forKey: "requiresPostOfflineConsent") || defaults.object(forKey: "tinyASRDictation") != nil
+        return provider.rawValue + (migrated ? "-cloud-audio-v3" : "-cloud-audio-v2")
     }
 
     /// Legacy choices, keys and old consent markers predate cloud-only retries.

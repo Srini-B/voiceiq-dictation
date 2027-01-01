@@ -1,5 +1,18 @@
 import Foundation
 
+/// Preserve the 0.32 recording route across edits and downgrades. Its presence
+/// prohibits sending the audio, even when a cloud provider is approved.
+struct LegacyOfflineRoute: Codable, Equatable, Sendable {
+    var packName: String?
+    var language: String?
+    var live: Bool?
+    var meetings: Bool?
+    var downloads: [String: String]?
+    var switching: Bool?
+
+    static let notice = "This recording was made for on-device transcription. It can’t be transcribed again or sent to a provider."
+}
+
 /// Per-dictation metadata, persisted as meta.json in the session folder.
 /// Written at every status transition so crash recovery (M6 RecoveryScanner) can
 /// tell exactly how far a session got. Terminal-status writes are the source of
@@ -30,13 +43,12 @@ public struct SessionMeta: Codable, Equatable, Sendable {
     public var targetAppBundleID: String?
     public var targetAppName: String?
     var voiceStop: VoiceStop?
-    var tinyASR: TinyASRChoice?
+    var tinyASR: LegacyOfflineRoute?
 
-    var retryContext: DictationContext {
+    var retryContext: DictationContext? {
+        guard tinyASR == nil, modelID?.hasPrefix("tinyasr/") != true else { return nil }
         var context = DictationContext(targetAppBundleID: targetAppBundleID, targetAppName: targetAppName)
         context.voiceStop = voiceStop
-        // Nil also matters: a cloud recording keeps its route after a switch.
-        context.tinyASR = tinyASR
         return context
     }
 

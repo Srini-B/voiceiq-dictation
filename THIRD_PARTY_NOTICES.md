@@ -1,9 +1,5 @@
 # Third-party notices
 
-## TinyASR
-
-The [native runtime and optional model packs](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) use Apache 2.0. The Uzbek model credits kotib.ai. [Silero VAD](https://github.com/snakers4/silero-vad) uses MIT. Both licenses are included in `VoiceIQCore/Sources/LocalModels/TinyASR-Licenses.txt` and bundled with the apps. No model weights are bundled.
-
 ## Fonts
 
 ### Google Sans Flex

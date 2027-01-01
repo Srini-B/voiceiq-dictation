@@ -132,22 +132,20 @@ public actor AssemblyAIClient {
 
     // MARK: - Pre-recorded transcription
 
-    public struct TranscriptRequest: Sendable {
-        public var speechModels: [String]
-        public var languageCode: String?
-        public var speakerLabels: Bool
-
-        public init(speechModels: [String] = [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel],
-                    languageCode: String? = nil, speakerLabels: Bool = false) {
-            self.speechModels = speechModels
-            self.languageCode = languageCode
-            self.speakerLabels = speakerLabels
-        }
+    public enum TranscriptRequest: Sendable {
+        case dictation
+        case meeting(speakerLabels: Bool)
 
         var body: [String: Any] {
-            var body: [String: Any] = ["speech_models": speechModels]
-            if let languageCode { body["language_code"] = languageCode } else { body["language_detection"] = true }
-            if speakerLabels { body["speaker_labels"] = true }
+            // STT-3.7 switches natively. Universal-2 needs an explicit opt-in.
+            var body: [String: Any] = [
+                "speech_models": [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel],
+                "language_detection": true
+            ]
+            switch self {
+            case .dictation: body["language_detection_options"] = ["code_switching": true]
+            case .meeting(let speakerLabels): if speakerLabels { body["speaker_labels"] = true }
+            }
             return body
         }
 
@@ -156,7 +154,7 @@ public actor AssemblyAIClient {
         func pricePerHour(model: String) -> Double {
             var rate = model.hasPrefix("universal")
                 ? AssemblyAIPrices.universal2PerHour : AssemblyAIPrices.stt37PerHour
-            if speakerLabels { rate += AssemblyAIPrices.diarizationPerHour }
+            if case .meeting(true) = self { rate += AssemblyAIPrices.diarizationPerHour }
             return rate
         }
     }
@@ -180,83 +178,13 @@ public actor AssemblyAIClient {
     /// Uploads the audio, starts a transcript and polls it to completion.
     public func transcribe(audio: Data, request: TranscriptRequest, deadline: TimeInterval,
                            stage: UsageStage) async throws -> Transcript {
-        try await transcribe(audio: audio, streamed: nil, request: request, deadline: deadline, stage: stage)
-    }
-
-    /// A transcript of a dictation uploaded while it was recorded, polled to
-    /// completion. When that upload hasn't answered `flacAfter` seconds after
-    /// key-up (normally it does within 0.45 s), or fails, `flac` (the
-    /// recording, trimmed) is uploaded too, and the job starts on whichever
-    /// upload answers first.
-    func transcribe(streamed: RecordingUpload, flac: @escaping @Sendable () throws -> Data, request: TranscriptRequest,
-                    deadline: TimeInterval, stage: UsageStage) async throws -> Transcript {
-        try await transcribe(audio: nil, streamed: (streamed, flac), request: request, deadline: deadline, stage: stage)
-    }
-
-    /// How long after key-up a streamed upload may take before the FLAC goes
-    /// up too. On the Mac mini (2026-12-08) it answered within 0.35–0.44 s
-    /// in 24 of 26 dictations; in the other two it stalled for 6.5 s and
-    /// 10 s, while the warm connection's next call took 0.4 s.
-    static let flacAfter: TimeInterval = 1
-
-    /// The first `upload_url` of two uploads: `streamed`, then `flac` once
-    /// `streamed` fails or `after` seconds pass without its answer. Throws
-    /// only when both failed, with `flac`'s error: it comes from `send`, so
-    /// it's the mapped `TranscriptionError` callers retry or queue on.
-    static func firstUploadURL(streamed: @escaping @Sendable () async throws -> String,
-                               flac: @escaping @Sendable () async throws -> String,
-                               after: TimeInterval) async throws -> String {
-        enum Leg: Sendable { case streamed(Result<String, Error>), waited, flac(Result<String, Error>) }
-        try Task.checkCancellation()
-        return try await withThrowingTaskGroup(of: Leg.self) { group in
-            group.addTask {
-                do { return .streamed(.success(try await streamed())) } catch { return .streamed(.failure(error)) }
-            }
-            group.addTask {
-                if after.isFinite, after > 0 { try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000)) }
-                return .waited
-            }
-            var flacStarted = false
-            var streamedError: Error?
-            var flacError: Error?
-            while let leg = try await group.next() {
-                try Task.checkCancellation()
-                switch leg {
-                case .streamed(.success(let url)), .flac(.success(let url)):
-                    group.cancelAll()
-                    return url
-                case .waited:
-                    break
-                // When the other one failed already there's no upload.
-                case .streamed(.failure(let error)):
-                    if let flacError { throw flacError is CancellationError ? error : flacError }
-                    streamedError = error
-                case .flac(.failure(let error)):
-                    if let streamedError { throw error is CancellationError ? streamedError : error }
-                    flacError = error
-                }
-                if !flacStarted {
-                    flacStarted = true
-                    group.addTask {
-                        do { return .flac(.success(try await flac())) } catch { return .flac(.failure(error)) }
-                    }
-                }
-            }
-            try Task.checkCancellation()
-            throw flacError ?? streamedError ?? TranscriptionError.network("upload")
-        }
-    }
-
-    private func transcribe(audio: Data?, streamed: (upload: RecordingUpload, flac: @Sendable () throws -> Data)?,
-                            request: TranscriptRequest, deadline: TimeInterval,
-                            stage: UsageStage) async throws -> Transcript {
         let started = Date()
         let remaining: @Sendable () throws -> TimeInterval = {
             let left = deadline - Date().timeIntervalSince(started)
             guard left > 0 else { throw TranscriptionError.timeout }
             return left
         }
-        let model = request.speechModels.first ?? AssemblyAIConfig.transcribeModel
+        let model = AssemblyAIConfig.transcribeModel
         // A dictation's upload, job and polls share one connection, opened at
         // key-down when it can be (`warmUpTranscriber`): a handshake from India
         // takes about half a second, and the polls come under a second apart.
@@ -264,31 +192,11 @@ public actor AssemblyAIClient {
         let dictation = stage == .transcribe
         let session = dictation ? takeWarm(.transcriber) ?? Self.makeSession() : nil
         defer { session?.finishTasksAndInvalidate() }
-        let upload: @Sendable (Data) async throws -> String = { [self] audio in
-            let answer = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
-                                        contentType: "application/octet-stream", deadline: try remaining(),
-                                        modelLabel: model, stage: stage, session: session)
-            guard let url = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["upload_url"] as? String
-            else { throw TranscriptionError.network("upload_unparseable") }
-            return url
-        }
-        let uploadURL: String
-        if let streamed {
-            uploadURL = try await Self.firstUploadURL(
-                streamed: { try await streamed.upload.finish() },
-                flac: {
-                    Log.transcription.notice("streamed upload not in after \(Self.flacAfter, privacy: .public)s or failed: uploading the recording too")
-                    try Task.checkCancellation()
-                    let audio = try streamed.flac()
-                    try Task.checkCancellation()
-                    return try await upload(audio)
-                },
-                after: Self.flacAfter)
-        } else if let audio {
-            uploadURL = try await upload(audio)
-        } else {
-            throw TranscriptionError.network("no_audio")
-        }
+        let answer = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/upload"), body: audio,
+                                    contentType: "application/octet-stream", deadline: try remaining(),
+                                    modelLabel: model, stage: stage, session: session)
+        guard let uploadURL = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["upload_url"] as? String
+        else { throw TranscriptionError.network("upload_unparseable") }
         var body = request.body
         body["audio_url"] = uploadURL
         let created = try await send(url: AssemblyAIConfig.api.appendingPathComponent("v2/transcript"),

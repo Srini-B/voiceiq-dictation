@@ -138,7 +138,6 @@ struct DictationSettingsView: View {
     @State private var calendar = SettingsStore().calendarForMeetings && CalendarMeetings.isAuthorized
     private var calendarDenied: Bool { !calendar && CalendarMeetings.isDenied }
     @State private var microphone = MobileSettings.microphoneChoice
-    @State private var language = SettingsStore().dictationLanguage
     @State private var provider = SettingsStore().cloudProvider
     @State private var geminiMode = SettingsStore().geminiConfig.dictation
     @State private var warmWindow = MobileSettings.warmWindow
@@ -172,14 +171,6 @@ struct DictationSettingsView: View {
                 .onChange(of: microphone) { _, value in MobileSettings.microphoneChoice = value }
             } footer: {
                 Text("Automatic uses a wired headset's mic, or the car's in CarPlay, and otherwise your \(UIDevice.current.localizedModel)'s, so AirPods keep playing in full quality. \(UIDevice.current.localizedModel) always uses its own mic. Bluetooth also uses AirPods and car kits, which switch to call-quality sound while you dictate.")
-            }
-            Section {
-                Picker("Cloud language", selection: $language) {
-                    ForEach(DictationLanguage.all) { Text($0.name(for: provider)).tag($0) }
-                }
-                .onChange(of: language) { _, value in settings.setDictationLanguage(value) }
-            } footer: {
-                Text(DictationLanguage.footer(for: provider))
             }
             SpeechSourceSection(device: UIDevice.current.localizedModel) { SettingsSectionHeader($0) }
             Section {
@@ -225,7 +216,6 @@ struct DictationSettingsView: View {
             case SettingsStore.customWritingRulesKey: customRules = settings.customWritingRules
             // Settings from another device (SettingsSync).
             case "neutralVoice": neutralVoice = settings.neutralVoice
-            case "dictationLanguage": language = settings.dictationLanguage
             case SettingsStore.cloudProviderKey: provider = settings.cloudProvider
             case "geminiDictationMode": geminiMode = settings.geminiConfig.dictation
             case "warmWindowSeconds": warmWindow = MobileSettings.warmWindow

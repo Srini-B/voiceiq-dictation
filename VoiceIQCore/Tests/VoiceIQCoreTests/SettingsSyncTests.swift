@@ -306,7 +306,7 @@ final class SettingsSyncTests: XCTestCase {
     @MainActor
     func testAnICloudAccountChangeWaitsForTheNewAccountsDownload() {
         let settingsSync = SettingsSync()
-        let key = SettingsSync.keyPrefix + "dictationLanguage"
+        let key = SettingsSync.keyPrefix + "tidyStyle"
         XCTAssertTrue(settingsSync.iCloudChanged(reason: NSUbiquitousKeyValueStoreInitialSyncChange, keys: [key], isStored: { _ in true }))
         XCTAssertTrue(settingsSync.cloudSeen)
 
@@ -434,11 +434,20 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(cloud[key]?.value)
     }
 
+    func testCloudLanguageCannotReturnFromAnOlderDevice() {
+        let key = "dictationLanguage"
+        XCTAssertFalse(SharedSetting.both.contains { $0.key == key })
+        let old = SyncedSetting(value: .string("fr"), updatedAt: Date(timeIntervalSince1970: 1))
+        let now = Date(timeIntervalSince1970: 2)
+        let writes = SettingsSyncPlan.retirements(held: [key: old], keys: SharedSetting.retired, now: now, cloudSeen: true)
+        XCTAssertEqual(writes[key], SyncedSetting(value: nil, updatedAt: now))
+    }
+
     /// What one device uploads reads back the same on the other, and a value
     /// of the wrong type is refused.
     func testEveryKindOfSettingReadsBackAsStored() {
         let samples: [(String, SyncedValue)] = [("soundsEnabled", .bool(true)), ("warmWindowSeconds", .int(30)),
-                                                ("soundVolume", .double(0.4)), ("dictationLanguage", .string("hi")),
+                                                ("soundVolume", .double(0.4)), ("tidyStyle", .string("sentences")),
                                                 ("pressReturnApps", .strings(["com.apple.MobileSMS"]))]
         defer { for (key, _) in samples { UserDefaults.standard.removeObject(forKey: key) } }
         for (key, value) in samples {

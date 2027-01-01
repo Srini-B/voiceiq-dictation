@@ -34,15 +34,14 @@ struct SharedSetting: Sendable {
     static let both: [SharedSetting] = [
         .init(key: "tidyStyle", kind: .string),
         .init(key: "neutralVoice", kind: .bool),
-        .init(key: "dictationLanguage", kind: .string),
         .init(key: SettingsStore.cloudProviderKey, kind: .string, previouslyLocal: true),
     ] + CloudProvider.allCases.map {
         SharedSetting(key: CloudDictationMode.key(for: $0), kind: .string, previouslyLocal: true)
     }
 
-    /// Shared settings of removed features: Voice isolation (0.12.0). Older
+    /// Shared settings of removed features: voice isolation and cloud language. Older
     /// builds still read and sync them (`SettingsSyncPlan.retirements`).
-    static let retired = ["voiceIsolation"]
+    static let retired = ["voiceIsolation", "dictationLanguage"]
 
     /// Mac preferences, shared with the user's other Macs.
     static let mac: [SharedSetting] = [
