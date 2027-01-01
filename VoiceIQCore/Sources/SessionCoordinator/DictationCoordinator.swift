@@ -25,7 +25,7 @@ public final class DictationCoordinator: ObservableObject {
     @Published public private(set) var capturesInFlight = 0
     @Published public private(set) var lastResult: String?
     private var lastResultTurn = 0
-    /// Writing continues through delivery, including in preview-only fields.
+    /// Writing continues through delivery, even when the field declines a draft.
     @Published public private(set) var writingDraft = false
     private var drafting: [UUID: (start: ContinuousClock.Instant, stage: DraftStage?)] = [:] {
         didSet { if writingDraft != !drafting.isEmpty { writingDraft = !drafting.isEmpty } }
@@ -72,12 +72,6 @@ public final class DictationCoordinator: ObservableObject {
         case failure(DictationFailure)
     }
     public var onDetachedResult: ((DetachedResult) -> Void)?
-    /// The Mac pill mirrors drafts where the host can't draw a reliable
-    /// underline. Match by job, never by text or by the current recording.
-    public enum Preview: Equatable, Sendable {
-        case draft(String), final(String), saved(String), clear
-    }
-    public var onPreview: ((UUID, Preview) -> Void)?
     /// Published so the sleep guard holds the Mac awake until they finish.
     @Published public private(set) var hasBackgroundJobs = false
 
@@ -734,7 +728,7 @@ public final class DictationCoordinator: ObservableObject {
           // written text first takes its draft back out (`withdraw`).
           defer {
               ticket.finish(); stream?.cancel(); stage?.end()
-              if self?.drafting.removeValue(forKey: sessionID) != nil { self?.onPreview?(sessionID, .clear) }
+              self?.drafting.removeValue(forKey: sessionID)
           }
           await UsageMeter.$scope.withValue(usageScope) {
             guard let self else { return }
@@ -745,7 +739,6 @@ public final class DictationCoordinator: ObservableObject {
                 guard let self, !Task.isCancelled, self.job(sessionID) != nil, !text.isEmpty,
                       self.drafting[sessionID] == nil else { return }
                 self.drafting[sessionID] = (.now, stage)
-                self.onPreview?(sessionID, .draft(text))
                 stage?.show(text)
             }
             do {
@@ -876,12 +869,7 @@ public final class DictationCoordinator: ObservableObject {
             lastResultTurn = turn.number
             lastResult = outcome.cleanedTranscript
         }
-        if drafting.removeValue(forKey: sessionID) != nil {
-            let preview: Preview = if insertionOutcome == .blockedSecureField { .clear }
-                else if kept == nil && insertionOutcome == .inserted { .final(outcome.cleanedTranscript) }
-                else { .saved(outcome.cleanedTranscript) }
-            onPreview?(sessionID, preview)
-        }
+        drafting.removeValue(forKey: sessionID)
         if session?.id == sessionID {
             // Set before the state changes, so observers of the state read it.
             // A writer warning can't tell the user which text stayed in the field.
@@ -894,10 +882,7 @@ public final class DictationCoordinator: ObservableObject {
             endDetached(sessionID)
             if let draftNotice {
                 onDetachedResult?(.draftNotice(draftNotice))
-            } else if shown == .shown, let draft {
-                // A highlight can be offscreen or indistinguishable from
-                // the underline. Confirm even an unchanged result explicitly.
-                _ = draft.draft.highlightReplacement()
+            } else if shown == .shown {
                 if let notice = outcome.notice { onDetachedResult?(.draftNotice(notice)) }
                 else { onDetachedResult?(.outcome(result)) }
             } else if case .inserted = insertionOutcome,
@@ -1060,10 +1045,9 @@ public final class DictationCoordinator: ObservableObject {
             return
         }
         // A job waiting for the previous insert cannot unwind until that
-        // ticket opens. Retire only the cancelled preview immediately.
-        if let id = session?.id, let preview = drafting.removeValue(forKey: id) {
-            preview.stage?.stopShowing()
-            onPreview?(id, .clear)
+        // ticket opens. Stop only the cancelled draft immediately.
+        if let id = session?.id, let job = drafting.removeValue(forKey: id) {
+            job.stage?.stopShowing()
         }
         screenContextCollector?.cancel()
         screenContextCollector = nil

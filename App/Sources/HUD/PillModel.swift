@@ -35,8 +35,6 @@ final class LevelSource {
 final class PillModel: ObservableObject {
     let meetingPointerMoved = PassthroughSubject<Void, Never>()
     @Published var state: PillState = .idleDot
-    @Published var draftNotice: String?
-    @Published var previews: [(id: UUID, text: String)] = []
     @Published var elapsed: TimeInterval = 0
     /// Still-working slow state (>3s in processing — TimeoutPolicy.slowStateUI).
     @Published var slow = false

@@ -897,7 +897,6 @@ final class DictationController {
             if active { self?.fixTypedTextTask?.cancel() }
         }.store(in: &cancellables)
         coordinator.onDetachedResult = { [weak self] result in self?.reportDetached(result) }
-        coordinator.onPreview = { [weak self] id, event in self?.hud.preview(id, event) }
         coordinator.$capturesInFlight
             .map { $0 > 0 }
             .removeDuplicates()
@@ -1175,11 +1174,11 @@ final class DictationController {
         }
     }
 
-    /// Draft feedback sits above the newer dictation's pill. Other notices wait.
+    /// Wait for the newer dictation to give up the pill before showing warnings.
     private func reportDetached(_ result: DictationCoordinator.DetachedResult) {
         switch result {
         case .outcome(.inserted), .outcome(.silent): break
-        case .draftNotice(let message): hud.showDraftNotice(message)
+        case .draftNotice(let message): showBackgroundNotice(message, for: 4.0, sound: nil)
         case .insertedWithNotice(let notice): showBackgroundNotice(notice, for: 4.0, sound: .success)
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)

@@ -212,13 +212,10 @@ What a keyboard can rely on, measured in the iOS 27.0 Simulator in Messages, its
 - Delete on marked text removes all of it in the UIKit fields. The Safari textarea lost one character.
 - The proxy's text is a copy the keyboard's process edits call by call. It leaves marked text out of `documentContextBeforeInput`, and after a batch the host applied differently it shows a field that isn't there. Messages sent fresh text after Send (`textDidChange`). A tap in the field while text was marked left it marked and sent the keyboard nothing.
 
-For each transcript in the same input session, the keyboard shows an
-underlined preview in its strip, including when the field can't hold
-marked text. A one-step provider can supply the same words for both
-stages. The strip distinguishes a final preview from a checkmark for a
-confirmed write. If the field doesn't confirm the write, the keyboard
-still shows the final in the original document, then explains what it
-couldn't check. It never displays the text in a different input session.
+Only the field displays dictated text. The suggestion strip shows neither
+a copy nor a completion badge, even when the field declines marked text.
+If the host can't confirm a write, the keyboard explains what went wrong
+without repeating the words.
 The keyboard implements the shared `TextDraft` flow:
 
 1. The moment the transcript is heard, the app publishes it as
@@ -238,7 +235,7 @@ The keyboard implements the shared `TextDraft` flow:
    session where a draft already failed, or in a place that skips drafts
    (`DraftPlaces`, below). There it writes the draft's ID to
    `SharedStore.declinedDraftID` (writer: keyboard) at once, and the app
-   stops waiting. The preview stays while the writer works. The final
+   stops waiting. The final
    names its offer (`DraftShown.pending`) and goes in once if the field
    still matches. A plain insert clears the old cursor's Undo history
    before touching the field and checks the host response without trying
@@ -448,11 +445,8 @@ The keyboard implements the shared `TextDraft` flow:
    or was dismissed, a key was typed, or no written text
    came within 60 s), the keyboard shows the reason for 4 s, even during
    recording or writing. For example, "Kept as heard: you typed in the field"
-   takes the place of the waveform while Cancel, the timer and Done stay visible.
-   A keyboard can't style another app's committed text. For overlapping drafts
-   it highlights the written part in its own strip for 1.2 s, without selecting
-   or rewriting the field. A part that can't yet go into marked text keeps
-   its preview until the joint insert. The keyboard lists the draft with the reason
+   takes the place of the waveform while Cancel, the timer and Stop stay visible.
+   The keyboard lists the draft with the reason
    in `SharedStore.keptDrafts` (writer: keyboard, pinged with
    `DarwinNotifier.Name.keptDraft`); the app, which remembers which
    dictation offered each draft in this process, marks that dictation's
@@ -499,9 +493,8 @@ The keyboard implements the shared `TextDraft` flow:
    failure) leaves its draft in the field as heard: the keyboard does not
    take text back out of a field. The Mac does (`DraftStage.withdraw`).
 
-While the keyboard holds a draft, the strip shows a writing animation (one
-crest sweeping across five bars) instead of the spinner. The draft then
-ends in one of three ways, each one kind of call (`KeyboardDraft`):
+While the app processes the recording, the strip shows a spinner and
+“Writing…”. The draft ends with one call (`KeyboardDraft`):
 
 | What happens | The keyboard's call | The draft |
 | --- | --- | --- |
@@ -1000,8 +993,8 @@ VoiceiQ adds no row.
   VoiceiQ's own items replace the suggestions while they show: "Open VoiceiQ
   to finish", a notice from the app, or the Dictionary offer. While a
   dictation runs, the recording strip (Cancel, the live LevelWave
-  waveform and the time, Done) takes the whole row until the text is
-  delivered; Cancel and Done are the same size as the row's buttons and sit
+  waveform and the time, Stop) takes the whole row while recording;
+  Cancel and Stop are the same size as the row's buttons and sit
   at its ends, where the shortcuts are.
 - Hex's keyboard (`FullKeyboardView`, hosted by `TypingBridge`): the
   suggestion bar (predictions and the pending auto-correction), letters,

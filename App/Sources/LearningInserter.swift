@@ -58,8 +58,6 @@ private final class LearningDraft: TextDraft {
         return replaced
     }
 
-    func highlightReplacement() -> Bool { draft.highlightReplacement() }
-
     var keptReason: String? { draft.keptReason }
     var keptDraftInField: Bool { draft.keptDraftInField }
 

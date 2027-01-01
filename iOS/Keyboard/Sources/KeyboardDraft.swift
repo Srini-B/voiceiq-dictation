@@ -70,7 +70,6 @@ final class KeyboardDraft {
 
     /// The dictations in the draft, in the order they were spoken.
     private(set) var parts: [Part]
-    private(set) var replacementPreviews: [String] = []
     /// The input session it was typed in.
     let documentID: UUID
     /// The marked text in the field: each part, heard or written, fitted to
@@ -183,20 +182,15 @@ final class KeyboardDraft {
             return .kept
         }
         parts = updated
-        replacementPreviews = []
         parts[index].pendingInsert = true
         guard parts.allSatisfy({ $0.written != nil }) else {
             // A line break is never marked (`canType`): the field keeps the
             // transcript of this part until the last written text comes.
             if Self.canType(fitted) {
                 mark(fitted, in: proxy)
-                replacementPreviews = [pieces[index].trimmingCharacters(in: .whitespacesAndNewlines)]
                 parts[index].pendingInsert = false
             }
             return .waiting
-        }
-        replacementPreviews = parts.indices.filter { parts[$0].pendingInsert }.map {
-            pieces[$0].trimmingCharacters(in: .whitespacesAndNewlines)
         }
         isMarked = false
         proxy.insertText(fitted)
