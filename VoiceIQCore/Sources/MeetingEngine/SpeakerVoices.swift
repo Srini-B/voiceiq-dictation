@@ -139,22 +139,17 @@ public enum SpeakerVoices {
     /// The speaker model over one track, cached beside the audio under
     /// `cache`. Nil without a model.
     static func speakerModel(_ model: MeetingTranscriber.FarSideDiarizer?, cache name: String, folder: URL, duration: Double,
-                             requireCurrentVoices: Bool = false,
                              samples: (ClosedRange<Double>) throws -> [Int16]) async throws -> LocalMeetingResult? {
         let cache = folder.appendingPathComponent(name)
-        func reusable(_ result: LocalMeetingResult) -> Bool {
-            !requireCurrentVoices || (!result.segments.isEmpty && result.voices?.contains(where: \.isCurrent) == true)
-        }
         if let cached = (try? Data(contentsOf: cache)).flatMap({ try? JSONDecoder().decode(LocalMeetingResult.self, from: $0) }) {
-            if reusable(cached) { return cached }
-            try? FileManager.default.removeItem(at: cache)
+            return cached
         }
         guard let model else { return nil }
         let track = folder.appendingPathComponent("speaker-model-mix.caf")
         defer { try? FileManager.default.removeItem(at: track) }
         try FarSideSpeakers.writeMix(duration: duration, samples: samples, to: track)
         let heard = try await model(track)
-        if let heard, reusable(heard) { try? JSONEncoder().encode(heard).write(to: cache, options: .atomic) }
+        if let heard { try? JSONEncoder().encode(heard).write(to: cache, options: .atomic) }
         return heard
     }
 

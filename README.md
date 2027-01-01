@@ -67,17 +67,17 @@ Dictionary syncs between the Mac and iPhone through your iCloud account, and the
 iPhone keyboard adds a selected or copied word in one tap.
 
 **It writes the way you meant it.** AssemblyAI's STT-3.7 transcribes the
-dictation while you speak, then GPT-6 Luna on AssemblyAI's LLM Gateway writes
+dictation as you speak in Live or after you stop in Standard, then GPT-6 Luna on AssemblyAI's LLM Gateway writes
 the text by the built-in writing rules: "scratch that", "change the
 first point to…" and other mid-dictation instructions become edits, fillers and
 false starts are taken out while your own words and grammar stay, run-on speech
 gets sentence breaks, and your own rules from Settings →
 Dictation are applied. Spelling follows your Mac's region (en-GB, en-IN or
 en-US, for example). Dictate for as long as you like; there is no time limit.
-English is the default language; Settings → Dictation → Language picks
-another of STT-3.7's 32 languages (or detects among them, mixing included),
-or a language such as Tamil that only Universal-2 has, which is transcribed
-after you stop and takes a few seconds longer. If the writing step fails, or
+Cloud dictation [detects languages automatically](docs/PRIVACY.md#cloud-languages).
+You can switch between supported languages in one dictation. For Tamil,
+use AssemblyAI Standard, which can route the recording to Universal-2.
+If the writing step fails, or
 the account has no balance for the LLM Gateway, the transcript goes in tidied
 on the device and the pill says so.
 
@@ -108,7 +108,7 @@ Build the app (see Development below), move `VoiceiQ.app` into
 **Applications**, and launch it. Setup takes about two minutes and the app walks
 you through it:
 
-1. **Choose how to transcribe.** For [offline transcription](docs/ON_DEVICE.md), choose Set up later, then download a TinyASR pack in Settings → Dictation. To include meetings, turn on **Also transcribe meetings on device** and download the speaker model. Cloud transcription, Writer, notes and chat need internet access and an approved key. On upgrade, approve uploads on each device, including pending cloud recordings. To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
+1. **Add and approve a provider key.** Dictation and meeting transcription require internet access. Approval covers pending cloud recordings. [Previously offline recordings stay local](docs/ON_DEVICE.md#upgrading-from-offline-transcription). To use AssemblyAI, [sign up](https://www.assemblyai.com/dashboard/signup)
    (no card; $50 of free credit) and copy the key from
    [the dashboard](https://www.assemblyai.com/dashboard/api-keys). The key is stored
    in your Keychain, syncs to your iPhone and iPad with iCloud Keychain, and is
@@ -141,14 +141,14 @@ VoiceiQ itself is free and has no account.
 
 | | Model |
 | --- | --- |
-| Dictation transcript | Optional TinyASR on device. Cloud Standard: STT-3.7, Universal-2 or Gemini Transcribe 1. Cloud Live: STT-3.7 Realtime for supported languages or Gemini Transcribe Live 1. |
+| Dictation transcript | Standard: STT-3.7, Universal-2 or Gemini Transcribe 1. Live: STT-3.7 Realtime for supported languages or Gemini Transcribe Live 1. |
 | Dictation writing | `gpt-6-luna` on the LLM Gateway |
-| Meeting transcript and speakers | AssemblyAI or Gemini, or optional TinyASR with on-device speaker separation |
+| Meeting transcript and speakers | AssemblyAI or Gemini with on-device speaker identification |
 | Meeting notes and meeting chat | `gpt-6-luna` on the LLM Gateway |
 
 The writing model never hears the audio: it gets the transcript, with any
 screen text, and writes the text.
-[Speaker identification](docs/ON_DEVICE.md#meetings) runs on device with any transcription provider.
+Only [speaker identification](docs/ON_DEVICE.md) runs on device during meeting transcription.
 Settings → Advanced can pin another writing model ("Writing model").
 
 ## How it works

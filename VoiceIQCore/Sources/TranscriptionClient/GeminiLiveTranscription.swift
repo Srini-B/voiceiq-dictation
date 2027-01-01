@@ -112,15 +112,15 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
         init(smart: Bool) { turns = GeminiLiveTurns(smart: smart) }
     }
 
-    static func setup(languages: [String], vocabulary: [String], smart: Bool = false) throws -> String {
-        let transcription: [String: Any] = ["languageCodes": languages, "mode": smart ? "SMART" : "VERBATIM",
+    static func setup(vocabulary: [String], smart: Bool = false) throws -> String {
+        let transcription: [String: Any] = ["mode": smart ? "SMART" : "VERBATIM",
                                             "customVocabulary": Array(vocabulary.prefix(GeminiConfig.vocabularyLimit))]
         let setup: [String: Any] = ["model": "models/" + model, "generationConfig": ["responseModalities": ["TEXT"]],
                                     "inputAudioTranscription": transcription]
         return String(decoding: try JSONSerialization.data(withJSONObject: ["setup": setup]), as: UTF8.self)
     }
 
-    init(apiKey: String, languages: [String], vocabulary: [String], smart: Bool) {
+    init(apiKey: String, vocabulary: [String], smart: Bool) {
         state = State(smart: smart)
         var request = URLRequest(url: URL(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")!)
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
@@ -145,7 +145,7 @@ final class GeminiLiveTranscription: DictationStream, @unchecked Sendable {
                 }
             }
             socket.resume()
-            try await socket.send(.string(Self.setup(languages: languages, vocabulary: vocabulary, smart: smart)))
+            try await socket.send(.string(Self.setup(vocabulary: vocabulary, smart: smart)))
             guard try await Self.receive(socket)["setupComplete"] != nil else { throw TranscriptionError.network("live_setup") }
             let sender = Task {
                 do {

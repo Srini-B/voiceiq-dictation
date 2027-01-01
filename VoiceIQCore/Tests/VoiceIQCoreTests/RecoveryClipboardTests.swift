@@ -183,6 +183,30 @@ final class RecoveryClipboardTests: XCTestCase {
         XCTAssertNil(store.record(id: meta.id.uuidString))
     }
 
+    func testOfflineRecordingsNeverReachTranscriptionAfterUpgrade() async throws {
+        let queue = RetryQueue(store: store, transcription: FolderTranscription(), hasKey: { true })
+        for status in [SessionMeta.Status.transcribing, .queuedForRetry, .inserted] {
+            var meta = try queuedSession("Should not be sent", secondsAgo: 5, rawTranscript: status == .inserted ? "Saved" : nil)
+            meta.status = status
+            let folder = root.appendingPathComponent(meta.id.uuidString)
+            meta.write(to: folder)
+            let url = FileLayout.metaJSON(in: folder)
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            json["tinyASR"] = ["packName": "en-ru-uk.tzf.gz", "language": "en", "live": true, "meetings": false] as [String: Any]
+            try JSONSerialization.data(withJSONObject: json).write(to: url)
+            store.upsert(meta: meta, folder: folder)
+            await RecoveryScanner(store: store, transcription: FolderTranscription(), recordingsRoot: root).scanAndRecover()
+            await queue.drain()
+            let record = try XCTUnwrap(store.record(id: meta.id.uuidString))
+            XCTAssertFalse(RetryQueue.canRetry(record))
+            _ = await queue.retrySingle(record)
+            let saved = try XCTUnwrap(SessionMeta.read(from: folder))
+            XCTAssertEqual(saved.rawTranscript, meta.rawTranscript)
+            XCTAssertEqual(saved.status, status == .inserted ? .inserted : .failed)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: folder).path))
+        }
+    }
+
     func testRetryAndRecoveryUseTheRecordedVoiceStop() async throws {
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         for interrupted in [false, true] {

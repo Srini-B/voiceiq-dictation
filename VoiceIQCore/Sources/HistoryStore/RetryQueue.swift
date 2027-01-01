@@ -166,7 +166,8 @@ public final class RetryQueue {
     /// was transcribed before the audio went. A finished dictation without
     /// its audio has nothing to retry (`process` answers `.failed`).
     public static func canRetry(_ record: DictationRecord) -> Bool {
-        if FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: record.folderURL).path) { return true }
+        if FileManager.default.fileExists(atPath: FileLayout.audioCAF(in: record.folderURL).path),
+           SessionMeta.read(from: record.folderURL)?.retryContext != nil { return true }
         guard record.rawTranscript != nil, let status = SessionMeta.Status(rawValue: record.status) else { return false }
         return !finishedStatuses.contains(status)
     }
@@ -215,8 +216,16 @@ public final class RetryQueue {
             _ = persist()
             return .failed
         }
+        guard let context = meta.retryContext else {
+            if !finished {
+                meta.status = .failed
+                meta.errorCode = "local_only"
+                meta.errorMessage = LegacyOfflineRoute.notice
+                _ = persist()
+            }
+            return .failed
+        }
         do {
-            let context = meta.retryContext
             let scope = UsageScope(activity: .dictation, sessionID: meta.id.uuidString)
             let result = try await UsageMeter.$scope.withValue(scope) {
                 try await transcription.transcribe(

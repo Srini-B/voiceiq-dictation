@@ -19,7 +19,7 @@ extension AssemblyAIClient {
     /// takes languages STT-3.7 lacks.
     public func transcribeSpeakers(audio: Data, seconds: Double, speakerLabels: Bool, deadline: TimeInterval) async throws -> [DiarizedWord] {
         let transcript = try await transcribe(
-            audio: audio, request: TranscriptRequest(speakerLabels: speakerLabels),
+            audio: audio, request: .meeting(speakerLabels: speakerLabels),
             deadline: deadline, stage: .meetingTranscribe)
         return transcript.words.map { DiarizedWord(text: $0.text, speaker: $0.speaker, start: $0.start, end: $0.end) }
     }

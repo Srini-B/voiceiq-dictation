@@ -375,7 +375,7 @@ public struct MeetingMeta: Codable, Equatable, Sendable, Identifiable {
     public var endedAt: Date?
     public var source: CallSource?
     /// Captured at recording start. Even a fresh retry must respect the audio boundary.
-    var tinyASR: TinyASRChoice?
+    var tinyASR: LegacyOfflineRoute?
     public var durationSeconds: Double
     public var status: MeetingStatus
     public var speakerNames: [String: String]

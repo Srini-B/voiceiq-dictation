@@ -341,7 +341,7 @@ private struct SpeechPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             StepTitle(title: Text("Connect a provider"),
-                      detail: Text("Cloud dictation, Writer and notes need an approved key. To dictate offline, choose Set up later and download TinyASR in Settings › Dictation."))
+                      detail: Text("Dictation and notes need an internet connection and an approved AssemblyAI or Gemini key."))
             ModelKeysForm()
         }
     }

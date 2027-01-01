@@ -28,7 +28,7 @@ final class GeminiClientTests: XCTestCase {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
-    /// A dictation goes inline, unstored, with the language hint and the
+    /// A dictation goes inline, unstored, with the
     /// Dictionary; the key rides in a header and never in the URL. The reply's
     /// segment annotations (no offsets without word timestamps) give the text
     /// and the language, and no timed words.
@@ -40,7 +40,7 @@ final class GeminiClientTests: XCTestCase {
 
         let transcript = try await client.transcribe(
             audio: audio, seconds: 20,
-            request: GeminiTranscribeRequest(languageCodes: ["en-IN"], vocabulary: ["Kiran", " ", "VoiceiQ"]),
+            request: GeminiTranscribeRequest(vocabulary: ["Kiran", " ", "VoiceiQ"]),
             deadline: 10, stage: .transcribe)
 
         XCTAssertEqual(transcript.text, "so tell Kiran the client call moved to Thursday")
@@ -58,7 +58,7 @@ final class GeminiClientTests: XCTestCase {
         XCTAssertEqual(part["mime_type"] as? String, "audio/flac")
         XCTAssertEqual(part["data"] as? String, audio.base64EncodedString())
         let config = try XCTUnwrap((body["generation_config"] as? [String: Any])?["transcription_config"] as? [String: Any])
-        XCTAssertEqual(config["language_codes"] as? [String], ["en-IN"])
+        XCTAssertNil(config["language_codes"])
         XCTAssertEqual(config["custom_vocabulary"] as? [String], ["Kiran", "VoiceiQ"])
         XCTAssertNil(config["mode"], "a dictation for the writer is plain verbatim")
     }
@@ -193,17 +193,6 @@ final class GeminiClientTests: XCTestCase {
         XCTAssertEqual(generation["responseMimeType"] as? String, "application/json")
         XCTAssertNotNil(generation["responseJsonSchema"])
         XCTAssertEqual((generation["thinkingConfig"] as? [String: Any])?["thinkingLevel"] as? String, "low")
-    }
-
-    /// English follows the device's region; a language the Transcribe 1
-    /// table lacks, or Detect, sends no hint so the model detects it.
-    func testLanguageHints() {
-        XCTAssertEqual(GeminiLanguage.codes(for: .english, region: "IN"), ["en-IN"])
-        XCTAssertEqual(GeminiLanguage.codes(for: .english, region: "GB"), ["en-GB"])
-        XCTAssertEqual(GeminiLanguage.codes(for: .english, region: "DE"), ["en-US"])
-        XCTAssertEqual(GeminiLanguage.codes(for: DictationLanguage(code: nil, name: "Detect", streams: true), region: "IN"), [])
-        XCTAssertEqual(GeminiLanguage.codes(for: DictationLanguage(code: "de", name: "German", streams: true), region: "IN"), ["de-DE"])
-        XCTAssertEqual(GeminiLanguage.codes(for: DictationLanguage(code: "xx", name: "Unlisted", streams: false), region: "IN"), [])
     }
 
     /// 20 s of audio is 500 tokens at $1.25/M, and 60 words out at $7.50/M:

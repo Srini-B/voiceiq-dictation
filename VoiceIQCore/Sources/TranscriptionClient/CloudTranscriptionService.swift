@@ -17,21 +17,14 @@ public struct CloudTranscriptionService: TranscriptionServicing {
 
     public func listen(context: DictationContext) -> LiveDictation? {
         let provider = settings.cloudProvider
-        if let choice = context.tinyASR {
-            return choice.live ? LiveDictation(provider: provider, stream: TinyASRStream(choice: choice)) : nil
-        }
-        let language = settings.dictationLanguage
         let mode = CloudDictationMode.selected(for: provider)
         guard mode == .live, let key = KeychainStore.loadAPIKey(for: provider) else { return nil }
         switch provider {
         case .assemblyAI:
-            guard mode.streams(provider, language: language) else {
-                return LiveDictation(upload: RecordingUpload(apiKey: key))
-            }
-            return LiveDictation(provider: provider, stream: RealtimeTranscription(apiKey: key, languageCode: language.code))
+            return LiveDictation(provider: provider, stream: RealtimeTranscription(apiKey: key))
         case .gemini:
             let smart = settings.geminiConfig.dictation == .smart
-            let stream = GeminiLiveTranscription(apiKey: key, languages: GeminiLanguage.codes(for: language),
+            let stream = GeminiLiveTranscription(apiKey: key,
                                                  vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
             return LiveDictation(provider: provider, stream: stream, smart: smart)
         }
@@ -44,7 +37,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     }
 
     public func warmUpTranscriber() {
-        guard !SettingsStore.usesTinyASR, settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
+        guard settings.cloudProvider == .assemblyAI, clients.assemblyAI.hasKey else { return }
         Task { [clients] in await clients.assemblyAI.warmUpTranscriber() }
     }
 
@@ -55,23 +48,6 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     public func transcribe(audioURL: URL, durationSeconds: Double, context: DictationContext,
                            live: LiveDictation?,
                            onHeard: (@MainActor @Sendable (String) -> Void)?) async throws -> TranscriptionResult {
-        if let choice = context.tinyASR {
-            guard choice.ready else { live?.cancel(); throw TinyASR.unavailable }
-            let heard: (text: String, language: String)
-            if let stream = live?.stream as? TinyASRStream, let result = try? await stream.result(), !result.text.isEmpty {
-                heard = result
-            } else {
-                live?.cancel()
-                try Task.checkCancellation()
-                let recording = try TinyASR.recording(audioURL, choice: choice)
-                heard = (TinyASR.text(recording.words), recording.language)
-            }
-            try Task.checkCancellation()
-            let body = context.withoutStopPhrase(heard.text)
-            var transcript = TranscriptionResult(rawTranscript: body, cleanedTranscript: body, modelID: "tinyasr/\(heard.language)")
-            transcript.language = heard.language
-            return try await write(transcript, context: context, onHeard: onHeard)
-        }
         let provider = settings.cloudProvider
         let dictation = live?.provider == provider ? live : nil
         if dictation == nil { live?.cancel() }
@@ -81,10 +57,10 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
         let heard = try await Self.heard(
             recording: { [self] in
-                try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds, upload: dictation?.upload,
+                try await transcribeRecording(audioURL: audioURL, durationSeconds: durationSeconds,
                                               provider: provider, smart: smart)
             },
-            stream: dictation?.stream.map { live -> @Sendable () async throws -> String in { try await live.finish(timeout: 4) } },
+            stream: dictation.map { live -> @Sendable () async throws -> String in { try await live.stream.finish(timeout: 4) } },
             provider: provider, smart: smart)
         if smart {
             let transcript = AssemblyAIClient.Transcript(text: heard.text, words: [], model: heard.model,
@@ -138,12 +114,9 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         return try Data(contentsOf: encoded.url)
     }
 
-    /// The recording through pre-recorded transcription. AssemblyAI takes it
-    /// as uploaded while it was recorded, or else trimmed, as FLAC; Gemini
-    /// Transcribe 1 takes the FLAC with the language hint and the Dictionary.
-    private func transcribeRecording(audioURL: URL, durationSeconds: Double, upload: RecordingUpload?,
+    /// Standard and incomplete Live streams use the same unhinted recording request.
+    private func transcribeRecording(audioURL: URL, durationSeconds: Double,
                                      provider: CloudProvider, smart: Bool) async throws -> Heard {
-        let language = settings.dictationLanguage
         let deadline = TimeoutPolicy.transcriptDeadline(audioDuration: durationSeconds)
         let flac: @Sendable () throws -> Data = { try Self.trimmedFLAC(audioURL) }
         // Leave recovery queued until approval, even if decoding would fail.
@@ -151,8 +124,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
         switch provider {
         case .gemini:
             guard clients.gemini.hasKey else { throw TranscriptionError.approvalRequired }
-            let request = GeminiTranscribeRequest(languageCodes: GeminiLanguage.codes(for: language),
-                                                  vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
+            let request = GeminiTranscribeRequest(vocabulary: DictionaryStore().sanitizedVocabulary(), smart: smart)
             let transcript = try await withTransientRetry { [clients] in
                 try await clients.gemini.transcribe(audio: try flac(), seconds: durationSeconds, request: request,
                                                     deadline: deadline, stage: .transcribe)
@@ -160,16 +132,8 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             return (transcript.text, transcript.model, transcript.language)
         case .assemblyAI:
             guard clients.assemblyAI.hasKey else { throw TranscriptionError.approvalRequired }
-            let request = AssemblyAIClient.TranscriptRequest(
-                speechModels: language.streams
-                    ? [AssemblyAIConfig.transcribeModel, AssemblyAIConfig.fallbackModel] : [AssemblyAIConfig.fallbackModel],
-                languageCode: language.code)
+            let request = AssemblyAIClient.TranscriptRequest.dictation
             let transcript = try await withTransientRetry { [clients] in
-                // The FLAC goes up when there's no streamed upload, or when that one stalls or fails.
-                if let upload {
-                    return try await clients.assemblyAI.transcribe(streamed: upload, flac: flac, request: request,
-                                                                   deadline: deadline, stage: .transcribe)
-                }
                 return try await clients.assemblyAI.transcribe(audio: try flac(), request: request, deadline: deadline,
                                                                stage: .transcribe)
             }
@@ -238,8 +202,7 @@ public struct CloudTranscriptionService: TranscriptionServicing {
             }
         }
         let (raw, protected) = PromptV1.resolvedSpellings(original, shown: needsScreen ? screen?.texts ?? [] : [])
-        let heardLanguage = transcript.language.map(Self.baseLanguage) ?? settings.dictationLanguage.code
-            ?? Self.detectedLanguage(raw)
+        let heardLanguage = transcript.language.map(Self.baseLanguage) ?? Self.detectedLanguage(raw)
         func tidied(notice: String?) throws -> TranscriptionResult {
             // A typed draft already exists in the app. Never overwrite it with a fallback.
             if typed && usesWriter { throw TranscriptionError.safetyBlocked }
@@ -366,8 +329,13 @@ public struct CloudTranscriptionService: TranscriptionServicing {
     /// The pill's note when the writer changed what was said or how a name was spelled.
     static let changedNotice = "Used transcript: the writer changed what you said"
 
-    /// "en" of "en-US": the tidying rules go by language, not region.
+    /// Only for text without a provider label. Apple can classify a string of
+    /// hesitations as Portuguese. Don't drop Portuguese “um” on its own.
     private static func detectedLanguage(_ text: String) -> String? {
+        if text.contains(#/(?i)\buh+\b/#),
+           !Hesitations.removingStandalone(from: text, language: .english).contains(where: TidyText.isWordCharacter) {
+            return "en"
+        }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
         guard let best = recognizer.languageHypotheses(withMaximum: 1).first, best.value >= 0.5 else { return nil }

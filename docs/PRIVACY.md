@@ -2,11 +2,11 @@
 
 ## The promise
 
-Cloud dictation and meeting transcription send audio directly to AssemblyAI or Gemini using your key. They require internet access and explicit approval on each device. Approval includes queued and interrupted cloud recordings, which can retry automatically. A synced key, an old provider choice or an earlier approval does not authorize uploads after this upgrade.
+Dictation and meeting transcription send audio directly to AssemblyAI or Gemini using your key. They require internet access and explicit approval on each device. Approval includes queued and interrupted cloud recordings, which can retry automatically. A synced key or provider choice alone never authorizes uploads.
 
-The former **Writer cleanup for dictation** switch no longer applies. Even if you turned it off, an approved provider can receive your transcript and enabled context again on Mac and iOS. This includes dictation with TinyASR. Gemini cloud dictation in **Transcription alone** mode still skips the separate Writer request.
+The former **Writer cleanup for dictation** switch no longer applies. Even if you turned it off, an approved provider can receive your transcript and enabled context again on Mac and iOS. Gemini dictation in **Transcription alone** mode still skips the separate Writer request.
 
-[TinyASR](ON_DEVICE.md) downloads the packs for your chosen languages from GitHub. It detects and switches languages on your device for dictation and, if you opt in separately, new meetings. VoiceiQ never sends audio recorded in this mode to a transcription provider. Missing files, failures and retries do not switch it to cloud transcription. With an approved provider key, Writer still receives the transcript, writing rules and enabled context described below, even with Gemini set to transcription alone for cloud dictation. Meeting notes and chat still send text to the provider. Your usual iCloud sync settings still apply.
+If this device had offline transcription turned on, approve a provider again for new recordings. [Recordings made for offline transcription](ON_DEVICE.md#upgrading-from-offline-transcription) stay local even after approval. Saved text remains available. Notes and chat still use the approved provider for text. Your usual iCloud sync settings still apply.
 
 The 21.6 MB [speaker model](ON_DEVICE.md) downloads from Hugging Face when first needed. It runs locally. The keyboard’s
 typing model downloads from GitHub by itself on Wi-Fi (below).
@@ -14,6 +14,17 @@ There is no VoiceiQ server, no account, no analytics, no telemetry.
 Everything else stays on your Mac. The code is open — verify all of this.
 
 With no usable key, nothing is sent and the recording stays on your Mac.
+
+## Cloud languages
+
+On Mac and iPhone, including keyboard dictation, **detection** identifies the language without a manual choice. **Code-switching** means the provider can transcribe more than one language in the same dictation. VoiceiQ sends no language hints, even if an earlier version saved or synced one. Choose the provider and timing in Settings → Dictation → Cloud.
+
+| Provider | Live | Standard |
+| --- | --- | --- |
+| AssemblyAI | [STT-3.7 Realtime](https://www.assemblyai.com/docs/streaming/multilingual-transcription) detects and switches mid-sentence across 32 languages by default. Per-turn language labels are optional and not required for switching. | [STT-3.7](https://www.assemblyai.com/docs/pre-recorded-audio/code-switching) switches mid-sentence across 32 languages with `language_detection: true`. VoiceiQ also lists Universal-2 and sets `language_detection_options.code_switching: true` for that fallback. |
+| Gemini | [Transcribe Live 1](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe.md) detects and switches across 88 languages with `languageCodes` omitted. Live sessions last up to 10 minutes. | [Transcribe 1](https://ai.google.dev/gemini-api/docs/transcribe.md) detects and switches across up to 93 languages with `language_codes` omitted. Google does not guarantee every mid-sentence switch. |
+
+For **English and Tamil**, use AssemblyAI Standard. [Universal-2 lists Tamil among its 99 languages](https://www.assemblyai.com/docs/pre-recorded-audio/supported-languages#universal-2). It detects up to two languages and supports switching between English and one other language. Below 0.3 confidence for the other language, or with two non-English languages, it routes to the more confident one. The [default detector](https://www.assemblyai.com/docs/pre-recorded-audio/language-detection) excludes nine languages and works best with 15–90 seconds of speech. Short phrases and English-dominant recordings can miss Tamil. Neither Gemini transcription guide lists Tamil. A complete but incorrect Live result does not trigger a second request.
 
 ## What leaves your machine (the complete list)
 
@@ -25,9 +36,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    Cancelling closes the connection but can't recall audio already sent.
    Neither choice changes meetings.
 
-   With AssemblyAI, Live streams to STT-3.7 Realtime. In Live,
-   Detect and Universal-2 only upload the WAV as you speak. They don't open
-   a realtime stream. Standard, failed streams and failed uploads send
+   With AssemblyAI, Live streams to STT-3.7 Realtime. Standard and failed or incomplete streams send
    the FLAC recording after you stop. AssemblyAI transcribes the recording
    with STT-3.7 or Universal-2. Then the transcript and the dictation
    prompt go to the writing model (GPT-6 Luna) on AssemblyAI's LLM Gateway,
@@ -46,8 +55,8 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    model reads intent from your speech and uses the app and window names
    only to tell what kind of text this is and how names on screen are
    spelled.
-   **With Gemini**, Standard is the default. Live sends microphone audio,
-   the language hint and Dictionary vocabulary to Gemini Transcribe Live 1.
+   **With Gemini**, Standard is the default. Live sends microphone audio
+   and Dictionary vocabulary to Gemini Transcribe Live 1.
    In Standard or on fallback, after you stop, the FLAC recording goes to
    Google's Gemini API: inline in the request when it is under 14 MB, or
    else uploaded through the Files API and deleted once it is heard. Gemini
@@ -122,8 +131,7 @@ With no usable key, nothing is sent and the recording stays on your Mac.
    recording with no call detected records the default microphone and all
    system sound.
    After you stop, cloud transcription sends the stretches with speech to
-   the approved provider. TinyASR transcribes locally instead when enabled for meetings.
-   Either way, online notes send the transcript to the writing model
+   the approved provider. Notes send the transcript to the writing model
    with your dictionary terms and custom rules,
    for a summary and action items. Turn the setting off and no call detection runs.
    While a meeting records on the Mac, VoiceiQ reads names off the call
@@ -205,7 +213,7 @@ provider's terms. It is off by default; details in
   "heard as" spellings, which words are prioritized, and when entries were added or deleted) is
   kept in your own iCloud account, in VoiceiQ's key-value storage, so the Mac
   and iPhone apps share it. Your custom writing rules are kept there too, for the
-  same reason, and so are your settings (the dictation language and which options are on, including the meeting owner name and the apps Press
+  same reason, and so are your settings (including the meeting owner name and the apps Press
   Return works in), so your devices match and a reinstall gets them back.
   The cloud provider and each provider's Live
   or Standard setting sync too. Each device needs your consent before it can

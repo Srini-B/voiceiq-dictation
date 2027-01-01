@@ -197,11 +197,9 @@ final class NeutralVoiceTests: XCTestCase {
 
     func testWriterAmountsAndSignsStayIntact() async throws {
         settings.setNeutralVoice(true)
-        settings.setDictationLanguage(try XCTUnwrap(DictationLanguage.all.first { $0.id == "auto" }))
         let raw = "I'll pay eighty euros, 5 dollars and nine pounds fifty for two boxes in forty two minutes."
         let result = try await write(raw, answer: "I'll pay €80, $5 and £9.50 for two boxes in 42 minutes.")
         XCTAssertEqual(result, "I will pay €80, $5 and £9.50 for two boxes in 42 minutes.")
-        settings.setDictationLanguage(.english)
         let amounts = try await write("I'll send three thousand crates at 12 percent off.", answer: "I'll send 3,000 crates at 12% off.")
         XCTAssertEqual(amounts, "I will send 3,000 crates at 12% off.")
         let signs = "I'll keep −5, -6, ₹600, $12.50 and €12,50 — today."

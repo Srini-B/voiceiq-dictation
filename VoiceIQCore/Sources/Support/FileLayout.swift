@@ -92,10 +92,18 @@ public enum FileLayout {
         "cohere-transcribe-2-nano-gguf", "cohere-transcribe-2-gguf"
     ]
 
+    // Only directories created by the 0.32 catalog, including partial downloads.
+    private static let retiredPacks = [
+        "am", "ar", "be", "bg-sr-hr-bs-sl-mk", "bn", "el", "en-es-it-pt", "en-fa", "en-km", "en-ru-uk", "fa",
+        "fr-de", "gu-bn-pa-si-or-as", "he", "hi-mr-ur", "hu-fi-et", "id-ms", "ja", "ka-hy", "kk-ky", "ko", "ku",
+        "lt-lv", "mn", "my", "nl-sv-no-da-is-af", "pl-cs-sk", "ro-sq", "ta-te-kn-ml", "tg", "th-lo", "tk",
+        "tr-az", "tt-ba", "uz", "vi", "yue", "zh"
+    ].map { "TinyASR-\($0).tzf.gz" }
+
     static func removeRetiredModels() {
         let models = appSupportRoot.appendingPathComponent("Models", isDirectory: true)
         guard (try? models.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return }
-        for name in retiredModelFolders {
+        for name in retiredModelFolders.union(retiredPacks) {
             let folder = models.appendingPathComponent(name, isDirectory: true)
             guard let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
                   values.isDirectory == true, values.isSymbolicLink == false else { continue }

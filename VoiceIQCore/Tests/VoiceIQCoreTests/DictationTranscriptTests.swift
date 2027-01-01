@@ -18,14 +18,6 @@ final class DictationTranscriptTests: XCTestCase {
         wait(for: [changed], timeout: 1)
         XCTAssertEqual(CloudDictationMode.selected(for: .assemblyAI, defaults: defaults), .standard)
         XCTAssertEqual(CloudDictationMode.selected(for: .gemini, defaults: defaults), .live)
-        for provider in CloudProvider.allCases {
-            XCTAssertFalse(CloudDictationMode.standard.streams(provider, language: .english))
-            XCTAssertTrue(CloudDictationMode.live.streams(provider, language: .english))
-        }
-        let detect = try XCTUnwrap(DictationLanguage.all.first { $0.code == nil })
-        XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: detect))
-        XCTAssertTrue(CloudDictationMode.live.streams(.gemini, language: detect))
-        XCTAssertFalse(CloudDictationMode.live.streams(.assemblyAI, language: try XCTUnwrap(DictationLanguage.all.first { !$0.streams })))
     }
 
     func testCompleteLiveStreamNeverStartsARecordingJob() async throws {
@@ -101,7 +93,7 @@ final class DictationTranscriptTests: XCTestCase {
     }
 
     func testGeminiSmartReplacesEarlierTextAndStopsOnFinalCommand() async throws {
-        let setup = try GeminiLiveTranscription.setup(languages: [], vocabulary: [], smart: true)
+        let setup = try GeminiLiveTranscription.setup(vocabulary: [], smart: true)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(setup.utf8)) as? [String: [String: Any]])
         let input = try XCTUnwrap(json["setup"]?["inputAudioTranscription"] as? [String: Any])
         XCTAssertEqual(input["mode"] as? String, "SMART")
@@ -127,12 +119,12 @@ final class DictationTranscriptTests: XCTestCase {
     }
 
     func testGeminiLiveStopsOnlyOnFinalSpeech() throws {
-        let setup = try GeminiLiveTranscription.setup(languages: ["en-IN"], vocabulary: ["VoiceiQ"])
+        let setup = try GeminiLiveTranscription.setup(vocabulary: ["VoiceiQ"])
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(setup.utf8)) as? [String: [String: Any]])
         XCTAssertEqual(json["setup"]?["model"] as? String, "models/gemini-transcribe-live-1")
         let input = try XCTUnwrap(json["setup"]?["inputAudioTranscription"] as? [String: Any])
         XCTAssertEqual(input["mode"] as? String, "VERBATIM")
-        XCTAssertEqual(input["languageCodes"] as? [String], ["en-IN"])
+        XCTAssertNil(input["languageCodes"])
         XCTAssertEqual(input["customVocabulary"] as? [String], ["VoiceiQ"])
         let phrase = try XCTUnwrap(StopPhrase("finish now"))
         var turns = GeminiLiveTurns()

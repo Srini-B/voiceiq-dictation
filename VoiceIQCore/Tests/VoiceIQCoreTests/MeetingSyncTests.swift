@@ -65,7 +65,7 @@ final class MeetingSyncTests: XCTestCase {
     func testAnUnchangedCopyTakesTheCloudVersionAndAChangedOneKeepsItsOwnWithBothDevicesQuestions() throws {
         let id = try finishedMeeting()
         var local = try XCTUnwrap(store.list().first)
-        local.tinyASR = TinyASRChoice(packName: "en-ru-uk.tzf.gz", language: "en", live: false, meetings: true)
+        local.tinyASR = LegacyOfflineRoute(packName: "en-ru-uk.tzf.gz", language: "en", live: false, meetings: true)
         try store.save(meta: local)
         var remote = try XCTUnwrap(store.synced(id: id))
         XCTAssertNil(remote.meta.tinyASR)

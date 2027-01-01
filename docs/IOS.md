@@ -3,7 +3,7 @@
 A full QWERTY keyboard with VoiceiQ dictation on one tap and a cursor control
 panel. The keyboard never records or calls a model. It sends
 commands to the VoiceiQ app, which records, transcribes, and hands the text
-back. For [on-device transcription](ON_DEVICE.md), select TinyASR and download a pack in Settings › Dictation. The app uses the same pack for the keyboard and, if enabled separately, for room recordings in Notes. For cloud transcription, Writer, summaries and chat, approve an AssemblyAI or Gemini key in Settings › Provider keys. This also authorizes retries of saved cloud recordings.
+back. Approve an AssemblyAI or Gemini key in Settings › Provider keys. This also authorizes retries of saved recordings. Without approval, dictation is unavailable and notes wait for transcription. See [speaker identification](ON_DEVICE.md).
 
 When replacing a key, tap **Cancel** to return to the saved key. If the provider rejects the replacement, the saved key’s controls return automatically. If approval fails, tap **Review and use** to try again.
 
@@ -781,7 +781,7 @@ Permissions can be taken back after onboarding (2026-09-30):
   shows the Microphone line unchecked in Finish setup and "Set up" on
   Settings. A keyboard tap that opens the app (`startFromKeyboard`) no longer
   opens a session that cannot record and sends the user back to the host
-  app: with no ready pack in TinyASR mode, no approved key in cloud mode or no microphone it stays in VoiceiQ with a banner and,
+  app: with no approved provider key or no microphone it stays in VoiceiQ with a banner and,
   for the microphone, the Keyboard & Permissions sheet (Settings button when
   denied; when not yet asked it asks). Start meeting does the same. The
   Action button's intent throws `ActionButtonRefusal` with the reason
@@ -803,7 +803,7 @@ so a trip to Settings resumes on the same page.
 Onboarding (`OnboardingView`, 0.8.0) has four pages, each one benefit and
 what it needs, with no separate intro slides: the microphone ("Talk.
 VoiceiQ types.", over `DictationScene`, VoiceiQ's keyboard dictating a
-reply), the provider key cards ("Connect a provider"), adding the keyboard in Settings, and switching to it with the globe key. Set up later skips the key page without enabling cloud transcription. A saved or synced key needs this device’s approval. Page titles shrink
+reply), the provider key cards ("Connect a provider"), adding the keyboard in Settings, and switching to it with the globe key. Set up later skips the key page without enabling transcription. A saved or synced key needs this device’s approval. Page titles shrink
 to fit except at the accessibility text sizes. Each page's
 `Step.isDone(_:)` reads `SetupStatus`: microphone granted (and Live
 Activities on, so the card about them on that page can be read), keyboard added
@@ -1612,7 +1612,7 @@ when it changed. The later change wins per setting, so edits to two
 different settings on two devices both survive.
 
 Shared (`SharedSetting`):
-- both apps: tidy style, dictation language, provider, and Live or Standard separately for AssemblyAI and Gemini;
+- both apps: tidy style, provider, and Live or Standard separately for AssemblyAI and Gemini;
 - Mac only, between the user's Macs: the resting dot, hiding the pill from
   screen sharing, sounds and their volume, muting other audio, Press Return
   after paste and its apps, copying recovered text, meeting detection, the
@@ -1771,7 +1771,7 @@ runs. Everything needs Full Access.
 | Pill | Keyboard status plus Dynamic Island |
 | AX and paste insertion | `textDocumentProxy.insertText` |
 | Paste last | Paste last |
-| Provider key | Required for cloud features. Settings › Provider keys shows a consent sheet. The key syncs with the Mac through iCloud Keychain (`KeychainStore`, access group `G8K3545FJ2.io.blue.voiceiq.keys`) and shows on the other device within about 15 seconds of arriving; a synced key is used only after consent on this device, a device-only Keychain marker. The key card shows an SF Symbol tile (`BrandTile`) |
+| Provider key | Required for transcription. Settings › Provider keys shows a consent sheet. The key syncs with the Mac through iCloud Keychain (`KeychainStore`, access group `G8K3545FJ2.io.blue.voiceiq.keys`) and shows on the other device within about 15 seconds of arriving; a synced key is used only after consent on this device, a device-only Keychain marker. The key card shows an SF Symbol tile (`BrandTile`) |
 | History stats: words, dictations, WPM, audio time, time saved, day streak, with a period menu | Statistics (`StatsView`), opened from the row above History's days or from Home's stats grid. Same `HistoryStore.stats(period:)` and the same remembered period (`historyStatsPeriod`); the Mac's streak tooltip (longest streak, active days) is a line under the tiles. Home's grid shows all time |
 | Dictionary with search, CSV and Auto-learned | Same, synced through iCloud, plus adding a selection or a copied word from the keyboard, and words learned from fixes to dictations in the keyboard |
 | Custom rules; spelling from the region | Same: custom rules in Settings › Dictation, spelling from the iPhone's region |
@@ -1780,7 +1780,7 @@ runs. Everything needs Full Access.
 | History, retry, crash recovery, retention | Same. The detail shows Pipeline, the seconds from Stop to the text being ready (`DictationRecord.pipelineSeconds`, as on the Mac; absent for dictations synced from the Mac), the cost and one row per stage and model (stage, model, call count when above one, summed cost; `UsageLine.lines` over `UsageStore.records(forSession:)`), and Copy turns into "Copied" with a checkmark and a success haptic for 1.5 s |
 | Cost for AssemblyAI (plus Gemini, OpenAI, ElevenLabs or Claude while History has calls booked to them), periods and Detailed | Same, hidden from Settings while no AssemblyAI key is stored |
 | Advanced: Writing model | Same, plus the session log |
-| Language picker in Settings › Dictation | Same, in Settings › Dictation |
+| [Automatic cloud language detection](PRIVACY.md#cloud-languages) | Same, including keyboard dictation |
 | Screen context | Not on iOS: an app cannot capture other apps' screens (`PlatformStubs+iOS.swift`) |
 | Text around the cursor sent with each dictation | Same, from prose fields: the keyboard sends it with Dictate and Stop (`KeyboardCommand.surroundingText`) |
 | Learning from your edits | Same rules, from the keyboard: a misheard word you fix in a dictation becomes an auto-learned Dictionary word (`DictationLearning`), always on |

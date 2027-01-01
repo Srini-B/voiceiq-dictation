@@ -80,7 +80,7 @@ struct DictationDetail: View {
             if !record.isFromOtherDevice {
                 Button("Retry transcription", systemImage: "arrow.clockwise", action: onRetry)
                     .buttonStyle(CircleButtonStyle())
-                    .help(RetryQueue.canRetry(record) ? "Retry transcription" : "The audio isn't on this Mac")
+                    .help(RetryQueue.canRetry(record) ? "Retry transcription" : "This recording isn’t available for cloud transcription")
                     .disabled(!RetryQueue.canRetry(record))
             }
             Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)

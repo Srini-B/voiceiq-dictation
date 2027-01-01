@@ -20,16 +20,13 @@ public enum MeetingNotesPrompt {
         public var writingRules: String?
         /// The calendar event the meeting belongs to, when the calendar is connected.
         public var calendarEvent: CalendarMeetings.Event?
-        /// The language picked in Settings (`dictationLanguage`'s code); nil
-        /// (Detect) means English, the app's default.
-        public var languageCode: String?
         public init(startedAt: Date, durationSeconds: Double, app: String?, names: [String: String], screenNames: ScreenNames? = nil,
                     ownerName: String? = nil, vocabulary: [String] = [], spellings: [(wrong: String, right: String)] = [],
-                    writingRules: String? = nil, calendarEvent: CalendarMeetings.Event? = nil, languageCode: String? = "en") {
+                    writingRules: String? = nil, calendarEvent: CalendarMeetings.Event? = nil) {
             self.startedAt = startedAt; self.durationSeconds = durationSeconds; self.app = app; self.names = names
             self.screenNames = screenNames; self.ownerName = ownerName
             self.vocabulary = vocabulary; self.spellings = spellings; self.writingRules = writingRules
-            self.calendarEvent = calendarEvent; self.languageCode = languageCode
+            self.calendarEvent = calendarEvent
         }
 
         /// Typed names, then names read off the screen. The owner's comes from
@@ -85,7 +82,7 @@ public enum MeetingNotesPrompt {
 
             - Speaker labels: the call showed \(context.screenNames?.remote ?? 0) other people, more than the transcript's other speakers, so one label may hold several people. Where the content makes clear who is talking (a name said in reply, a change of topic owner), say so; never credit one person with all of that label's lines.
             """ : ""
-        let output = outputLanguage(transcript, preferred: context.languageCode)
+        let output = outputLanguage(transcript)
         let language = "OUTPUT LANGUAGE: \(output). Write every field in \(output)."
         return """
         \(rules(summaryLength))
@@ -129,16 +126,14 @@ public enum MeetingNotesPrompt {
         return parts.isEmpty ? "" : "\n" + parts.joined(separator: "\n\n") + "\n"
     }
 
-    /// The language the notes are written in, by name ("English"): the one
-    /// picked in Settings, English with none, and another only when the
-    /// transcript is long and almost surely in it. The model never chooses:
+    /// Write notes in English unless a long transcript clearly indicates
+    /// another language. The model never chooses:
     /// MEASURED 2026-10-29, an all-English meeting got Hindi notes and, on
     /// 2026-11-28, an English AMI meeting a Portuguese title, each time the
     /// recognizer was unsure and the request left the language to the model.
-    static func outputLanguage(_ transcript: [TranscriptSegment], preferred code: String?) -> String {
+    static func outputLanguage(_ transcript: [TranscriptSegment]) -> String {
         // By the language alone: NLLanguageRecognizer says "zh-Hans" and "zh-Hant".
         let name = { (code: String) in Locale(identifier: "en").localizedString(forLanguageCode: String(code.prefix { $0 != "-" && $0 != "_" })) }
-        let preferred = code.flatMap(name) ?? "English"
         let text = transcript.map(\.text).joined(separator: " ")
         // By word boundaries, not spaces: Chinese and Japanese put none between words (Codex on #146).
         var words = 0
@@ -146,11 +141,11 @@ public enum MeetingNotesPrompt {
             words += 1
             if words >= minWordsToOverride { stop = true }
         }
-        guard words >= minWordsToOverride else { return preferred }
+        guard words >= minWordsToOverride else { return "English" }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
         guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,
-              confidence >= overrideConfidence, let detected = name(language.rawValue) else { return preferred }
+              confidence >= overrideConfidence, let detected = name(language.rawValue) else { return "English" }
         return detected
     }
     static let minWordsToOverride = 150

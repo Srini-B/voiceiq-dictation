@@ -161,10 +161,11 @@ public enum KeychainStore {
     /// it. (Defaults are restored from iCloud backup, which would let a
     /// restored phone use a synced key without the sheet.)
     static func consentAccount(_ provider: CloudProvider) -> String {
-        switch provider {
-        case .assemblyAI: return "assemblyai-cloud-audio-v2"
-        case .gemini: return "gemini-cloud-audio-v2"
-        }
+        // A device using offline speech could already have approved a key for
+        // Writer. Require fresh approval before sending new audio from it.
+        let defaults = SettingsStore.defaults
+        let migrated = defaults.bool(forKey: "requiresPostOfflineConsent") || defaults.object(forKey: "tinyASRDictation") != nil
+        return provider.rawValue + (migrated ? "-cloud-audio-v3" : "-cloud-audio-v2")
     }
 
     /// Legacy choices, keys and old consent markers predate cloud-only retries.
@@ -200,10 +201,17 @@ public enum KeychainStore {
         if usable { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
+    /// Retire the device-only marker too: resetting preferences must not
+    /// reactivate an approval that predated offline dictation.
+    static func withdrawPreOfflineConsent(for provider: CloudProvider) {
+        delete(account: provider.rawValue + "-cloud-audio-v2", service: keyService(for: provider.secret), from: [.device, .login])
+    }
+
     /// Removing the key, here or on another device, withdraws this device's
     /// consent: a key added later asks again.
     private static func withdrawConsent(for provider: CloudProvider) {
-        delete(account: consentAccount(provider), service: keyService(for: provider.secret), from: [.device, .login])
+        withdrawPreOfflineConsent(for: provider)
+        delete(account: provider.rawValue + "-cloud-audio-v3", service: keyService(for: provider.secret), from: [.device, .login])
     }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for a key go.
