@@ -338,7 +338,7 @@ Modules that shipped after this plan was written. The code is authoritative.
 
 ### Cloud dictation languages (2027-01-01)
 
-`CloudTranscriptionService.listen` now opens a multilingual WebSocket in Live for either provider. This replaces the language-specific paths and streamed WAV upload described in earlier entries. Standard and failed or incomplete streams send the trimmed FLAC to the same provider. Neither path reads `dictationLanguage`; `SettingsSync` retires the key. See [provider limits](../PRIVACY.md#cloud-languages).
+`CloudTranscriptionService.listen` now opens a multilingual WebSocket in Live for either provider. This replaces the language-specific paths and streamed WAV upload described in earlier entries. Standard and failed or incomplete Live streams send the trimmed FLAC to the provider selected when recording stops. If that selection changes during Live dictation, including through settings sync, VoiceiQ cancels the original stream and sends the recording to the new provider only if its key is approved on this device. Neither path reads `dictationLanguage`; `SettingsSync` retires the key. See [provider limits](../PRIVACY.md#cloud-languages).
 
 Provider language labels take precedence for cleanup. When a label is absent, local text recognition guides formatting only. It never changes the audio request or triggers another transcription.
 
