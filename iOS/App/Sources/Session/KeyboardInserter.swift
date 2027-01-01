@@ -153,8 +153,6 @@ private final class KeyboardTextDraft: TextDraft {
             try? await Task.sleep(for: .milliseconds(20))
             store.reloadFromDisk()
         }
-        // A declined draft still has a preview. Keep its ID through the
-        // final delivery so the keyboard can retire just that preview.
         // Before the offer goes, so a keyboard that typed it never sees the
         // draft as neither offered nor being written.
         if !ended { inserter.onWriting?(draft.id, true) }

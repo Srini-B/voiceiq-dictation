@@ -11,6 +11,7 @@ final class KeyboardModel: ObservableObject {
     /// A message from the app (a problem, in red) or the keyboard's own hint (in
     /// secondary text), shown for a few seconds.
     @Published private var appNotice: Notice?
+    @Published private(set) var deliveryWarning: Notice?
     /// A finished dictation that may belong in another field. It need not
     /// be the most recent dictation, so it never selects what to paste.
     @Published private var waitingResult: Delivery?
@@ -18,24 +19,12 @@ final class KeyboardModel: ObservableObject {
     @Published private(set) var hasFullAccess = true
     /// Read once per appearance: UIKit answers wrongly before the host connects.
     @Published private(set) var showsGlobeKey = true
-    /// Mirror each offer even if the host doesn't draw marked text or the
-    /// field declines it. Never carry transcript text to another document.
-    @Published private var previews: [Delivery] = []
-    var draftPreview: String? { previews.isEmpty ? nil : previews.map(\.text).joined(separator: " ") }
 
     /// When the app has not acknowledged a command by then, it is asleep:
     /// open it. The app answers in well under 100 ms when it is running.
     static let acknowledgementTimeout: TimeInterval = 0.7
     static let waiting = Notice(text: "Dictation ready. Paste last puts it here.", isProblem: false)
     private static let earlier = Notice(text: "Earlier dictation saved in History", isProblem: false)
-    struct DraftFeedback: Identifiable {
-        let id = UUID()
-        let text: String
-        let document: UUID?
-        let confirmed: Bool
-    }
-    @Published private(set) var draftFeedback: DraftFeedback?
-    private var queuedFeedback: [DraftFeedback] = []
     /// A repair began taking a stray draft out and could not finish.
     static let partLeftNotice = "Part of what you said may still be in the field"
 
@@ -357,28 +346,14 @@ final class KeyboardModel: ObservableObject {
 
     private func showKept(_ reason: String, inField: Bool) {
         let title = inField ? "Kept as heard" : "Couldn't see the text land"
-        let message = "\(title): \(reason). Check History."
-        showDraftFeedback(message, document: nil)
-        if !phase.isDictating { UIAccessibility.post(notification: .announcement, argument: message) }
+        let warning = Notice(text: "\(title): \(reason). Check History.", isProblem: true)
+        deliveryWarning = warning
+        if !phase.isDictating { UIAccessibility.post(notification: .announcement, argument: warning.text) }
         #if DEBUG && targetEnvironment(simulator)
-        DraftProbe.shared.record(["event": "notice", "text": message])
+        DraftProbe.shared.record(["event": "notice", "text": warning.text])
         #endif
-    }
-
-    private func showDraftFeedback(_ text: String, document: UUID?, confirmed: Bool = false) {
-        queuedFeedback.append(DraftFeedback(text: text, document: document, confirmed: confirmed))
-        showNextFeedback()
-    }
-
-    private func showNextFeedback() {
-        queuedFeedback.removeAll { $0.document != nil && $0.document != documentID }
-        guard draftFeedback == nil, !queuedFeedback.isEmpty else { return }
-        let feedback = queuedFeedback.removeFirst()
-        draftFeedback = feedback
-        DispatchQueue.main.asyncAfter(deadline: .now() + (feedback.document == nil ? 4 : 1.2)) { [weak self] in
-            guard let self, self.draftFeedback?.id == feedback.id else { return }
-            self.draftFeedback = nil
-            self.showNextFeedback()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            if self?.deliveryWarning == warning { self?.deliveryWarning = nil }
         }
     }
 
@@ -391,9 +366,7 @@ final class KeyboardModel: ObservableObject {
     func disappeared() {
         checker?.abandon("the keyboard was dismissed")
         copyChecker?.abandon("the keyboard was dismissed")
-        draftFeedback = nil
-        queuedFeedback = []
-        previews = []
+        deliveryWarning = nil
         if Self.onScreen === self { Self.onScreen = nil }
         if let observer { DarwinNotifier.removeObserver(observer) }
         observer = nil
@@ -405,11 +378,6 @@ final class KeyboardModel: ObservableObject {
     /// also polls while it is on screen. Reads are local and cheap.
     private func refresh() {
         trackSession()
-        queuedFeedback.removeAll { $0.document != nil && $0.document != documentID }
-        if let document = draftFeedback?.document, document != documentID {
-            draftFeedback = nil
-            showNextFeedback()
-        }
         onPoll?()
         // The host applies a turn's insertions before its `unmarkText`, and
         // new marked text replaces marked text. So the turn that ends a
@@ -427,21 +395,6 @@ final class KeyboardModel: ObservableObject {
            let session, session.documentID == documentID, fieldTakesProse {
             store.noteActionField(host: session.host, session: session.documentID, entered: session.entered, recordingStartedAt: start)
         }
-        var visible = previews.filter { preview in
-            guard let documentID, documentID == preview.destination?.documentID else { return false }
-            if checksDraft { return true }
-            if held?.parts.contains(where: { $0.id == preview.id && $0.pendingInsert }) == true { return true }
-            if fresh.delivery?.replacesDraft == preview.id {
-                return fresh.delivery?.isPending(handledID: store.insertedDeliveryID) == true && waitingResult?.id != fresh.delivery?.id
-            }
-            return alive && (fresh.draft?.id == preview.id || fresh.writingDrafts?.contains(preview.id) == true)
-        }
-        if let offered = fresh.draft, offered.isFreshDraft(), alive, let documentID,
-           offered.destination?.documentID == documentID, fresh.delivery?.replacesDraft != offered.id,
-           !visible.contains(where: { $0.id == offered.id }) {
-            visible.append(offered)
-        }
-        if visible != previews { previews = visible }
         if let pendingCommandID, store.handledCommandID == pendingCommandID {
             self.pendingCommandID = nil
             waitingForApp = false
@@ -702,11 +655,9 @@ final class KeyboardModel: ObservableObject {
             // this write, including while waiting for a host response.
             editor?.resetUndo()
             proxy.insertText(fitted)
-            let preview = fitted.trimmingCharacters(in: .whitespacesAndNewlines)
             // Hidden context can't establish a starting point for a cursor
-            // probe. Preview the result without claiming a delivery receipt.
+            // probe. Don't claim a delivery receipt.
             guard readable else {
-                showDraftFeedback(preview, document: documentID)
                 deliveryFailed(.unconfirmed, ids: [delivery.replacesDraft].compactMap { $0 }, isFinal: true)
                 return
             }
@@ -714,9 +665,8 @@ final class KeyboardModel: ObservableObject {
             verify(check, in: documentID) { [weak self] outcome, left in
                 guard let self else { return }
                 if outcome == .clean, !left {
-                    self.confirm(fitted, before: before, after: after, previews: [preview], document: documentID)
+                    self.confirm(fitted, before: before, after: after)
                 } else {
-                    if !left { self.showDraftFeedback(preview, document: documentID) }
                     self.deliveryFailed(outcome, ids: [delivery.replacesDraft].compactMap { $0 }, isFinal: true)
                 }
             }
@@ -860,9 +810,6 @@ final class KeyboardModel: ObservableObject {
                 store.reportKeptDrafts([id], reason: "the keyboard left its field", inField: false)
                 showKept("the keyboard left its field", inField: false)
             }
-            if let documentID, documentID == delivery.destination?.documentID {
-                showDraftFeedback(delivery.text.trimmingCharacters(in: .whitespacesAndNewlines), document: documentID)
-            }
             return
         }
         // Focus moving between fields reads as no field for one poll.
@@ -882,7 +829,6 @@ final class KeyboardModel: ObservableObject {
             KeyboardLog.note("[\(instanceTag)] written text replaced its draft in \(Self.describe(currentField()))")
             startCheck(held, typed: fitted, ending: .insert, written: fitted)
         case .waiting:
-            for preview in held.replacementPreviews { showDraftFeedback(preview, document: held.documentID) }
             noteMarkedTextCall()
             onDraftChange?()
             KeyboardLog.note("[\(instanceTag)] written text in its draft, which waits for an earlier dictation's written text")
@@ -891,7 +837,6 @@ final class KeyboardModel: ObservableObject {
             lastUnmark = Date()
             noteMarkedTextCall()
             KeyboardLog.note("[\(instanceTag)] written text not typed: the field changed around its draft, which stays as heard")
-            showDraftFeedback(delivery.text.trimmingCharacters(in: .whitespacesAndNewlines), document: held.documentID)
             reportKept(held, because: inPlace ? "the swap didn't happen" : "the field was cleared or changed around it",
                        inField: inPlace)
         }
@@ -914,26 +859,19 @@ final class KeyboardModel: ObservableObject {
             switch outcome {
             case .clean, .repaired, .refusedAndRecovered:
                 if let written, !left {
-                    self.confirm(written, before: held.before, after: held.after, previews: held.replacementPreviews,
-                                 document: held.documentID)
+                    self.confirm(written, before: held.before, after: held.after)
                 } else if let kept {
                     self.reportKept(held, because: kept, inField: !left)
                 }
             case .refused, .unconfirmed, .stopped:
-                // The writer did finish. Show its result, but don't claim
-                // a receipt or enable Undo on the keyboard's copy alone.
-                if written != nil, !left {
-                    for preview in held.replacementPreviews { self.showDraftFeedback(preview, document: held.documentID) }
-                }
                 self.deliveryFailed(outcome, ids: held.parts.map(\.id), isFinal: written != nil)
             }
         }
     }
 
-    private func confirm(_ written: String, before: String, after: String, previews: [String], document: UUID) {
+    private func confirm(_ written: String, before: String, after: String) {
         editor?.recordDictation(inserted: written)
         onDidInsertDictation?(written, before, after)
-        for preview in previews { showDraftFeedback(preview, document: document, confirmed: true) }
     }
 
     private func deliveryFailed(_ outcome: DraftCheck.Outcome, ids: [UUID], isFinal: Bool) {

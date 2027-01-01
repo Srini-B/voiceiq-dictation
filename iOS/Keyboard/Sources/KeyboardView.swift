@@ -21,7 +21,7 @@ struct KeyboardView: View {
     /// Recording, or writing the text while the app is running.
     private var isLive: Bool {
         model.hasFullAccess && !model.needsAppToFinish &&
-            (model.phase == .recording || model.phase == .processing || model.draftPreview != nil)
+            (model.phase == .recording || model.phase == .processing)
     }
 
     private var showingEdit: Bool { editOpen && !isLive }
@@ -32,7 +32,7 @@ struct KeyboardView: View {
 
     /// VoiceiQ shows something of its own where Hex's suggestions are.
     private var coversSuggestions: Bool {
-        isLive || showingEdit || model.needsAppToFinish || model.notice != nil || model.draftFeedback != nil || showsOffer
+        isLive || showingEdit || model.needsAppToFinish || model.deliveryWarning != nil || model.notice != nil || showsOffer
     }
 
     var body: some View {
@@ -153,8 +153,8 @@ struct KeyboardView: View {
                 .foregroundStyle(KeyboardPalette.accent)
                 .lineLimit(1)
                 .buttonStyle(.plain)
-        } else if let feedback = model.draftFeedback {
-            DraftFeedbackLabel(feedback: feedback)
+        } else if let warning = model.deliveryWarning {
+            DeliveryWarning(warning: warning)
         } else if let notice = model.notice {
             Text(notice.text)
                 .font(.caption.weight(.medium))
@@ -337,8 +337,7 @@ private struct DictateButton: View {
 /// Stands in for the suggestion row while a dictation runs: Cancel at the
 /// left end, VoiceiQ's live waveform (`LevelWave`) and the elapsed time
 /// between, Stop at the right end, where the row's shortcuts sit otherwise.
-/// While the text is written: a spinner and "Writing…", or the writing crest
-/// when the transcript is already in the field as a draft.
+/// While the text is written, show progress without repeating the field.
 private struct RecordingStrip: View {
     @ObservedObject var model: KeyboardModel
     let compact: Bool
@@ -357,13 +356,7 @@ private struct RecordingStrip: View {
                 )
                 // The key's edge, as on the cursor-control key Cancel stands in for.
                 .shadow(color: .black.opacity(0.28), radius: 0, y: 1)
-                if model.draftPreview != nil || model.draftFeedback != nil {
-                    progress
-                } else {
-                    LevelWave()
-                        .padding(.vertical, compact ? 4 : 5)
-                        .frame(maxWidth: .infinity)
-                }
+                progress
                 if let started = model.snapshot.recordingStartedAt {
                     ElapsedTime(since: started)
                         .font(.system(size: compact ? 14 : 15, weight: .medium).monospacedDigit())
@@ -371,7 +364,7 @@ private struct RecordingStrip: View {
                 }
                 PillButton(
                     systemImage: "stop.fill",
-                    label: "Done",
+                    label: "Stop recording",
                     // recordFill: a white glyph on record red read 3:1 in dark.
                     fill: VQ.Colors.recordFill,
                     foreground: .white,
@@ -384,58 +377,41 @@ private struct RecordingStrip: View {
         } else {
             HStack(spacing: VQ.Spacing.xs) {
                 progress
-                DictateButton(phase: model.phase == .processing ? .warm : model.phase,
+                DictateButton(phase: .warm,
                               waiting: model.waitingForApp, hasFullAccess: model.hasFullAccess,
                               height: buttonHeight, action: model.micTapped)
-                    .disabled(model.waitingForApp || model.phase == .starting)
+                    .disabled(model.waitingForApp)
             }
         }
     }
 
     private var progress: some View {
         HStack(spacing: 4) {
-            if let preview = model.draftPreview {
-                WritingCrest()
-                Text(preview)
-                    .underline(color: KeyboardPalette.accent)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Draft: \(preview)")
-            } else if model.phase == .processing {
+            if let warning = model.deliveryWarning {
+                DeliveryWarning(warning: warning)
+            } else if model.phase == .recording {
+                LevelWave().padding(.vertical, compact ? 4 : 5)
+            } else {
                 ProgressView().controlSize(.small)
-                if model.draftFeedback == nil {
-                    Text("Writing…").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                }
-            }
-            if let feedback = model.draftFeedback {
-                DraftFeedbackLabel(feedback: feedback)
+                Text("Writing…").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// A keyboard can't draw in the host field or style its committed text.
-private struct DraftFeedbackLabel: View {
-    let feedback: KeyboardModel.DraftFeedback
+private struct DeliveryWarning: View {
+    let warning: KeyboardModel.Notice
 
     var body: some View {
-        HStack(spacing: 4) {
-            if feedback.confirmed {
-                Image(systemName: "checkmark").foregroundStyle(KeyboardPalette.accent)
-            }
-            Text(feedback.document == nil ? feedback.text : "Final: \(feedback.text)")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(KeyboardPalette.accent.opacity(feedback.document == nil ? 0 : 0.18), in: RoundedRectangle(cornerRadius: 7))
-        .frame(maxWidth: .infinity)
+        Text(warning.text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(warning.isProblem ? KeyboardPalette.recording : Color.secondary)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
     }
 }
 
@@ -453,41 +429,7 @@ private struct ElapsedTime: View {
     }
 }
 
-/// The transcript is in the field as a draft and the writing model rewrites
-/// it: one crest sweeps across five bars, left to right, like a pen passing
-/// over the line (the Mac pill's writing state), in the keyboard's accent.
-/// A timer, not a `TimelineView`, for the reason `LevelWave` gives.
-private struct WritingCrest: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var started = Date()
-    @State private var now = Date()
-    private let clock = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
-
-    var body: some View {
-        let time = now.timeIntervalSince(started)
-        HStack(alignment: .center, spacing: 2) {
-            ForEach(0..<5, id: \.self) { index in
-                let lift = reduceMotion ? 0.3 : crest(index: index, time: time)
-                Capsule()
-                    .fill(KeyboardPalette.accent.opacity(0.45 + 0.55 * lift))
-                    .frame(width: 3, height: 5 + 13 * lift)
-            }
-        }
-        .frame(height: 18)
-        .onReceive(clock) { date in if !reduceMotion { now = date } }
-        .accessibilityHidden(true)
-    }
-
-    /// 0…1: the crest travels across the bars every 0.9 s, with a beat of
-    /// rest before the next.
-    private func crest(index: Int, time: TimeInterval) -> Double {
-        let position = (time / 0.9).truncatingRemainder(dividingBy: 1) * 7 - 1
-        let distance = Double(index) - position
-        return exp(-distance * distance / 0.9)
-    }
-}
-
-/// Cancel and Done: the same size as the Dictate pill they stand in for.
+/// Cancel and Stop: the same size as the Dictate pill they stand in for.
 private struct PillButton: View {
     let systemImage: String
     let label: String
