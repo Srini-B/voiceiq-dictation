@@ -804,7 +804,7 @@ public final class DictationCoordinator: ObservableObject {
         // Give the underline a frame the user can actually see. A slower
         // writer has already spent this time, so adds no extra wait.
         // A queued keyboard offer may have started later than the transcript.
-        if let start = draft?.offeredAt ?? drafting[sessionID]?.start {
+        if shown == .shown || shown == .pending, let start = draft?.offeredAt ?? drafting[sessionID]?.start {
             try? await Task.sleep(until: start + .milliseconds(300), clock: .continuous)
         }
         if shown == .notInserted || shown == .pending { await waiting.turn?.waitForPrevious() }
@@ -841,11 +841,12 @@ public final class DictationCoordinator: ObservableObject {
             }
         }
         let draftNotice = kept.map { kept in
-            let title = kept.heard == nil ? "Couldn't see the text land" : "Kept as heard"
             Log.insertion.notice("draft: \(String(describing: shown), privacy: .public), \(kept.reason, privacy: .public)")
-            if kept.heard == nil, session?.id == sessionID { return Self.unseenDraftNotice }
+            if kept.heard == nil {
+                return session?.id == sessionID ? Self.unseenDraftNotice : "Couldn't see the text land. Saved in History"
+            }
             let recovery = session?.id == sessionID ? "Paste last has it" : "Saved in History"
-            return "\(title): \(kept.reason). \(recovery)"
+            return "Kept as heard: \(kept.reason). \(recovery)"
         }
         let insertedAt = now()
         let pipelineSeconds = insertedAt.timeIntervalSince(startedAt)

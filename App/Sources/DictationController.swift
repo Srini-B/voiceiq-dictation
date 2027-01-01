@@ -1016,6 +1016,7 @@ final class DictationController {
             coordinator.resetHotkeyUnlessPending()
         }
         dismissTask?.cancel()
+        dismissTask = nil
         switch state {
         case .warming, .recording: break
         default:
@@ -1026,9 +1027,8 @@ final class DictationController {
 
         updateCancelShortcut(state)
 
-        // Background notices deferred during an active session flush once it ends.
-        if case .idle = state { flushPendingNotice() }
-        if state.isTerminal { flushPendingNotice() }
+        // Let a terminal badge or error take the pill before background notices.
+        defer { if state == coordinator.state { flushPendingNotice() } }
 
         switch state {
         case .idle:
@@ -1178,7 +1178,10 @@ final class DictationController {
     private func reportDetached(_ result: DictationCoordinator.DetachedResult) {
         switch result {
         case .outcome(.inserted), .outcome(.silent): break
-        case .draftNotice(let message): showBackgroundNotice(message, for: 4.0, sound: nil)
+        case .draftNotice(let message):
+            pendingDraftWarnings.append(message)
+            // State changes reach transition(to:) asynchronously on this queue.
+            DispatchQueue.main.async { [weak self] in self?.flushPendingNotice() }
         case .insertedWithNotice(let notice): showBackgroundNotice(notice, for: 4.0, sound: .success)
         case .outcome(.copiedToClipboard) where !KeystrokeAccess.mayPost:
             showBackgroundNotice(KeystrokeAccess.refusedNotice, for: 6.0, sound: .error)
@@ -1219,6 +1222,7 @@ final class DictationController {
     /// Notices about BACKGROUND events (retry drain, recovery)
     /// must never hijack an active session's pill — they wait for it to end.
     /// Session-critical notices (cap warning, device change) still interrupt.
+    private var pendingDraftWarnings: [String] = []
     private var pendingNotice: (message: String, seconds: TimeInterval, sound: EarconPlayer.Earcon?)?
 
     /// The green check, for a pasted dictation and for saved meeting notes alike.
@@ -1229,33 +1233,21 @@ final class DictationController {
     }
 
     private func showBackgroundNotice(_ message: String, for seconds: TimeInterval, sound: EarconPlayer.Earcon?) {
-        switch coordinator.state {
-        case .idle, .done, .cancelled, .failed:
-            showNotice(message, for: seconds, sound: sound)
-        default:
-            pendingNotice = (message, seconds, sound)
-        }
+        pendingNotice = (message, seconds, sound)
+        DispatchQueue.main.async { [weak self] in self?.flushPendingNotice() }
     }
 
     private func flushPendingNotice() {
+        guard dismissTask == nil, coordinator.state == .idle || coordinator.state.isTerminal else { return }
+        if !pendingDraftWarnings.isEmpty {
+            showNotice(pendingDraftWarnings.removeFirst(), for: 4, sound: nil)
+            return
+        }
         guard let notice = pendingNotice else { return }
         pendingNotice = nil
-        // A background dictation's writer note that the foreground one just showed.
+        // Skip a writer note the foreground dictation already showed.
         if notice.message == coordinator.insertedNotice { return }
-        // Give the terminal pill (success check / error chip) its moment first.
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            guard let self else { return }
-            // A later dictation may have shown the same note in the meantime.
-            if notice.message == self.coordinator.insertedNotice { return }
-            switch self.coordinator.state {
-            case .idle, .done, .cancelled, .failed:
-                self.showNotice(notice.message, for: notice.seconds, sound: notice.sound)
-            default:
-                // A new session started — re-queue for its end.
-                self.pendingNotice = self.pendingNotice ?? notice
-            }
-        }
+        showNotice(notice.message, for: notice.seconds, sound: notice.sound)
     }
 
     private func showNotice(_ message: String, for seconds: TimeInterval, sound: EarconPlayer.Earcon?) {
@@ -1280,6 +1272,8 @@ final class DictationController {
             // 9-min cap warning stranded a HOT MIC behind the resting dot
             // (production pass 2, P0). Terminal/idle states still land on the dot.
             self.setPill(self.restingPill(for: self.coordinator.state))
+            self.dismissTask = nil
+            self.flushPendingNotice()
         }
     }
 

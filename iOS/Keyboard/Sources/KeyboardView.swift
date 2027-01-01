@@ -406,6 +406,7 @@ private struct DeliveryWarning: View {
     var body: some View {
         Text(warning.text)
             .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(warning.isProblem ? KeyboardPalette.recording : Color.secondary)
             .lineLimit(2)
             .minimumScaleFactor(0.8)
             .multilineTextAlignment(.center)

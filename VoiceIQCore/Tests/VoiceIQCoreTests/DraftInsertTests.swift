@@ -447,8 +447,14 @@ final class DraftInsertTests: XCTestCase {
     }
 
     func testKeptReasonArrivesWhileTheNextDictationIsStillRecording() async {
+        await checkDetachedWarning(inField: true, expected: "Kept as heard: you were typing. Saved in History")
+        await checkDetachedWarning(inField: false, expected: "Couldn't see the text land. Saved in History")
+    }
+
+    private func checkDetachedWarning(inField: Bool, expected: String) async {
         let draft = FakeDraft(shows: .shown, replaces: false)
-        draft.keptReason = "you were typing"
+        draft.keptDraftInField = inField
+        draft.keptReason = inField ? "you were typing" : "the field changed as the written text went in"
         let coordinator = DictationCoordinator(
             audioFactory: { DictationCoordinatorTests.FakeCapture() },
             transcription: Script([("first", "First.", 300_000_000)]),
@@ -462,7 +468,7 @@ final class DraftInsertTests: XCTestCase {
         await waitUntil { coordinator.writingDraft }
         coordinator.handle(.begin)
         await waitUntil { !reports.isEmpty }
-        XCTAssertEqual(reports, [.draftNotice("Kept as heard: you were typing. Saved in History")])
+        XCTAssertEqual(reports, [.draftNotice(expected)])
         XCTAssertNil(coordinator.insertedNotice)
         coordinator.handle(.cancel)
     }
