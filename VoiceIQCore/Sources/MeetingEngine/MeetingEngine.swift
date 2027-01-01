@@ -278,7 +278,15 @@ import VoiceIQSpeech
             }
             // A local recording can't resume transcription in a cloud-only build.
             // Notes can still resume from the saved transcript without audio.
-            if meta.tinyASR != nil, meta.status == .recording || meta.status == .transcribing || meta.waitsForService == .transcript {
+            let needsTranscript: Bool
+            switch meta.status {
+            case .recording, .transcribing: needsTranscript = true
+            case .summarizing, .done: needsTranscript = false
+            case .failed(let reason):
+                needsTranscript = meta.waitsForService == .transcript ||
+                    (meta.waitsForService == nil && meta.failedStep == .transcript && reason != LegacyOfflineRoute.notice && reason != Self.undeletedReason)
+            }
+            if meta.tinyASR != nil, needsTranscript {
                 meta.waitsForService = nil
                 meta.failedStep = .transcript
                 meta.status = .failed(LegacyOfflineRoute.notice)

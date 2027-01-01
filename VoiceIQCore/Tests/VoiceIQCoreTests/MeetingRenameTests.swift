@@ -44,6 +44,23 @@ final class MeetingRenameTests: XCTestCase {
         XCTAssertEqual(try meta(id).status, .done)
     }
 
+    @MainActor func testOfflineUpgradeKeepsSavedNotesWorkAndRetiresDownloadInstructions() throws {
+        var notes = try meta(finishedMeeting())
+        notes.tinyASR = LegacyOfflineRoute(packName: "en-ru-uk.tzf.gz", meetings: true)
+        notes.status = .summarizing
+        notes.waitsForService = .transcript
+        try store.save(meta: notes)
+        var failed = MeetingMeta(id: MeetingID(), startedAt: Date(), status: .failed("Download a pack and retry"))
+        failed.tinyASR = notes.tinyASR
+        failed.failedStep = .transcript
+        _ = try store.create(meta: failed)
+        _ = MeetingEngine(clients: .keyless, store: store, hasKey: { false })
+        XCTAssertEqual(try meta(notes.id).waitsForService, .notes)
+        XCTAssertEqual(try meta(notes.id).failedStep, .notes)
+        XCTAssertEqual(try store.loadTranscript(id: notes.id).first?.text, "Pricing ships in May.")
+        XCTAssertEqual(try meta(failed.id).status, .failed(LegacyOfflineRoute.notice))
+    }
+
     /// A meeting the app died on while transcribing or writing notes fails as
     /// interrupted at the next launch instead of showing "Making notes" forever;
     /// the one that was writing notes keeps its transcript, so Retry writes the notes.

@@ -201,10 +201,17 @@ public enum KeychainStore {
         if usable { NotificationCenter.default.post(name: .apiKeySaved, object: nil) }
     }
 
+    /// Retire the device-only marker too: resetting preferences must not
+    /// reactivate an approval that predated offline dictation.
+    static func withdrawPreOfflineConsent(for provider: CloudProvider) {
+        delete(account: provider.rawValue + "-cloud-audio-v2", service: keyService(for: provider.secret), from: [.device, .login])
+    }
+
     /// Removing the key, here or on another device, withdraws this device's
     /// consent: a key added later asks again.
     private static func withdrawConsent(for provider: CloudProvider) {
-        delete(account: consentAccount(provider), service: keyService(for: provider.secret), from: [.device, .login])
+        withdrawPreOfflineConsent(for: provider)
+        delete(account: provider.rawValue + "-cloud-audio-v3", service: keyService(for: provider.secret), from: [.device, .login])
     }
 
     /// Posts `apiKeySaved` on success, so meetings waiting for a key go.

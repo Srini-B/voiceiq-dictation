@@ -72,6 +72,10 @@ public struct SettingsStore: Sendable {
     public func removeRetiredSettingsOnce() {
         if Self.defaults.object(forKey: "tinyASRDictation") != nil {
             Self.defaults.set(true, forKey: "requiresPostOfflineConsent")
+        }
+        if Self.defaults.bool(forKey: "requiresPostOfflineConsent") {
+            // Retry on later launches if the device Keychain was locked.
+            for provider in CloudProvider.allCases { KeychainStore.withdrawPreOfflineConsent(for: provider) }
             Self.defaults.removeObject(forKey: "tinyASRDictation")
         }
         Self.defaults.removeObject(forKey: "tinyASRLastSelection")
